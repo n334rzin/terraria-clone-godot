@@ -31,6 +31,7 @@ Settings="*res://autoloads/Settings.gd"
 AudioManager="*res://autoloads/AudioManager.gd"
 UITheme="*res://autoloads/UITheme.gd"
 Appearance="*res://autoloads/Appearance.gd"
+StoryManager="*res://autoloads/StoryManager.gd"
 
 [display]
 

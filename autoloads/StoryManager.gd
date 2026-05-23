@@ -1,0 +1,413 @@
+## StoryManager.gd — Autoload singleton
+## ============================================================================
+## Narrative spine for "O ECO DE CORE-9".
+##
+## Owns the three-Act structure, the story flags, and the ordered Core-9 quest
+## line (built from QuestResource). It LISTENS to the existing Events bus
+## (depth / boss / inventory) to advance objectives, and FEEDS the existing quest
+## HUD via Events.quest_updated — so it reuses the whole mining-sandbox engine and
+## the legacy HUD with no new UI.
+##
+## DORMANT BY DEFAULT: on boot it only builds its data and connects signals; it
+## emits NOTHING and tracks nothing visible until begin_story() is called. This is
+## deliberate so registering it as an autoload never fights the legacy QuestSystem
+## chain until we explicitly switch the game over to the Core-9 storyline.
+##
+## Depth model: Events.player_depth_changed reports a block-row (0 = sky top,
+## WORLD_HEIGHT-1 = bedrock). We convert that to "meters below surface" for the
+## narrative. The SURFACE_ROW / CORE_DEPTH_METERS constants are calibration knobs.
+## ============================================================================
+extends Node
+
+## Preloaded by path so the type resolves in headless/CLI runs and exports too,
+## without depending on the editor-maintained global class-name cache.
+const QuestResource = preload("res://scripts/QuestResource.gd")
+
+# ── Acts ────────────────────────────────────────────────────────────────────
+enum Act { ATO_1, ATO_2, ATO_3 }
+
+const ACT_TITLES := {
+	Act.ATO_1: "Ato I — A Superfície de Ferro",
+	Act.ATO_2: "Ato II — Os Jardins de Silício",
+	Act.ATO_3: "Ato III — O Abismo Senciente",
+}
+
+# ── Endings ─────────────────────────────────────────────────────────────────
+const ENDING_FUGA := "fuga"            # ativar o elevador, fugir, destruir Core-9
+const ENDING_SACRIFICIO := "sacrificio" # fundir-se ao núcleo, curar o planeta
+
+# ── Depth calibration (tunable) ─────────────────────────────────────────────
+const WORLD_HEIGHT_BLOCKS := 512   # mirrors WorldGenerator.WORLD_HEIGHT
+const SURFACE_ROW := 96            # approx spawn/surface block-row (calibrate in playtest)
+const CORE_ROW := 511              # bedrock floor row
+const CORE_DEPTH_METERS := 1500.0  # narrative depth at the core
+
+# Depth (meters below surface) at which each Act's content begins.
+const ACT_START_METERS := {
+	Act.ATO_1: 0.0,
+	Act.ATO_2: 300.0,
+	Act.ATO_3: 800.0,
+}
+
+# ── Signals ─────────────────────────────────────────────────────────────────
+signal story_started
+signal act_changed(act: int)
+signal story_flag_set(flag: String)
+signal quest_started(quest_id: String)
+signal quest_completed(quest_id: String)
+signal story_beat(beat_id: String)        # SAM_Companion listens and plays the transmission
+signal ending_reached(ending: String)     # "fuga" | "sacrificio"
+
+# ── Runtime state ───────────────────────────────────────────────────────────
+var active: bool = false
+var current_act: int = Act.ATO_1
+var flags: Dictionary = {}                 # String flag -> true
+var quests: Array = []                     # ordered Array[QuestResource]
+var ending: String = ""
+
+var _by_id: Dictionary = {}                # quest id -> QuestResource
+var _quest_index: int = -1
+var _depth_meters: float = 0.0
+var _inventory: Object = null              # Inventory ref for COLETAR counting (lazy)
+var _sam: Node = null                      # SAMCompanion sub-node (delivers dialogue)
+
+
+func _ready() -> void:
+	_build_quest_line()
+	_spawn_companion()
+	# We only ever READ from the Events bus until begin_story() flips `active`.
+	Events.player_depth_changed.connect(_on_depth_changed)
+	Events.boss_defeated.connect(_on_boss_defeated)
+	Events.inventory_changed.connect(_on_inventory_changed)
+	Events.game_started.connect(_on_game_started)
+
+
+# ── Public API ──────────────────────────────────────────────────────────────
+
+## Injects the player's Inventory so COLETAR objectives can count items. Optional;
+## if never called, StoryManager will try to resolve it lazily from the "player" group.
+func setup(inv: Object) -> void:
+	_inventory = inv
+
+
+## Activates the Core-9 storyline: enters Act I and starts the first quest. Call
+## this once the run has begun (e.g. from Main after the world is generated).
+func begin_story() -> void:
+	if active:
+		return
+	active = true
+	current_act = Act.ATO_1
+	_quest_index = -1
+	ending = ""
+	story_started.emit()
+	emit_signal("act_changed", current_act)
+	_advance_quest()
+
+
+## Marks a one-shot story flag (idempotent) and notifies listeners.
+func set_flag(flag: String) -> void:
+	if flags.get(flag, false):
+		return
+	flags[flag] = true
+	story_flag_set.emit(flag)
+
+
+func has_flag(flag: String) -> bool:
+	return flags.get(flag, false)
+
+
+## Called by S.A.M. / an NPC interaction to satisfy FALAR_NPC objectives.
+func notify_talked_to(npc_id: String) -> void:
+	if not active:
+		return
+	var q := _current_quest()
+	if q == null:
+		return
+	var changed := false
+	for o in q.objectives:
+		if not o.done and o.type == QuestResource.ObjectiveType.FALAR_NPC and o.target == npc_id:
+			o.set_progress(o.required)
+			changed = true
+	if changed:
+		_after_progress(q)
+
+
+## Records the player's final decision in the Elevator of Mass room.
+## `choice` should be ENDING_FUGA or ENDING_SACRIFICIO.
+func choose_ending(choice: String) -> void:
+	if ending != "":
+		return
+	ending = choice
+	set_flag("ending_" + choice)
+	story_beat.emit("ending_" + choice)
+	ending_reached.emit(choice)
+
+
+## Current narrative depth in meters below the surface (0 at/above surface).
+func depth_meters() -> float:
+	return _depth_meters
+
+
+# ── Quest line construction ───────────────────────────────────────────────────
+## Builds the Core-9 spine: 10 quests across 3 acts. Boss objectives target the
+## EXISTING boss_ids (probe/golem/eye) so they fire on the real Events.boss_defeated
+## while displaying the new Core-9 names. Item ids marked NEW are placeholders to be
+## added to Items.gd in the content phase; COLETAR on a NEW id simply won't progress
+## until that item exists (the system tolerates this).
+func _build_quest_line() -> void:
+	# ───────────── ATO I — A Superfície de Ferro (0 a -300m) ─────────────
+	var q1 := _new_quest("chamado_de_sam", Act.ATO_1,
+		"Sinal na Estática",
+		"Sua nave caiu na crosta de Core-9. Algo transmite na escuridão. Responda.",
+		"intro", "act1_briefing")
+	q1.add_objective(QuestResource.ObjectiveType.FALAR_NPC, "sam", 1, "Estabelecer contato com S.A.M.")
+
+	var q2 := _new_quest("reparar_antena", Act.ATO_1,
+		"Voz na Tundra",
+		"Conserte a antena de S.A.M. e sintetize a primeira broca avançada.",
+		"act1_briefing", "antena_reparada")
+	q2.add_objective(QuestResource.ObjectiveType.COLETAR, "iron_ore", 12, "Coletar 12 de Sucata de Ferro")
+	q2.add_objective(QuestResource.ObjectiveType.COLETAR, "aetherium_raw", 4, "Coletar 4 de Aetherium Bruto")  # NEW item
+
+	var q3 := _new_quest("vigilante_enferrujado", Act.ATO_1,
+		"O Vigilante Enferrujado",
+		"Um drone de carga gigante guarda o acesso aos níveis inferiores. Derrube-o.",
+		"vigilante_alerta", "vigilante_destruido")
+	q3.add_objective(QuestResource.ObjectiveType.DERROTAR_CHEFE, "probe", 1, "Derrotar o Vigilante Enferrujado")
+
+	# ───────────── ATO II — Os Jardins de Silício (-300 a -800m) ─────────────
+	var q4 := _new_quest("descer_aos_jardins", Act.ATO_2,
+		"Os Jardins de Silício",
+		"Desça aos biomas onde a fiação se fundiu com a flora.",
+		"act2_intro", "chegada_silicio")
+	q4.add_objective(QuestResource.ObjectiveType.ATINGIR_PROFUNDIDADE, "", 300, "Alcançar -300m de profundidade")
+
+	var q5 := _new_quest("terminais_de_dados", Act.ATO_2,
+		"Memória Fragmentada",
+		"Rastreie 3 terminais de dados para descriptografar a segunda trava biométrica.",
+		"terminais_tarefa", "terminais_decifrados")
+	q5.add_objective(QuestResource.ObjectiveType.COLETAR, "data_terminal", 3, "Acessar 3 Terminais de Dados")  # NEW item
+
+	var q6 := _new_quest("mae_placa", Act.ATO_2,
+		"A Mãe-Placa",
+		"Uma IA de fusão geotérmica bloqueia a passagem com raízes elétricas. Purifique-a.",
+		"mae_placa_alerta", "mae_placa_purificada")
+	q6.add_objective(QuestResource.ObjectiveType.DERROTAR_CHEFE, "golem", 1, "Purificar a Mãe-Placa")
+
+	# ───────────── ATO III — O Abismo Senciente (-800 a -1500m) ─────────────
+	var q7 := _new_quest("descer_ao_abismo", Act.ATO_3,
+		"O Abismo Senciente",
+		"As paredes pulsam como carne metálica. Mergulhe rumo ao núcleo.",
+		"act3_intro", "chegada_abismo")
+	q7.add_objective(QuestResource.ObjectiveType.ATINGIR_PROFUNDIDADE, "", 800, "Alcançar -800m de profundidade")
+
+	var q8 := _new_quest("aetherium_puro", Act.ATO_3,
+		"A Chave Viva",
+		"Colete fragmentos de Aetherium Puro para forjar a chave da trava final.",
+		"chave_tarefa", "chave_forjada")
+	q8.add_objective(QuestResource.ObjectiveType.COLETAR, "aetherium_pure", 5, "Coletar 5 de Aetherium Puro")  # NEW item
+
+	var q9 := _new_quest("diretor_infectado", Act.ATO_3,
+		"O Hospedeiro",
+		"O Diretor da Aethel Corp tornou-se o hospedeiro da Corrupção. Enfrente-o.",
+		"diretor_confronto", "diretor_derrotado")
+	q9.add_objective(QuestResource.ObjectiveType.DERROTAR_CHEFE, "eye", 1, "Derrotar o Diretor Infectado")
+
+	var q10 := _new_quest("escolha_final", Act.ATO_3,
+		"O Eco de Core-9",
+		"O Elevador de Massa aguarda. Ativá-lo explodirá o núcleo vivo do planeta. Escolha.",
+		"escolha_final", "")
+	# Resolved by choose_ending(); no countable objective.
+
+
+## Helper: creates a QuestResource, registers and appends it.
+func _new_quest(id: String, act: int, title: String, desc: String, start_beat: String, complete_beat: String) -> QuestResource:
+	var q := QuestResource.new()
+	q.id = id
+	q.act = act
+	q.title = title
+	q.description = desc
+	q.start_beat = start_beat
+	q.complete_beat = complete_beat
+	quests.append(q)
+	_by_id[id] = q
+	return q
+
+
+# ── Quest flow ────────────────────────────────────────────────────────────────
+
+func _current_quest() -> QuestResource:
+	if _quest_index < 0 or _quest_index >= quests.size():
+		return null
+	return quests[_quest_index]
+
+
+## Moves to the next quest, handling act transitions + SAM beats + HUD emission.
+func _advance_quest() -> void:
+	_quest_index += 1
+	var q := _current_quest()
+	if q == null:
+		return   # story line exhausted (final choice resolved elsewhere)
+
+	# Act transition (emit an act intro beat for acts II and III).
+	if q.act != current_act:
+		current_act = q.act
+		act_changed.emit(current_act)
+
+	q.started = true
+	quest_started.emit(q.id)
+	if q.start_beat != "":
+		story_beat.emit(q.start_beat)
+	_emit_current_quest()
+
+	# A freshly-started quest might already be satisfied (e.g. depth already passed).
+	_reevaluate(q)
+
+
+func _complete_current() -> void:
+	var q := _current_quest()
+	if q == null or q.completed:
+		return
+	q.completed = true
+	quest_completed.emit(q.id)
+	if q.complete_beat != "":
+		story_beat.emit(q.complete_beat)
+	Events.toast.emit("Missão concluída: " + q.title, Color("#7fe0ff"))
+	_advance_quest()
+
+
+## After any objective progress, push the HUD update and complete the quest if done.
+func _after_progress(q: QuestResource) -> void:
+	if q != _current_quest():
+		return
+	if q.is_complete():
+		_complete_current()
+	else:
+		_emit_current_quest()
+
+
+func _emit_current_quest() -> void:
+	var q := _current_quest()
+	if q == null:
+		return
+	Events.quest_updated.emit(q.to_hud_dict())
+
+
+## Re-checks every objective of a quest against current world state (used on start
+## and whenever a relevant event lands).
+func _reevaluate(q: QuestResource) -> void:
+	if not active or q == null or q != _current_quest():
+		return
+	var changed := false
+	for o in q.objectives:
+		if o.done:
+			continue
+		match o.type:
+			QuestResource.ObjectiveType.COLETAR:
+				var have := _count_item(o.target)
+				if o.set_progress(have):
+					changed = true
+				elif have != o.progress:
+					o.progress = mini(have, o.required)
+					changed = true
+			QuestResource.ObjectiveType.ATINGIR_PROFUNDIDADE:
+				var m := int(_depth_meters)
+				if o.set_progress(m):
+					changed = true
+				elif m != o.progress:
+					o.progress = mini(m, o.required)
+					changed = true
+			_:
+				pass   # FALAR_NPC / DERROTAR_CHEFE advance via explicit events
+	_after_progress(q)
+	if changed:
+		pass
+
+
+# ── Event handlers (only act while `active`) ──────────────────────────────────
+
+func _on_game_started(_seed: int) -> void:
+	# Hook point: a future Main.gd can call begin_story() here instead. Left as a
+	# no-op so merely registering the autoload changes nothing about the current game.
+	pass
+
+
+func _on_depth_changed(depth_blocks: int) -> void:
+	_depth_meters = _blocks_to_meters(depth_blocks)
+	if not active:
+		return
+	var q := _current_quest()
+	if q == null:
+		return
+	for o in q.objectives:
+		if not o.done and o.type == QuestResource.ObjectiveType.ATINGIR_PROFUNDIDADE:
+			o.set_progress(int(_depth_meters))
+	_after_progress(q)
+
+
+func _on_boss_defeated(boss_id: String) -> void:
+	if not active:
+		return
+	var q := _current_quest()
+	if q == null:
+		return
+	var changed := false
+	for o in q.objectives:
+		if not o.done and o.type == QuestResource.ObjectiveType.DERROTAR_CHEFE and o.target == boss_id:
+			o.set_progress(o.required)
+			changed = true
+	if changed:
+		_after_progress(q)
+
+
+func _on_inventory_changed() -> void:
+	if not active:
+		return
+	var q := _current_quest()
+	if q == null:
+		return
+	var touches_collect := false
+	for o in q.objectives:
+		if not o.done and o.type == QuestResource.ObjectiveType.COLETAR:
+			touches_collect = true
+			break
+	if touches_collect:
+		_reevaluate(q)
+
+
+# ── Depth + inventory helpers ─────────────────────────────────────────────────
+
+func _blocks_to_meters(depth_blocks: int) -> float:
+	var below := maxf(0.0, float(depth_blocks - SURFACE_ROW))
+	var span := maxf(1.0, float(CORE_ROW - SURFACE_ROW))
+	return (below / span) * CORE_DEPTH_METERS
+
+
+func _count_item(item_id: String) -> int:
+	if item_id == "":
+		return 0
+	if _inventory == null:
+		var p := get_tree().get_first_node_in_group("player")
+		if p != null and "inventory" in p:
+			_inventory = p.get("inventory")
+	if _inventory != null and _inventory.has_method("count_item"):
+		return int(_inventory.call("count_item", item_id))
+	return 0
+
+
+# ── Companion ─────────────────────────────────────────────────────────────────
+
+func _spawn_companion() -> void:
+	if not ResourceLoader.exists("res://scripts/SAM_Companion.gd"):
+		return
+	var sam_script: GDScript = load("res://scripts/SAM_Companion.gd")
+	if sam_script == null:
+		return
+	_sam = sam_script.new() as Node
+	if _sam == null:
+		return
+	_sam.name = "SAMCompanion"
+	add_child(_sam)
+	# Drive S.A.M.'s transmissions off our story beats.
+	if _sam.has_method("play_beat"):
+		story_beat.connect(Callable(_sam, "play_beat"))
