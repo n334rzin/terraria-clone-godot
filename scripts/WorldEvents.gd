@@ -20,6 +20,13 @@ var drop_manager
 var _was_night : bool = false
 var _meteor_t  : float = 0.0
 
+# --- ADDED: progression --- Fallen Stars rain a few times each night.
+const STAR_MIN_INTERVAL := 9.0
+const STAR_MAX_INTERVAL := 16.0
+const STARS_PER_NIGHT    := 5
+var _star_t      : float = 0.0
+var _stars_left  : int = 0
+
 
 func setup(cm, plyr, gen: WorldGenerator, em, dm) -> void:
 	chunk_manager = cm
@@ -44,7 +51,18 @@ func _process(dt: float) -> void:
 	var night := _is_night()
 	if night and not _was_night:
 		_try_horde()
+		# --- ADDED: progression --- arm this night's batch of Fallen Stars.
+		_stars_left = STARS_PER_NIGHT
+		_star_t = randf_range(STAR_MIN_INTERVAL, STAR_MAX_INTERVAL)
 	_was_night = night
+
+	# --- ADDED: progression --- drip Fallen Stars onto the surface near the player.
+	if night and _stars_left > 0:
+		_star_t -= dt
+		if _star_t <= 0.0:
+			_star_t = randf_range(STAR_MIN_INTERVAL, STAR_MAX_INTERVAL)
+			_stars_left -= 1
+			_spawn_fallen_star()
 
 	_meteor_t -= dt
 	if _meteor_t <= 0.0:
@@ -66,6 +84,22 @@ func _try_horde() -> void:
 		var surf := generator.get_surface_row(bx)
 		if chunk_manager.get_block(bx, surf - 1) == Blocks.AIR:
 			enemy_manager._spawn(["slime", "zombie"][randi() % 2], bx, surf - 1)
+
+
+# --- ADDED: progression ---
+## Drops a Fallen Star from the sky onto the surface near the player at night.
+## Uses the existing DropManager (gravity + block collision land it on the floor).
+func _spawn_fallen_star() -> void:
+	if drop_manager == null:
+		return
+	var pbx := floori(player.global_position.x / Blocks.BLOCK_SIZE)
+	var bx := clampi(pbx + randi_range(-18, 18), 2, WorldGenerator.WORLD_WIDTH - 2)
+	var surf := generator.get_surface_row(bx)
+	# Spawn well above the surface so it visibly streaks down before landing.
+	var spawn_y := (surf - 10) * Blocks.BLOCK_SIZE
+	var pos := Vector2(bx * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5, spawn_y)
+	drop_manager.spawn("fallen_star", 1, pos)
+	Events.toast.emit("✦ Uma estrela cadente caiu!", Color("#fff2a0"))
 
 
 func _strike_meteor() -> void:

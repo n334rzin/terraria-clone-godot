@@ -185,6 +185,15 @@ func _make_icon_button(item_id: String, placeholder: String, count: int = 0) -> 
 
 func _on_slot_click(item_id: String) -> void:
 	var d := Items.get_item(item_id)
+	# --- ADDED: progression --- permanent crystals; only remove if upgrade applied.
+	if item_id == "life_crystal":
+		if _player.apply_life_crystal():
+			_inventory.remove_item(item_id, 1)
+		return
+	if item_id == "mana_crystal":
+		if _player.apply_mana_crystal():
+			_inventory.remove_item(item_id, 1)
+		return
 	if d.has("slot"):
 		_equipment.equip(item_id)
 	elif d.get("type", "") == Items.TYPE_CONSUMABLE:

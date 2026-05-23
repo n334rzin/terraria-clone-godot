@@ -34,6 +34,19 @@ var hp     : int = MAX_HP
 var is_dead: bool = false
 var player_level : int = 1       # mirrors QuestSystem level; drives stat bonuses
 
+# --- ADDED: progression ---
+# Permanent HP/mana upgrades (Life/Mana Crystals). base_max_hp is the permanent
+# base raised by Life Crystals; effective_max_hp() layers level/armor on top.
+const BASE_MAX_HP_CAP := 400    # hard cap for the permanent base (300 over MAX_HP)
+const MAX_MANA_START  := 20
+const MAX_MANA_CAP    := 200
+const MANA_REGEN      := 5.0    # mana per second while moving
+const MANA_REGEN_IDLE := 3.0    # extra multiplier (~3x) when standing still
+var base_max_hp : int = MAX_HP  # raised +20 per Life Crystal, clamped to BASE_MAX_HP_CAP
+var mana     : int = MAX_MANA_START
+var max_mana : int = MAX_MANA_START
+var _mana_accum : float = 0.0   # fractional mana regen accumulator
+
 var inventory     : Inventory
 var equipment     : Equipment
 var buffs         : Buffs
@@ -87,6 +100,7 @@ func _ready() -> void:
 	_setup_sprite()
 	Events.level_up.connect(_on_level_up)
 	Events.player_hp_changed.emit(hp, effective_max_hp())
+	Events.mana_changed.emit(mana, max_mana)   # --- ADDED: progression ---
 
 	# --- ADDED: gamefeel --- grappling hook controller (handles its own input)
 	var grapple := preload("res://scripts/GrapplingHook.gd").new()
@@ -162,7 +176,39 @@ func effective_max_hp() -> int:
 	var bonus := (player_level - 1) * HP_PER_LEVEL
 	if equipment: bonus += equipment.max_hp_bonus()
 	bonus += mount_maxhp
-	return MAX_HP + bonus
+	# --- ADDED: progression --- base_max_hp carries permanent Life Crystal upgrades.
+	return base_max_hp + bonus
+
+
+# --- ADDED: progression --- mana accessors (mirror hp accessors).
+func get_mana() -> int:     return mana
+func get_max_mana() -> int: return max_mana
+
+
+## Applies a Life Crystal: permanent +20 base max HP up to BASE_MAX_HP_CAP.
+## Returns false (don't consume) if already at the cap.
+func apply_life_crystal() -> bool:
+	if base_max_hp >= BASE_MAX_HP_CAP:
+		Events.toast.emit("Vida máxima já está no limite!", Color("#cccccc"))
+		return false
+	base_max_hp = mini(BASE_MAX_HP_CAP, base_max_hp + 20)
+	hp = effective_max_hp()
+	Events.player_hp_changed.emit(hp, effective_max_hp())
+	Events.toast.emit("❤ Vida máxima aumentada!", Color("#ff5577"))
+	return true
+
+
+## Applies a Mana Crystal: permanent +20 max mana up to MAX_MANA_CAP, refill.
+## Returns false (don't consume) if already at the cap.
+func apply_mana_crystal() -> bool:
+	if max_mana >= MAX_MANA_CAP:
+		Events.toast.emit("Mana máxima já está no limite!", Color("#cccccc"))
+		return false
+	max_mana = mini(MAX_MANA_CAP, max_mana + 20)
+	mana = max_mana
+	Events.mana_changed.emit(mana, max_mana)
+	Events.toast.emit("✦ Mana máxima aumentada!", Color("#55aaff"))
+	return true
 
 
 func get_defense() -> float:
@@ -221,6 +267,7 @@ func _physics_process(delta: float) -> void:
 	if is_dead:
 		return
 	_invoke_timers(delta)
+	_regen_mana(delta)   # --- ADDED: progression ---
 	# While the grappling hook is reeling/hanging it owns velocity; skip the
 	# normal gravity + ground movement so the rope can pull the player freely.
 	if grappling:
@@ -385,6 +432,16 @@ func _use_selected_consumable() -> void:
 		Events.toast.emit("Você invocou algo terrível...", Color("#ff6644"))
 		return
 
+	# --- ADDED: progression --- permanent upgrade crystals; only consume if applied.
+	if id == "life_crystal":
+		if apply_life_crystal():
+			inventory.consume_slot(inventory.selected)
+		return
+	if id == "mana_crystal":
+		if apply_mana_crystal():
+			inventory.consume_slot(inventory.selected)
+		return
+
 	if d.get("type", "") != Items.TYPE_CONSUMABLE:
 		return
 	if d.has("heal"):
@@ -405,6 +462,24 @@ func _apply_gravity(delta: float) -> void:
 		velocity.y += GRAVITY * delta
 	else:
 		velocity.y = 0.0
+
+
+# --- ADDED: progression ---
+## Regenerates mana over time: ~5/sec moving, ~3x faster while standing still.
+func _regen_mana(delta: float) -> void:
+	if mana >= max_mana:
+		_mana_accum = 0.0
+		return
+	var rate := MANA_REGEN
+	var still := absf(velocity.x) < 8.0 and is_on_floor()
+	if still:
+		rate *= MANA_REGEN_IDLE
+	_mana_accum += rate * delta
+	if _mana_accum >= 1.0:
+		var gained := int(_mana_accum)
+		_mana_accum -= float(gained)
+		mana = mini(max_mana, mana + gained)
+		Events.mana_changed.emit(mana, max_mana)
 
 
 func _invoke_timers(delta: float) -> void:

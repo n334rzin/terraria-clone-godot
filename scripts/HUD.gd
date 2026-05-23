@@ -14,6 +14,8 @@ var _inventory : Inventory
 
 var _hp_bar      : ProgressBar
 var _hp_label    : Label
+var _mana_bar    : ProgressBar   # --- ADDED: progression ---
+var _mana_label  : Label
 var _depth_label : Label
 var _fps_label   : Label
 var _toast_label : Label
@@ -66,6 +68,25 @@ func _build_hp_bar() -> void:
 	_hp_bar.value     = 100.0
 	_hp_bar.show_percentage = false
 	container.add_child(_hp_bar)
+
+	# --- ADDED: progression --- small mana bar just under the HP bar.
+	_mana_label = Label.new()
+	_mana_label.text = "MP  20 / 20"
+	_mana_label.add_theme_font_size_override("font_size", 11)
+	_mana_label.add_theme_color_override("font_color", Color("#88bbff"))
+	container.add_child(_mana_label)
+
+	_mana_bar = ProgressBar.new()
+	_mana_bar.custom_minimum_size = Vector2(BAR_WIDTH, 10)
+	_mana_bar.min_value = 0.0
+	_mana_bar.max_value = float(Player.MAX_MANA_START)
+	_mana_bar.value     = float(Player.MAX_MANA_START)
+	_mana_bar.show_percentage = false
+	var mana_style := StyleBoxFlat.new()
+	mana_style.bg_color = Color("#3a6fd8")
+	mana_style.set_corner_radius_all(2)
+	_mana_bar.add_theme_stylebox_override("fill", mana_style)
+	container.add_child(_mana_bar)
 
 	_buffs_box = HBoxContainer.new()
 	_buffs_box.add_theme_constant_override("separation", 4)
@@ -189,6 +210,7 @@ func _build_labels() -> void:
 
 func _connect_events() -> void:
 	Events.player_hp_changed.connect(_on_hp_changed)
+	Events.mana_changed.connect(_on_mana_changed)   # --- ADDED: progression ---
 	Events.player_depth_changed.connect(_on_depth_changed)
 	Events.inventory_changed.connect(_refresh_hotbar)
 	Events.selected_slot_changed.connect(func(_i): _refresh_hotbar())
@@ -253,6 +275,13 @@ func _on_hp_changed(current: int, maximum: int) -> void:
 	_hp_bar.max_value = maximum
 	_hp_bar.value     = current
 	_hp_label.text    = "HP  %d / %d" % [current, maximum]
+
+
+# --- ADDED: progression ---
+func _on_mana_changed(current: int, maximum: int) -> void:
+	_mana_bar.max_value = maximum
+	_mana_bar.value     = current
+	_mana_label.text    = "MP  %d / %d" % [current, maximum]
 
 
 func _on_depth_changed(depth_blocks: int) -> void:

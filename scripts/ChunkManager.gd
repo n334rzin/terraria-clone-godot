@@ -347,6 +347,7 @@ func _generate_chunk(cp: Vector2i) -> void:
 			   and pos.y >= base_by and pos.y < base_by + CHUNK_SIZE:
 				chunk_data[(pos.y - base_by) * CHUNK_SIZE + (pos.x - base_bx)] = changes[pos]
 	_maybe_place_loot_chest(cp, chunk_data)
+	_maybe_place_life_crystal(cp, chunk_data)   # --- ADDED: progression ---
 	Events.emit_signal("chunk_loaded", cp)
 
 
@@ -371,6 +372,32 @@ func _maybe_place_loot_chest(cp: Vector2i, data: PackedByteArray) -> void:
 		if here == Blocks.AIR and Blocks.is_solid(below):
 			data[ly * CHUNK_SIZE + lx] = Blocks.CHEST
 			Events.loot_chest.emit(Vector2i(bx, by))
+			return
+
+
+# --- ADDED: progression ---
+## Rarely plants a Life Crystal in a Cavern-depth air pocket resting on a solid
+## floor. Deterministic from the world seed (mirrors _maybe_place_loot_chest).
+## Uncommon: ~1 per several underground chunks.
+func _maybe_place_life_crystal(cp: Vector2i, data: PackedByteArray) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (hash(cp) * 31) ^ (Progression.world_seed * 40503)
+	if rng.randf() > 0.16:
+		return
+	for _attempt in range(20):
+		var lx := rng.randi_range(1, CHUNK_SIZE - 2)
+		var ly := rng.randi_range(1, CHUNK_SIZE - 2)
+		var bx := cp.x * CHUNK_SIZE + lx
+		var by := cp.y * CHUNK_SIZE + ly
+		# Cavern depth: well below the surface (≈60+ blocks down).
+		if by < _generator.get_surface_row(bx) + 60:
+			continue
+		if changes.has(Vector2i(bx, by)):
+			continue                                   # respect player edits
+		var here: int = data[ly * CHUNK_SIZE + lx]
+		var below: int = data[(ly + 1) * CHUNK_SIZE + lx]
+		if here == Blocks.AIR and Blocks.is_solid(below):
+			data[ly * CHUNK_SIZE + lx] = Blocks.LIFE_CRYSTAL
 			return
 
 

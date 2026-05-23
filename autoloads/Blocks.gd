@@ -39,6 +39,7 @@ const FURNACE        = 21
 const ANVIL          = 22
 const ALCHEMY_TABLE  = 23
 const LAVA           = 24
+const LIFE_CRYSTAL   = 25   # --- ADDED: progression ---
 
 const BLOCK_SIZE := 16  # pixels per block tile
 
@@ -75,6 +76,8 @@ const DATA: Dictionary = {
 	ANVIL:         { "name": "Bigorna",        "color": Color("#444458"),         "hardness": 12, "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "anvil",        "emissive": false },
 	ALCHEMY_TABLE: { "name": "Mesa de Alquimia","color": Color("#9955dd"),        "hardness": 10, "solid": true,  "light": 5, "min_tier": 0, "tool": "axe",     "drop": "alchemy_table","emissive": true  },
 	LAVA:          { "name": "Lava",           "color": Color("#ff5500",0.85),   "hardness": 0,  "solid": false, "light": 10,"min_tier": 0, "tool": "any",     "drop": "",             "emissive": true  },
+	# --- ADDED: progression ---
+	LIFE_CRYSTAL:  { "name": "Cristal de Vida","color": Color("#ff3a6a"),         "hardness": 8,  "solid": true,  "light": 8, "min_tier": 0, "tool": "pickaxe", "drop": "life_crystal", "emissive": true  },
 }
 
 # Blocks that don't block light

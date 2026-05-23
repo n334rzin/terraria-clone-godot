@@ -499,6 +499,17 @@ func _build_items() -> void:
 	# solid block, and reels the player in. Handled by scripts/GrapplingHook.gd.
 	_add({ "id": "grappling_hook", "name": "Gancho de Escalada", "type": TYPE_SPECIAL, "stack": 1, "tool_kind": "grapple", "color": Color("#bcbcc8"), "bg": Color("#5a5a6a") })
 
+	# --- ADDED: progression ---
+	# Permanent upgrade crystals (used from the inventory; apply once, then consumed).
+	_add({ "id": "life_crystal", "name": "Cristal de Vida", "type": TYPE_SPECIAL, "stack": 99, "block_id": Blocks.LIFE_CRYSTAL, "color": Color("#ff3a6a"), "bg": Color("#aa1133"), "lore": "Aumenta permanentemente a vida máxima em 20." })
+	_add({ "id": "mana_crystal", "name": "Cristal de Mana", "type": TYPE_SPECIAL, "stack": 99, "color": Color("#4488ff"), "bg": Color("#224488"), "lore": "Aumenta permanentemente a mana máxima em 20." })
+	# Fallen Stars rain at night; craft into a Mana Crystal at the workbench.
+	_add({ "id": "fallen_star", "name": "Estrela Cadente", "type": TYPE_MATERIAL, "stack": 50, "color": Color("#fff2a0"), "bg": Color("#ccaa44") })
+	# Smelted metal bars (parallel path; existing ore recipes left untouched).
+	_add({ "id": "copper_bar", "name": "Barra de Cobre", "type": TYPE_MATERIAL, "stack": 99, "color": Color("#d98a4a"), "bg": Color("#8a4a20") })
+	_add({ "id": "iron_bar",   "name": "Barra de Ferro", "type": TYPE_MATERIAL, "stack": 99, "color": Color("#c0c0c8"), "bg": Color("#707078") })
+	_add({ "id": "gold_bar",   "name": "Barra de Ouro",  "type": TYPE_MATERIAL, "stack": 99, "color": Color("#e8c020"), "bg": Color("#a08000") })
+
 
 func _build_recipes() -> void:
 	# Hand crafting (station "")
@@ -555,3 +566,12 @@ func _build_recipes() -> void:
 
 	# --- ADDED: gamefeel ---
 	RECIPES["grappling_hook"] = { "station": "anvil", "materials": { "iron_ore": 12 }, "yield": 1 }
+
+	# --- ADDED: progression ---
+	# Mana Crystal from Fallen Stars at the workbench.
+	RECIPES["mana_crystal"] = { "station": "workbench", "materials": { "fallen_star": 5 }, "yield": 1 }
+	# Smelting: ore -> bar at the furnace (3 ore -> 1 bar). Parallel path; existing
+	# tool/armor recipes still use raw ore and could later migrate to bars.
+	RECIPES["copper_bar"] = { "station": "furnace", "materials": { "copper_ore": 3 }, "yield": 1 }
+	RECIPES["iron_bar"]   = { "station": "furnace", "materials": { "iron_ore": 3 }, "yield": 1 }
+	RECIPES["gold_bar"]   = { "station": "furnace", "materials": { "gold_ore": 3 }, "yield": 1 }
