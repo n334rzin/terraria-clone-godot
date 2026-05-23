@@ -392,7 +392,7 @@ func _setup_screenfx() -> void:
 ## few seconds. Controls are also always available in the pause menu (Esc).
 func _setup_onboarding() -> void:
 	var a := OS.get_cmdline_user_args()
-	if "shot" in a or "play" in a or "qa" in a or "gallery" in a or "find" in a or "map" in a or "town" in a or "combat" in a or "invui" in a:
+	if "shot" in a or "play" in a or "qa" in a or "gallery" in a or "find" in a or "map" in a or "town" in a or "combat" in a or "invui" in a or "caves" in a:
 		return   # keep capture / demo / QA shots unobstructed
 	var layer := CanvasLayer.new()
 	layer.layer = 9

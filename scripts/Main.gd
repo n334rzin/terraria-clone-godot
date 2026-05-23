@@ -36,6 +36,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "find":
 		_run_find(args)
 		return
+	if args.size() > 0 and args[0] == "caves":
+		_run_caves(args)
+		return
 	if args.size() > 0 and args[0] == "combat":
 		_run_combat(args)
 		return
@@ -286,6 +289,62 @@ func _run_find(args: Array) -> void:
 	var path := dir + "/find_" + what + ".png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("FIND %s -> block (%d,%d) abs=%s" % [what, found.x, found.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Cave showcase — digs a clean room + side tunnel underground and captures it
+## under REAL cave lighting (carry-light reveal), so the background walls and the
+## sculpted edge overlay can be judged in context. Run WITHOUT --headless:
+##   -- caves [seed] [depth]
+func _run_caves(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 777
+	var ddepth : int = int(args[2]) if args.size() > 2 else 42
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs)
+	var by := gen.get_surface_row(px) + ddepth
+	player.global_position = Vector2(px * bs + 8, by * bs)
+	player.velocity = Vector2.ZERO
+	await _settle(26)   # generate surrounding chunks
+
+	# Carve a room (floor left intact at +6) so we see ceiling/wall edges + backdrop.
+	# Silent carve → no debris particle storm swamping the shot.
+	for dy in range(-5, 6):
+		for dx in range(-11, 12):
+			if Blocks.is_solid(cm.get_block(px + dx, by + dy)):
+				cm.set_block_silent(px + dx, by + dy, Blocks.AIR)
+	# A side tunnel to the right, so a corridor of walls recedes into the dark.
+	for dx in range(12, 32):
+		for dy in range(-1, 3):
+			if Blocks.is_solid(cm.get_block(px + dx, by + dy)):
+				cm.set_block_silent(px + dx, by + dy, Blocks.AIR)
+
+	player.global_position = Vector2(px * bs + 8, (by + 4) * bs)   # stand on the floor
+	player.velocity = Vector2.ZERO
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.2, 2.2)
+		_world._camera.position_smoothing_enabled = false
+	await _settle(50)   # let lighting settle
+
+	# Optional: force full brightness so the wall texture + edge overlay can be
+	# judged in detail (caves are intentionally dark in real play). -- caves S D bright
+	if "bright" in args:
+		if _world._lighting:
+			_world._lighting.set_process(false)
+			for c in _world._lighting.get_children():
+				if c is CanvasModulate:
+					c.color = Color(1, 1, 1)
+		await _settle(10)
+
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir + "/caves.png"
+	get_viewport().get_texture().get_image().save_png(path)
+	print("CAVES seed=%d depth=%d -> %s" % [seed_v, ddepth, ProjectSettings.globalize_path(path)])
 	get_tree().quit()
 
 

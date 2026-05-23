@@ -33,6 +33,35 @@ var changes      : Dictionary = {}
 # block_id → TileSetAtlasSource id in _tileset
 var _source_ids  : Dictionary = {}
 
+# ── Background walls (Lever 2) ────────────────────────────────────────────────
+# A second TileMap painted BEHIND the foreground at every underground cell, so a
+# dug-out cave reads as an enclosed space (textured rock backdrop) instead of a
+# window onto the dark sky. Walls depend only on world position (depth band), are
+# never touched by mining (they sit behind the air you carve), and carry no
+# collision.
+var _wall_tilemap   : TileMap
+var _wall_tileset   : TileSet
+var _wall_source_ids: Dictionary = {}   # wall_type → TileSetAtlasSource id
+
+const WALL_DIRT    := 0
+const WALL_STONE   := 1
+const WALL_SILICON := 2   # Jardins de Silício band (rows 179-316)
+const WALL_FLESH   := 3   # Abismo Senciente band (rows 317+)
+const WALL_DEEP    := 4   # near-bottom deepstone band
+const WALL_TYPES   := [WALL_DIRT, WALL_STONE, WALL_SILICON, WALL_FLESH, WALL_DEEP]
+
+# ── Edge overlay (Lever 1 — autotiling) ───────────────────────────────────────
+# A second TileMap LAYER drawn on top of the base material, carrying neighbour-
+# aware edge treatment (top rim-light, drop shadow, side/corner ambient
+# occlusion) so the terrain silhouette reads as a sculpted 3-D mass instead of
+# flat stacked squares. Material-agnostic: one 256-tile atlas keyed by an 8-bit
+# air-neighbour mask, reused for every block. A separate grass-fringe atlas is
+# stamped into AIR cells sitting directly above grass, softening the surface line.
+const OVERLAY_LAYER   := 1
+const FRINGE_VARIANTS := 4
+var _edge_source_id   := -1
+var _fringe_source_id := -1
+
 # Physics layer index in the TileSet
 const PHYSICS_LAYER := 0
 
@@ -50,6 +79,8 @@ func _init(generator: WorldGenerator) -> void:
 
 
 func _ready() -> void:
+	_build_wall_tileset()
+	_build_wall_tilemap()
 	_build_tileset()
 	_build_tilemap()
 
@@ -99,12 +130,28 @@ func set_block(bx: int, by: int, block_id: int) -> void:
 	_data[cp][ly * CHUNK_SIZE + lx] = block_id
 	changes[Vector2i(bx, by)] = block_id
 	_set_tile(bx, by, block_id)
+	_refresh_overlay_around(bx, by)
 	# On break, report the OLD id so listeners know what was destroyed (debris
 	# colour, chest contents, etc.); on place, report the new id.
 	if block_id == Blocks.AIR:
 		Events.block_broken.emit(Vector2i(bx, by), old_id)
 	else:
 		Events.block_placed.emit(Vector2i(bx, by), block_id)
+
+
+## Like set_block but emits NO block_broken/placed signal — so no debris/FX/quest
+## side-effects. For bulk edits (dev harness carving, future tools) where the
+## particle storm from hundreds of set_block calls would swamp the view.
+func set_block_silent(bx: int, by: int, block_id: int) -> void:
+	var cp  := Vector2i(floori(float(bx) / CHUNK_SIZE), floori(float(by) / CHUNK_SIZE))
+	var lx  := bx - cp.x * CHUNK_SIZE
+	var ly  := by - cp.y * CHUNK_SIZE
+	if not _data.has(cp):
+		return
+	_data[cp][ly * CHUNK_SIZE + lx] = block_id
+	changes[Vector2i(bx, by)] = block_id
+	_set_tile(bx, by, block_id)
+	_refresh_overlay_around(bx, by)
 
 
 # ── TileSet construction ──────────────────────────────────────────────────────
@@ -132,6 +179,14 @@ func _build_tileset() -> void:
 				if td != null:
 					td.add_collision_polygon(PHYSICS_LAYER)
 					td.set_collision_polygon_points(PHYSICS_LAYER, 0, _FULL_POLY)
+
+	# Overlay sources (no collision): the 256-tile edge atlas + grass fringe.
+	_edge_source_id = next_id
+	next_id += 1
+	_tileset.add_source(_make_edge_source(), _edge_source_id)
+	_fringe_source_id = next_id
+	next_id += 1
+	_tileset.add_source(_make_fringe_source(), _fringe_source_id)
 
 
 # Per-block texture variants. Each solid cell picks one by position hash, so
@@ -492,7 +547,323 @@ func _build_tilemap() -> void:
 	_tilemap = TileMap.new()
 	_tilemap.tile_set = _tileset
 	_tilemap.name     = "WorldTileMap"
+	_tilemap.add_layer(-1)            # layer 1 = edge overlay, drawn above the base
 	add_child(_tilemap)
+
+
+# ── Wall tileset / tilemap construction (Lever 2) ─────────────────────────────
+
+func _build_wall_tileset() -> void:
+	_wall_tileset = TileSet.new()
+	_wall_tileset.tile_size = Vector2i(Blocks.BLOCK_SIZE, Blocks.BLOCK_SIZE)
+	var next := 0
+	for wt: int in WALL_TYPES:
+		_wall_tileset.add_source(_make_wall_source(wt), next)
+		_wall_source_ids[wt] = next
+		next += 1
+
+
+func _build_wall_tilemap() -> void:
+	_wall_tilemap = TileMap.new()
+	_wall_tilemap.tile_set = _wall_tileset
+	_wall_tilemap.name     = "WallTileMap"
+	_wall_tilemap.z_index  = -50      # behind the foreground (z 0); still in front of the Sky CanvasLayer (-10)
+	_wall_tilemap.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	add_child(_wall_tilemap)
+
+
+# Base colours per wall band — dark, low-saturation versions of the matching
+# foreground material so the backdrop reads as recessed rock the carry-light
+# reveals, with clear value separation from the blocks in front.
+func _wall_base_color(wt: int) -> Color:
+	match wt:
+		WALL_DIRT:    return Color("#33240f")
+		WALL_STONE:   return Color("#2f333d")
+		WALL_SILICON: return Color("#232e27")
+		WALL_FLESH:   return Color("#311619")
+		WALL_DEEP:    return Color("#181a24")
+	return Color("#222222")
+
+
+func _make_wall_source(wt: int) -> TileSetAtlasSource:
+	var S := Blocks.BLOCK_SIZE
+	var diffuse := Image.create(S * VARIANTS, S, false, Image.FORMAT_RGBA8)
+	var region := Rect2i(0, 0, S, S)
+	for v in range(VARIANTS):
+		diffuse.blit_rect(_make_wall_image(wt, v), region, Vector2i(v * S, 0))
+	var src := TileSetAtlasSource.new()
+	src.texture             = ImageTexture.create_from_image(diffuse)
+	src.texture_region_size = Vector2i(S, S)
+	for v in range(VARIANTS):
+		src.create_tile(Vector2i(v, 0))
+	return src
+
+
+## Organic dark rock backdrop. Deliberately has NO per-tile border/bevel — that
+## re-introduces the grid the user disliked; depth comes from value separation
+## plus the foreground edge AO in front of it.
+func _make_wall_image(wt: int, variant: int) -> Image:
+	var S := Blocks.BLOCK_SIZE
+	var img := Image.create(S, S, false, Image.FORMAT_RGBA8)
+	var base := _wall_base_color(wt)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (wt + 1) * 1597 + variant * 313 + 7
+
+	# Low base grain (avoid salt-and-pepper static).
+	for y in range(S):
+		for x in range(S):
+			img.set_pixel(x, y, _shade(base, rng.randf_range(-0.028, 0.028)))
+
+	# Seamless broad + fine tonal blobs (wrap toroidally so adjacent tiles blend
+	# with no grid/seam). Varying darkness reads as a rough rock face fading into
+	# shadow, instead of a uniform field or a tiled lattice.
+	for _i in range(rng.randi_range(3, 4)):
+		_blob_wrap(img, rng.randi_range(0, S - 1), rng.randi_range(0, S - 1),
+			rng.randi_range(4, 7), rng.randf_range(-0.12, 0.08))
+	for _i in range(rng.randi_range(5, 7)):
+		_blob_wrap(img, rng.randi_range(0, S - 1), rng.randi_range(0, S - 1),
+			rng.randi_range(1, 2), rng.randf_range(-0.08, 0.05))
+	return img
+
+
+## Soft circular tonal blob centred at (cx,cy), radius r, intensity sh — wrapped at
+## the tile edges so the wall tiles seamlessly (no per-tile grid or seams).
+func _blob_wrap(img: Image, cx: int, cy: int, r: int, sh: float) -> void:
+	var S := Blocks.BLOCK_SIZE
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			var d2 := dx * dx + dy * dy
+			if d2 > r * r:
+				continue
+			var fall := 1.0 - sqrt(float(d2)) / float(r)
+			var xx := ((cx + dx) % S + S) % S
+			var yy := ((cy + dy) % S + S) % S
+			img.set_pixel(xx, yy, _shade(img.get_pixel(xx, yy), sh * fall))
+
+
+# ── Edge overlay textures (Lever 1 — autotiling) ──────────────────────────────
+
+## Builds the 256-tile edge atlas (16×16 grid). Tile (m&15, m>>4) carries the
+## edge treatment for air-neighbour mask m. Drawn over the base material with
+## alpha blending, so white pixels lighten (rim light) and black pixels darken
+## (shadow / ambient occlusion).
+func _make_edge_source() -> TileSetAtlasSource:
+	var S := Blocks.BLOCK_SIZE
+	var atlas := Image.create(S * 16, S * 16, false, Image.FORMAT_RGBA8)
+	var region := Rect2i(0, 0, S, S)
+	for m in range(256):
+		atlas.blit_rect(_make_edge_image(m), region, Vector2i((m & 15) * S, (m >> 4) * S))
+	var src := TileSetAtlasSource.new()
+	src.texture             = ImageTexture.create_from_image(atlas)
+	src.texture_region_size = Vector2i(S, S)
+	for m in range(256):
+		src.create_tile(Vector2i(m & 15, m >> 4))
+	return src
+
+
+## Composites colour `c` at alpha `a` OVER the existing pixel (straight-alpha
+## "over"), so stacked rim/shadow strokes blend correctly into one RGBA tile.
+func _over(img: Image, x: int, y: int, c: Color, a: float) -> void:
+	var dst := img.get_pixel(x, y)
+	var oa := a + dst.a * (1.0 - a)
+	if oa <= 0.0001:
+		img.set_pixel(x, y, Color(0, 0, 0, 0))
+		return
+	var inv := dst.a * (1.0 - a)
+	img.set_pixel(x, y, Color(
+		(c.r * a + dst.r * inv) / oa,
+		(c.g * a + dst.g * inv) / oa,
+		(c.b * a + dst.b * inv) / oa,
+		oa))
+
+
+const _BLACK := Color(0, 0, 0)
+const _WHITE := Color(1, 1, 1)
+
+## Edge treatment for one 8-bit air-neighbour mask. Light is assumed to come from
+## above: top-exposed edges get a bright rim, bottom a drop shadow, sides a mild
+## occlusion, and inner (concave) corners a small AO dab.
+func _make_edge_image(mask: int) -> Image:
+	var S := Blocks.BLOCK_SIZE
+	var img := Image.create(S, S, false, Image.FORMAT_RGBA8)
+	var open_n := (mask & 1) != 0
+	var open_e := (mask & 2) != 0
+	var open_s := (mask & 4) != 0
+	var open_w := (mask & 8) != 0
+
+	# Side occlusion (rows 2..S-1 so the top corners stay lit).
+	if open_w:
+		for y in range(2, S):
+			_over(img, 0, y, _BLACK, 0.34)
+			_over(img, 1, y, _BLACK, 0.16)
+	if open_e:
+		for y in range(2, S):
+			_over(img, S - 1, y, _BLACK, 0.34)
+			_over(img, S - 2, y, _BLACK, 0.16)
+
+	# Bottom drop shadow (grounds the block).
+	if open_s:
+		for x in range(S):
+			_over(img, x, S - 1, _BLACK, 0.52)
+			_over(img, x, S - 2, _BLACK, 0.30)
+			_over(img, x, S - 3, _BLACK, 0.14)
+
+	# Top rim light — applied last so it wins at the top corners.
+	if open_n:
+		for x in range(S):
+			_over(img, x, 0, _WHITE, 0.34)
+			_over(img, x, 1, _WHITE, 0.16)
+			_over(img, x, 2, _WHITE, 0.06)
+
+	# Concave inner-corner AO: a diagonal neighbour is open while both of its
+	# cardinals are solid (a notch carved into the mass — e.g. cave wall corners).
+	if (mask & 16) != 0 and not open_n and not open_e:        # NE
+		_over(img, S - 1, 0, _BLACK, 0.30); _over(img, S - 2, 0, _BLACK, 0.15); _over(img, S - 1, 1, _BLACK, 0.15)
+	if (mask & 32) != 0 and not open_s and not open_e:        # SE
+		_over(img, S - 1, S - 1, _BLACK, 0.30); _over(img, S - 2, S - 1, _BLACK, 0.15); _over(img, S - 1, S - 2, _BLACK, 0.15)
+	if (mask & 64) != 0 and not open_s and not open_w:        # SW
+		_over(img, 0, S - 1, _BLACK, 0.30); _over(img, 1, S - 1, _BLACK, 0.15); _over(img, 0, S - 2, _BLACK, 0.15)
+	if (mask & 128) != 0 and not open_n and not open_w:       # NW
+		_over(img, 0, 0, _BLACK, 0.30); _over(img, 1, 0, _BLACK, 0.15); _over(img, 0, 1, _BLACK, 0.15)
+
+	return img
+
+
+## Grass-fringe atlas: blades rising from the bottom of an AIR cell that sits
+## directly above grass, so the surface line reads as soft growth rather than a
+## hard square top. A few column variants picked by world-x.
+func _make_fringe_source() -> TileSetAtlasSource:
+	var S := Blocks.BLOCK_SIZE
+	var strip := Image.create(S * FRINGE_VARIANTS, S, false, Image.FORMAT_RGBA8)
+	var region := Rect2i(0, 0, S, S)
+	for v in range(FRINGE_VARIANTS):
+		strip.blit_rect(_make_fringe_image(v), region, Vector2i(v * S, 0))
+	var src := TileSetAtlasSource.new()
+	src.texture             = ImageTexture.create_from_image(strip)
+	src.texture_region_size = Vector2i(S, S)
+	for v in range(FRINGE_VARIANTS):
+		src.create_tile(Vector2i(v, 0))
+	return src
+
+
+func _make_fringe_image(variant: int) -> Image:
+	var S := Blocks.BLOCK_SIZE
+	var img := Image.create(S, S, false, Image.FORMAT_RGBA8)
+	var grass := Blocks.get_color(Blocks.GRASS)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1009 + variant * 277
+	for x in range(S):
+		var h := rng.randi_range(2, 5)
+		if rng.randf() < 0.16:
+			h += rng.randi_range(2, 4)
+		h = mini(h, S - 2)
+		for k in range(h):
+			var y := S - 1 - k
+			var t := float(k) / float(maxi(h - 1, 1))
+			img.set_pixel(x, y, _shade(grass, lerpf(0.06, 0.22, t) + rng.randf_range(-0.04, 0.04)))
+	return img
+
+
+# ── Wall + overlay runtime placement ──────────────────────────────────────────
+
+## Which background wall (if any) belongs at a world cell. `surface` is the
+## column's surface row (passed in to avoid re-sampling noise per cell).
+func _wall_type_at(by: int, surface: int) -> int:
+	if by - surface < 1:
+		return -1                                   # at/above surface → sky, no wall
+	if by >= WorldGenerator.WORLD_HEIGHT - 21:
+		return WALL_DEEP
+	if by >= 317:
+		return WALL_FLESH
+	if by >= 179:
+		return WALL_SILICON
+	if by - surface <= 5:
+		return WALL_DIRT
+	return WALL_STONE
+
+
+func _set_wall(bx: int, by: int, surface: int) -> void:
+	var cell := Vector2i(bx, by)
+	var wt := _wall_type_at(by, surface)
+	if wt < 0:
+		_wall_tilemap.erase_cell(0, cell)
+		return
+	var v: int = (absi(bx * 73856093) ^ absi(by * 19349663)) % VARIANTS
+	_wall_tilemap.set_cell(0, cell, _wall_source_ids[wt], Vector2i(v, 0))
+
+
+## True if the cell reads as "open" (exposed to air) for edge purposes. Cells in
+## ungenerated chunks are treated as SOLID so we never draw a spurious edge at the
+## loaded-area frontier (it resolves once the neighbour chunk loads).
+func _open(bx: int, by: int) -> bool:
+	var cp := Vector2i(floori(float(bx) / CHUNK_SIZE), floori(float(by) / CHUNK_SIZE))
+	if not _data.has(cp):
+		return false
+	var lx := bx - cp.x * CHUNK_SIZE
+	var ly := by - cp.y * CHUNK_SIZE
+	return not Blocks.is_solid(_data[cp][ly * CHUNK_SIZE + lx])
+
+
+func _edge_mask(bx: int, by: int) -> int:
+	var m := 0
+	if _open(bx,     by - 1): m |= 1     # N
+	if _open(bx + 1, by):     m |= 2     # E
+	if _open(bx,     by + 1): m |= 4     # S
+	if _open(bx - 1, by):     m |= 8     # W
+	if _open(bx + 1, by - 1): m |= 16    # NE
+	if _open(bx + 1, by + 1): m |= 32    # SE
+	if _open(bx - 1, by + 1): m |= 64    # SW
+	if _open(bx - 1, by - 1): m |= 128   # NW
+	return m
+
+
+## Paints the layer-1 overlay for one cell: an edge tile for a solid block with an
+## exposed face, or a grass fringe for an air cell sitting on grass, else nothing.
+func _set_overlay(bx: int, by: int) -> void:
+	var cell := Vector2i(bx, by)
+	var here := get_block(bx, by)
+	if Blocks.is_solid(here):
+		var mask := _edge_mask(bx, by)
+		if mask == 0:
+			_tilemap.erase_cell(OVERLAY_LAYER, cell)
+		else:
+			_tilemap.set_cell(OVERLAY_LAYER, cell, _edge_source_id, Vector2i(mask & 15, mask >> 4))
+	elif here == Blocks.AIR and get_block(bx, by + 1) == Blocks.GRASS:
+		var v: int = absi(bx * 2654435761) % FRINGE_VARIANTS
+		_tilemap.set_cell(OVERLAY_LAYER, cell, _fringe_source_id, Vector2i(v, 0))
+	else:
+		_tilemap.erase_cell(OVERLAY_LAYER, cell)
+
+
+## Recompute the overlay for a cell and its 8 neighbours (their masks reference
+## the changed cell). Skips cells whose chunk isn't currently loaded.
+func _refresh_overlay_around(bx: int, by: int) -> void:
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var nx := bx + dx
+			var ny := by + dy
+			var cp := Vector2i(floori(float(nx) / CHUNK_SIZE), floori(float(ny) / CHUNK_SIZE))
+			if _loaded.get(cp, false):
+				_set_overlay(nx, ny)
+
+
+## After a chunk is painted, refresh the 1-cell border of each already-loaded
+## cardinal neighbour facing it: those border masks were computed when this chunk
+## was still "unknown" (solid), so they may now need an edge.
+func _refresh_loaded_neighbor_borders(cp: Vector2i) -> void:
+	var cs := CHUNK_SIZE
+	if _loaded.get(Vector2i(cp.x - 1, cp.y), false):
+		for k in range(cs):
+			_set_overlay((cp.x - 1) * cs + (cs - 1), cp.y * cs + k)
+	if _loaded.get(Vector2i(cp.x + 1, cp.y), false):
+		for k in range(cs):
+			_set_overlay((cp.x + 1) * cs, cp.y * cs + k)
+	if _loaded.get(Vector2i(cp.x, cp.y - 1), false):
+		for k in range(cs):
+			_set_overlay(cp.x * cs + k, (cp.y - 1) * cs + (cs - 1))
+	if _loaded.get(Vector2i(cp.x, cp.y + 1), false):
+		for k in range(cs):
+			_set_overlay(cp.x * cs + k, (cp.y + 1) * cs)
 
 
 # ── Chunk generation / painting ───────────────────────────────────────────────
@@ -572,12 +943,22 @@ func _paint_chunk(cp: Vector2i) -> void:
 	var base_bx := cp.x * CHUNK_SIZE
 	var base_by := cp.y * CHUNK_SIZE
 
+	# Surface row per column (drives wall bands) — sample the noise once per column.
+	var surf := PackedInt32Array()
+	surf.resize(CHUNK_SIZE)
+	for local_x in range(CHUNK_SIZE):
+		surf[local_x] = _generator.get_surface_row(base_bx + local_x)
+
 	for local_y in range(CHUNK_SIZE):
 		for local_x in range(CHUNK_SIZE):
-			var block_id := data[local_y * CHUNK_SIZE + local_x]
-			_set_tile(base_bx + local_x, base_by + local_y, block_id)
+			var bx := base_bx + local_x
+			var by := base_by + local_y
+			_set_tile(bx, by, data[local_y * CHUNK_SIZE + local_x])
+			_set_wall(bx, by, surf[local_x])
+			_set_overlay(bx, by)
 
 	_loaded[cp] = true
+	_refresh_loaded_neighbor_borders(cp)
 
 
 ## Replace the block-diff and regenerate everything (used when loading a save).
@@ -586,6 +967,7 @@ func reload_with_changes(new_changes: Dictionary) -> void:
 	_data.clear()
 	_loaded.clear()
 	_tilemap.clear()
+	_wall_tilemap.clear()
 
 
 func _unpaint_chunk(cp: Vector2i) -> void:
@@ -593,7 +975,10 @@ func _unpaint_chunk(cp: Vector2i) -> void:
 	var base_by := cp.y * CHUNK_SIZE
 	for local_y in range(CHUNK_SIZE):
 		for local_x in range(CHUNK_SIZE):
-			_tilemap.erase_cell(0, Vector2i(base_bx + local_x, base_by + local_y))
+			var cell := Vector2i(base_bx + local_x, base_by + local_y)
+			_tilemap.erase_cell(0, cell)
+			_tilemap.erase_cell(OVERLAY_LAYER, cell)
+			_wall_tilemap.erase_cell(0, cell)
 	_loaded[cp] = false
 	Events.emit_signal("chunk_unloaded", cp)
 
