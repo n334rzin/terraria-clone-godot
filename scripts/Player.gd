@@ -49,6 +49,7 @@ var mount_jump_mult : float = 1.0
 
 var _mine_timer  : float = 0.0
 var _mine_target : Vector2i = Vector2i(-9999, -9999)
+var _mine_emit   : float = -2.0   # last mining frac emitted (change guard)
 var _coyote_timer: float = 0.0
 var _was_on_floor: bool = true
 var _facing      : int = 1
@@ -70,6 +71,8 @@ const SPRITE_H := 34.0   # on-screen height of the character art
 var _sprite     : AnimatedSprite2D
 var _use_sprite : bool = false
 var _sprite_base_y : float = 0.0
+var _held       : Sprite2D     # currently-held item, drawn in the hand
+var _held_id    : String = ""  # cached id so we only swap the texture on change
 
 
 func _ready() -> void:
@@ -100,6 +103,16 @@ func _setup_sprite() -> void:
 	_sprite.play("idle")
 	if not Appearance.changed.is_connected(_on_appearance_changed):
 		Appearance.changed.connect(_on_appearance_changed)
+
+	# Held-item sprite (uses the item's inventory icon). Its origin sits at the
+	# grip (bottom-centre of the 32px icon) so it rotates around the hand.
+	_held = Sprite2D.new()
+	_held.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_held.centered = false
+	_held.offset   = Vector2(-16, -28)
+	_held.scale    = Vector2(0.42, 0.42)
+	_held.z_index  = 1
+	add_child(_held)
 
 
 func _rebuild_frames(parts: Dictionary) -> void:
@@ -244,6 +257,47 @@ func _update_sprite() -> void:
 	var blink := _invuln > 0.0 and int(_invuln * 15.0) % 2 == 0
 	_sprite.visible = not blink
 	_sprite.modulate = Color(0.6, 0.6, 0.6) if is_dead else Color.WHITE
+	_update_held()
+
+
+## Positions/animates the held item: swing arc while mining/attacking, aims at
+## the cursor for ranged weapons, gentle resting tilt otherwise.
+func _update_held() -> void:
+	if _held == null or inventory == null:
+		return
+	var id := inventory.selected_item()
+	if id == "" or is_dead:
+		_held.visible = false
+		return
+	_held.visible = not blink_held()
+	if id != _held_id:
+		_held_id = id
+		_held.texture = Items.get_icon(id)
+
+	var d := Items.get_item(id)
+	var f := float(_facing)
+	var hand := Vector2(W * 0.5 + f * 4.0, H * 0.42)
+	var is_tool: bool = d.get("tool_kind", "") != "" or d.get("type", "") == Items.TYPE_WEAPON
+	var ang: float
+
+	if d.get("ranged", false):
+		var dir := get_global_mouse_position() - (global_position + hand)
+		if absf(dir.x) > 0.5:
+			_facing = signi(int(signf(dir.x)))
+			f = float(_facing)
+			hand = Vector2(W * 0.5 + f * 4.0, H * 0.42)
+		ang = dir.angle() + PI * 0.5
+	elif is_tool and _attack_t > 0.0:
+		var prog := clampf(1.0 - _attack_t / 0.3, 0.0, 1.0)   # 0 → 1 over the swing
+		ang = lerpf(-0.9, 1.3, prog) * f
+	else:
+		ang = 0.5 * f                                          # resting tilt
+	_held.position = hand
+	_held.rotation = ang
+
+
+func blink_held() -> bool:
+	return _invuln > 0.0 and int(_invuln * 15.0) % 2 == 0
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -370,6 +424,7 @@ func _handle_mining(delta: float) -> void:
 	if Input.is_action_pressed("mine") and _is_weapon_selected():
 		_try_attack()
 		_mine_target = Vector2i(-9999, -9999)
+		_emit_mining(Vector2i.ZERO, -1.0)
 		if Input.is_action_just_pressed("place"):
 			_do_place(_mouse_block())
 		return
@@ -379,6 +434,7 @@ func _handle_mining(delta: float) -> void:
 		if target != _mine_target:
 			_mine_target = target
 			_mine_timer  = 0.0
+		var progressing := false
 		if _in_reach(target, MINE_REACH):
 			var bid := _chunk_manager.get_block(target.x, target.y)
 			if Blocks.is_breakable(bid):
@@ -387,15 +443,28 @@ func _handle_mining(delta: float) -> void:
 					_attack_t = 0.3   # drive mining animation
 					var time_per_block := float(Blocks.get_hardness(bid)) / (speed * 5.0)
 					_mine_timer += delta
+					_emit_mining(target, clampf(_mine_timer / time_per_block, 0.0, 1.0))
+					progressing = true
 					if _mine_timer >= time_per_block:
 						_mine_timer = 0.0
 						_do_mine(target, bid)
+		if not progressing:
+			_emit_mining(Vector2i.ZERO, -1.0)
 	else:
 		_mine_target = Vector2i(-9999, -9999)
 		_mine_timer  = 0.0
+		_emit_mining(Vector2i.ZERO, -1.0)
 
 	if Input.is_action_just_pressed("place"):
 		_do_place(_mouse_block())
+
+
+func _emit_mining(target: Vector2i, frac: float) -> void:
+	# Only emit on meaningful change to avoid spamming the bus every frame.
+	if absf(frac - _mine_emit) < 0.02:
+		return
+	_mine_emit = frac
+	Events.mining_progress.emit(target, frac)
 
 
 ## Best effective mining speed using owned tools; 0.0 = tier-locked (can't mine).

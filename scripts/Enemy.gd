@@ -243,10 +243,16 @@ func _draw() -> void:
 
 
 func _draw_hp_bar() -> void:
-	if hp < max_hp:
-		var ratio := float(hp) / float(max_hp)
-		draw_rect(Rect2(-w * 0.5, -h * 0.5 - 6, w, 2), Color(0.25, 0, 0))
-		draw_rect(Rect2(-w * 0.5, -h * 0.5 - 6, w * ratio, 2), Color(0.95, 0.25, 0.25))
+	if hp >= max_hp or hp <= 0:
+		return
+	var ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
+	var bw := maxf(float(w), 16.0)
+	var x := -bw * 0.5
+	var y := -h * 0.5 - 8.0
+	draw_rect(Rect2(x - 1.0, y - 1.0, bw + 2.0, 5.0), Color(0, 0, 0, 0.7))   # border / backdrop
+	draw_rect(Rect2(x, y, bw, 3.0), Color(0.2, 0.04, 0.04))                  # empty track
+	var col := Color(0.95, 0.25, 0.25).lerp(Color(0.35, 0.95, 0.4), ratio)  # red → green
+	draw_rect(Rect2(x, y, bw * ratio, 3.0), col)
 
 
 func _draw_slime(c: Color, dark: Color, lite: Color, face: Vector2) -> void:

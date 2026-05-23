@@ -28,6 +28,7 @@ signal boss_health(current: int, maximum: int)
 signal block_broken(world_pos: Vector2i, block_id: int)
 signal block_placed(world_pos: Vector2i, block_id: int)
 signal loot_chest(world_pos: Vector2i)             # worldgen placed a treasure chest
+signal mining_progress(block_pos: Vector2i, frac: float)   # frac<0 hides the bar
 signal chunk_loaded(chunk_pos: Vector2i)
 signal chunk_unloaded(chunk_pos: Vector2i)
 

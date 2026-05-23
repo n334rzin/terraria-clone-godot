@@ -67,6 +67,7 @@ func start(seed_val: int) -> void:
 	_setup_vignette()
 	_setup_glow()
 	_setup_screenfx()
+	add_child(MiningIndicator.new())
 	_setup_onboarding()
 	Events.camera_shake.connect(_on_camera_shake)
 
@@ -256,7 +257,7 @@ func _setup_quests() -> void:
 
 func _setup_npcs(center_bx: int) -> void:
 	_npcs = NPC.NPCManager.new()
-	_npcs.setup(_chunk_manager, _generator)
+	_npcs.setup(_chunk_manager, _generator, _player)
 	add_child(_npcs)
 	_npcs.spawn_village(center_bx)
 
