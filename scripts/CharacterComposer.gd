@@ -221,8 +221,10 @@ static func _detail(im: Image) -> void:
 				im.set_pixel(x, y, Color(g.r, g.g, g.b, 1.0))
 				continue
 			# Aetherium accent: one lit cyan band across the upper chest / collar.
+			# Slightly HDR (>1) so the tech accent gives a faint bloom and the
+			# character reads as a scrap-tech survivor at a glance.
 			if fy >= 0.30 and fy <= 0.37:
-				var lit := minf(1.0, 0.62 + 0.10 * sin(float(x)))
+				var lit := minf(1.45, 0.78 + 0.14 * sin(float(x)))
 				var a := AETHERIUM
 				im.set_pixel(x, y, Color(a.r * lit, a.g * lit, a.b * lit, 1.0))
 
@@ -235,7 +237,7 @@ static func _outlined(src: Image) -> Image:
 	var h := src.get_height()
 	var dst := src.duplicate()
 	var dark := Color(0.07, 0.06, 0.10, 1.0)
-	var rim := Color(0.36, 0.40, 0.50, 1.0)
+	var rim := Color(0.52, 0.58, 0.70, 1.0)   # brighter lit rim → silhouette pops vs busy backgrounds
 	for y in range(h):
 		for x in range(w):
 			if src.get_pixel(x, y).a >= 0.5:
