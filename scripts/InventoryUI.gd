@@ -312,11 +312,15 @@ func _refresh_backpack() -> void:
 		_backpack_grid.add_child(btn)
 
 
-## A 42×42 button showing an item icon (+ count / placeholder text).
+## A 44×44 slot button. Always framed — even empty slots read as a proper slot,
+## so the grid looks like a complete inventory instead of a few floating icons.
+## Filled slots get a rarity border + bottom-right stack count; empty equip slots
+## show a faint centred label (HEAD/CHEST/…).
 func _make_icon_button(item_id: String, placeholder: String, count: int = 0) -> Button:
 	var btn := Button.new()
-	btn.custom_minimum_size = Vector2(42, 42)
+	btn.custom_minimum_size = Vector2(44, 44)
 	btn.focus_mode = Control.FOCUS_NONE
+	btn.clip_contents = true
 	if item_id != "":
 		btn.icon = Items.get_icon(item_id)
 		btn.expand_icon = true
@@ -328,14 +332,54 @@ func _make_icon_button(item_id: String, placeholder: String, count: int = 0) -> 
 			_show_tooltip(item_id, btn.global_position + Vector2(btn.size.x, 0)))
 		btn.mouse_exited.connect(_hide_tooltip)
 		if count > 1:
-			btn.text = str(count)
-			btn.alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			btn.add_theme_font_size_override("font_size", 10)
-	elif placeholder != "":
-		btn.text = placeholder
-		btn.add_theme_font_size_override("font_size", 9)
-		btn.add_theme_color_override("font_color", Color(1, 1, 1, 0.3))
+			btn.add_child(_count_label(count))
+	else:
+		_empty_slot_style(btn)
+		if placeholder != "":
+			var pl := Label.new()
+			pl.text = placeholder
+			pl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			pl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			pl.add_theme_font_size_override("font_size", 10)
+			pl.add_theme_color_override("font_color", Color(0.55, 0.70, 0.95, 0.5))
+			pl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			btn.add_child(pl)
 	return btn
+
+
+## Bottom-right stack-count badge for a filled slot.
+func _count_label(n: int) -> Label:
+	var l := Label.new()
+	l.text = str(n)
+	l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	l.offset_right = -3
+	l.offset_bottom = -1
+	l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_color_override("font_color", Color.WHITE)
+	l.add_theme_color_override("font_outline_color", Color.BLACK)
+	l.add_theme_constant_override("outline_size", 3)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+
+## Neutral framed skin for an EMPTY slot, so the grid stays visible/complete.
+func _empty_slot_style(btn: Button) -> void:
+	var s := StyleBoxFlat.new()
+	s.bg_color = Color(0.09, 0.11, 0.155, 0.88)
+	s.set_corner_radius_all(5)
+	s.set_border_width_all(1)
+	s.border_color = Color(0.45, 0.6, 0.85, 0.22)
+	s.shadow_color = Color(0, 0, 0, 0.25)
+	s.shadow_size = 1
+	btn.add_theme_stylebox_override("normal", s)
+	var h := s.duplicate() as StyleBoxFlat
+	h.bg_color = Color(0.14, 0.17, 0.23, 0.92)
+	h.border_color = Color(0.5, 0.66, 0.95, 0.45)
+	btn.add_theme_stylebox_override("hover", h)
+	btn.add_theme_stylebox_override("pressed", h)
 
 
 func _on_slot_click(item_id: String) -> void:

@@ -311,7 +311,15 @@ func _make_icon(id: String) -> Texture2D:
 		var strength := 0.16 + 0.035 * float(rarity - RARITY_GREEN)
 		_rarity_backing(img, rc, minf(strength, 0.34))
 
-	if type == TYPE_WEAPON and def.get("ranged", false):
+	if id == "torch":
+		_draw_torch(img)
+	elif id == "campfire":
+		_draw_campfire(img)
+	elif id == "chest":
+		_draw_chest(img, col, bg, lite)
+	elif id == "workbench" or id == "furnace" or id == "anvil" or id == "alchemy_table":
+		_draw_station(id, img, col, bg, lite)
+	elif type == TYPE_WEAPON and def.get("ranged", false):
 		_draw_staff(img, col, bg, lite)
 	elif type == TYPE_WEAPON:
 		_draw_sword(img, col, bg, lite)
@@ -321,6 +329,8 @@ func _make_icon(id: String) -> Texture2D:
 		_draw_axe(img, col, bg, lite)
 	elif kind == "grapple":   # --- ADDED: gamefeel ---
 		_draw_grapple(img, col, bg, lite)
+	elif def.has("slot"):     # armour / accessory → a worn-gear silhouette
+		_draw_armor(str(def.get("slot", "")), img, col, bg, lite)
 	elif type == TYPE_BLOCK or type == TYPE_LIGHT:
 		_draw_cube(img, col, bg, lite)
 	elif type == TYPE_CONSUMABLE:
@@ -458,6 +468,100 @@ func _draw_gem(img: Image, col: Color, bg: Color, lite: Color) -> void:
 			if d <= 10:
 				_setp(img, x, y, col if d > 4 else lite)
 	_tline(img, 16, 6, 10, 16, 1, lite)          # facet edges
+
+
+# ── Distinct silhouettes for placeables / light / worn gear ───────────────────
+# (so torch, chest, stations and armour don't all read as the same colored cube).
+
+const FLAME_OUT := Color("#ff6a14")
+const FLAME_MID := Color("#ff9f33")
+const FLAME_HOT := Color("#ffe070")
+
+func _draw_torch(img: Image) -> void:
+	_rect(img, 14, 13, 4, 17, HANDLE)            # wooden handle
+	_rect(img, 15, 13, 1, 17, HANDLE_LT)         # handle highlight
+	_disc(img, 16, 11, 6, FLAME_OUT)             # flame teardrop
+	_disc(img, 16, 10, 4, FLAME_MID)
+	_disc(img, 16, 9, 2, FLAME_HOT)
+	_setp(img, 16, 4, FLAME_HOT)                 # licking tip
+	_setp(img, 16, 5, FLAME_MID)
+
+func _draw_campfire(img: Image, _c: Color = Color.WHITE, _b: Color = Color.WHITE, _l: Color = Color.WHITE) -> void:
+	_tline(img, 7, 27, 25, 22, 3, HANDLE)        # crossed logs
+	_tline(img, 7, 22, 25, 27, 3, HANDLE_LT)
+	_disc(img, 16, 17, 6, FLAME_OUT)             # flame
+	_disc(img, 16, 16, 4, FLAME_MID)
+	_disc(img, 16, 15, 2, FLAME_HOT)
+	_setp(img, 16, 9, FLAME_HOT)
+
+func _draw_chest(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	_rect(img, 6, 16, 20, 11, col)               # body
+	_rect(img, 5, 10, 22, 7, col.lightened(0.10))# domed lid
+	_rect(img, 5, 16, 22, 1, bg)                 # lid seam
+	_rect(img, 6, 10, 20, 1, lite)               # top shine
+	_rect(img, 9, 10, 1, 17, bg)                 # iron bands
+	_rect(img, 22, 10, 1, 17, bg)
+	_rect(img, 15, 14, 3, 6, Color("#ffd24a"))   # lock plate
+	_setp(img, 16, 16, bg)                       # keyhole
+
+func _draw_station(id: String, img: Image, col: Color, bg: Color, lite: Color) -> void:
+	match id:
+		"furnace":
+			_rect(img, 7, 8, 18, 19, bg.lerp(col, 0.5))   # stone body
+			_rect(img, 7, 8, 18, 2, lite)                 # top edge
+			_rect(img, 11, 14, 10, 10, Color("#160f0f"))  # arched mouth
+			_disc(img, 16, 21, 4, FLAME_OUT)              # fire within
+			_disc(img, 16, 22, 2, FLAME_HOT)
+		"anvil":
+			_rect(img, 9, 23, 14, 5, bg)                  # base
+			_rect(img, 13, 15, 6, 8, col.darkened(0.1))   # waist
+			_rect(img, 6, 9, 21, 6, col)                  # top face
+			_rect(img, 7, 9, 19, 1, lite)                 # top shine
+			_tline(img, 25, 12, 30, 10, 3, col)           # horn
+		"alchemy_table":
+			_rect(img, 6, 23, 20, 3, col)                 # tabletop
+			_rect(img, 8, 26, 2, 4, bg)
+			_rect(img, 22, 26, 2, 4, bg)
+			_disc(img, 16, 18, 4, Color("#9a6cff"))       # bubbling flask
+			_rect(img, 15, 10, 2, 6, Color(0.82, 0.86, 0.92, 0.6))  # glass neck
+			_disc(img, 14, 17, 1, Color(1, 1, 1, 0.7))    # shine
+		_:
+			_rect(img, 5, 16, 22, 3, col)                 # workbench top
+			_rect(img, 7, 19, 2, 9, bg)                   # legs
+			_rect(img, 23, 19, 2, 9, bg)
+			_rect(img, 5, 16, 22, 1, lite)                # top shine
+			_tline(img, 12, 16, 21, 9, 2, Color("#cfd6dd"))  # saw blade
+			_disc(img, 11, 15, 2, Color("#7f6a4a"))       # saw handle
+
+func _draw_armor(slot: String, img: Image, col: Color, bg: Color, lite: Color) -> void:
+	match slot:
+		"head":
+			for y in range(7, 21):
+				for x in range(8, 25):
+					var dx := float(x - 16)
+					var dy := float(y - 14)
+					if dx * dx + dy * dy * 1.35 <= 60.0:
+						_setp(img, x, y, col)
+			_rect(img, 10, 17, 13, 4, col)        # neck guard
+			_rect(img, 11, 14, 11, 2, bg)         # visor slit
+			_rect(img, 11, 9, 11, 1, lite)        # crest shine
+		"chest":
+			_rect(img, 10, 9, 13, 16, col)        # torso plate
+			_rect(img, 7, 10, 3, 8, col)          # left pauldron
+			_rect(img, 23, 10, 3, 8, col)         # right pauldron
+			_rect(img, 10, 9, 13, 2, lite)        # top shine
+			_tline(img, 16, 11, 16, 24, 1, bg)    # center seam
+			_rect(img, 10, 23, 13, 2, bg)         # waist band
+		"legs":
+			_rect(img, 9, 8, 14, 4, col)          # belt
+			_rect(img, 9, 12, 6, 17, col)         # left greave
+			_rect(img, 17, 12, 6, 17, col)        # right greave
+			_rect(img, 9, 8, 14, 1, lite)
+			_rect(img, 15, 12, 2, 17, bg)         # leg gap
+		_:
+			_disc(img, 16, 20, 7, col)            # accessory ring
+			_disc(img, 16, 20, 4, bg)
+			_disc(img, 16, 10, 3, lite)           # set gemstone
 
 
 # ── Registry data ─────────────────────────────────────────────────────────────

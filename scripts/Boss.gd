@@ -447,6 +447,19 @@ func _draw_telegraph() -> void:
 
 ## Vigilante Enferrujado — a giant derelict cargo drone: rusty orange-brown
 ## metal, a glowing red scanner eye, heavy and industrial.
+## Safe polygon fill: properly triangulates (so concave shapes keep their form)
+## and silently skips a polygon the triangulator rejects, instead of spamming
+## "Invalid polygon data, triangulation failed" for a degenerate boss shape.
+func _poly(pts: PackedVector2Array, col: Color) -> void:
+	if pts.size() < 3:
+		return
+	var idx := Geometry2D.triangulate_polygon(pts)
+	if idx.is_empty():
+		return
+	for i in range(0, idx.size(), 3):
+		draw_colored_polygon(PackedVector2Array([pts[idx[i]], pts[idx[i + 1]], pts[idx[i + 2]]]), col)
+
+
 func _draw_probe(look: Vector2) -> void:
 	var r := radius
 	var hull := Color("#a85a32")       # rusty orange-brown metal
@@ -463,9 +476,9 @@ func _draw_probe(look: Vector2) -> void:
 	# armoured dome
 	Art.ellipse(self, Vector2(0, -r * 0.30), r * 0.58, r * 0.48, hull.darkened(0.1))
 	# heavy side cargo fins
-	draw_colored_polygon(PackedVector2Array([
+	_poly(PackedVector2Array([
 		Vector2(-r, 0), Vector2(-r * 1.45, -r * 0.30), Vector2(-r * 1.45, r * 0.22)]), dark)
-	draw_colored_polygon(PackedVector2Array([
+	_poly(PackedVector2Array([
 		Vector2(r, 0), Vector2(r * 1.45, -r * 0.30), Vector2(r * 1.45, r * 0.22)]), dark)
 	# hull rivets / panel bolts
 	for rv in [Vector2(-r * 0.5, -r * 0.1), Vector2(r * 0.5, -r * 0.1),
@@ -531,10 +544,10 @@ func _draw_eye(look: Vector2) -> void:
 	draw_circle(Vector2.ZERO, r * 1.18, chrome.darkened(0.45))
 	draw_circle(Vector2.ZERO, r * 1.12, chrome)
 	# chrome armour plates flanking the socket
-	draw_colored_polygon(PackedVector2Array([
+	_poly(PackedVector2Array([
 		Vector2(-r * 1.05, -r * 0.5), Vector2(-r * 1.4, -r * 0.1),
 		Vector2(-r * 1.05, r * 0.4)]), chrome.darkened(0.2))
-	draw_colored_polygon(PackedVector2Array([
+	_poly(PackedVector2Array([
 		Vector2(r * 1.05, -r * 0.5), Vector2(r * 1.4, -r * 0.1),
 		Vector2(r * 1.05, r * 0.4)]), chrome.darkened(0.2))
 	# fleshy host orb
@@ -558,7 +571,7 @@ func _draw_eye(look: Vector2) -> void:
 		draw_rect(maw, Color("#160305"))
 		for ti in range(6):
 			var tx := maw.position.x + maw.size.x * (float(ti) + 0.5) / 6.0
-			draw_colored_polygon(PackedVector2Array([
+			_poly(PackedVector2Array([
 				Vector2(tx - 3, maw.position.y), Vector2(tx + 3, maw.position.y),
 				Vector2(tx, maw.position.y + 8)]), chrome)
 
@@ -581,10 +594,10 @@ func _draw_flesh(look: Vector2) -> void:
 	# Teeth ring around the maw
 	for ti in range(9):
 		var tx := maw.position.x + maw.size.x * (float(ti) + 0.5) / 9.0
-		draw_colored_polygon(PackedVector2Array([
+		_poly(PackedVector2Array([
 			Vector2(tx - 3, maw.position.y), Vector2(tx + 3, maw.position.y),
 			Vector2(tx, maw.position.y + 9)]), lite)
-		draw_colored_polygon(PackedVector2Array([
+		_poly(PackedVector2Array([
 			Vector2(tx - 3, maw.position.y + maw.size.y), Vector2(tx + 3, maw.position.y + maw.size.y),
 			Vector2(tx, maw.position.y + maw.size.y - 9)]), lite)
 	# Several glowing eyes (more open as phases progress)
