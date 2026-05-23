@@ -7,9 +7,11 @@
 ## tour via EnemyManager.spawn_boss(id).
 ##
 ## boss_id: "probe" | "golem" | "eye" | "flesh_wall"
-##   probe       — recon drone: telegraphed dash + laser fan, gains a spread burst.
-##   golem       — brass automaton: ground-slam shockwave + ember spray.
-##   eye         — flying eye: ring-bullet bursts, summons bats, dive attack.
+##   probe       — "Vigilante Enferrujado": derelict cargo drone, telegraphed
+##                 dash + laser fan, gains a spread burst.
+##   golem       — "Mãe-Placa": geothermal-fusion AI; ground-slam shockwave + embers.
+##   eye         — "Diretor Infectado": corrupted Aethel Corp director; ring-bullet
+##                 bursts, summons minions, dive attack.
 ##   flesh_wall  — endgame wall in the underworld; on death enables HARDMODE.
 
 class_name Boss
@@ -18,7 +20,7 @@ extends CharacterBody2D
 const GRAVITY := 700.0
 
 var boss_id  : String = "probe"
-var boss_name: String = "Sentinela Probe"
+var boss_name: String = "Vigilante Enferrujado"
 var hp       : int = 400
 var max_hp   : int = 400
 var damage   : int = 14
@@ -61,21 +63,21 @@ func setup(mgr, id: String, pos: Vector2) -> void:
 func _configure() -> void:
 	match boss_id:
 		"golem":
-			boss_name = "Golem de Latão"
+			boss_name = "Mãe-Placa"
 			hp = 800; damage = 22; speed = 58.0; radius = 34.0
-			_color = Color("#ccaa44"); flies = false
+			_color = Color("#3ad6b0"); flies = false   # glowing teal circuitry
 		"eye":
-			boss_name = "Olho do Invocador"
+			boss_name = "Diretor Infectado"
 			hp = 1200; damage = 26; speed = 92.0; radius = 30.0
-			_color = Color("#ff2244"); flies = true
+			_color = Color("#ff2a3a"); flies = true     # corrupted dark red
 		"flesh_wall":
 			boss_name = "Devorador de Mundos"
 			hp = 2400; damage = 30; speed = 46.0; radius = 46.0
 			_color = Color("#c0394b"); flies = true
 		_:
-			boss_name = "Sentinela Probe"
+			boss_name = "Vigilante Enferrujado"
 			hp = 400; damage = 14; speed = 72.0; radius = 26.0
-			_color = Color("#88ccff"); flies = true
+			_color = Color("#ff4d24"); flies = true      # red scanner glow
 	max_hp = hp
 
 
@@ -443,90 +445,122 @@ func _draw_telegraph() -> void:
 
 # ── Boss artwork ────────────────────────────────────────────────────────────
 
-## Sentinel Probe — a hovering reconnaissance drone with a scanning lens.
+## Vigilante Enferrujado — a giant derelict cargo drone: rusty orange-brown
+## metal, a glowing red scanner eye, heavy and industrial.
 func _draw_probe(look: Vector2) -> void:
 	var r := radius
-	var hull := Color("#9fb6c8")
-	var dark := Color("#586577")
-	draw_circle(Vector2.ZERO, r * 1.6, Color(_color.r, _color.g, _color.b, 0.12))   # aura
-	# saucer hull
-	Art.ellipse(self, Vector2(0, 2), r, r * 0.62, hull)
-	Art.ellipse(self, Vector2(0, r * 0.30), r * 0.9, r * 0.34, dark)
-	# dome
-	Art.ellipse(self, Vector2(0, -r * 0.30), r * 0.55, r * 0.45, hull.lightened(0.1))
-	# side fins
+	var hull := Color("#a85a32")       # rusty orange-brown metal
+	var dark := Color("#5e3018")       # corroded shadow
+	var rust := Color("#7a3d20")       # mid rust streaks
+	var scan := Color(3.0, 0.5, 0.2)   # HDR red scanner glow → blooms
+	draw_circle(Vector2.ZERO, r * 1.6, Color(scan.r, scan.g, scan.b, 0.12))   # aura
+	# bulky cargo hull
+	Art.ellipse(self, Vector2(0, 2), r, r * 0.66, hull)
+	Art.ellipse(self, Vector2(0, r * 0.32), r * 0.9, r * 0.34, dark)
+	# rust streaks across the hull
+	Art.ellipse(self, Vector2(-r * 0.35, r * 0.05), r * 0.18, r * 0.40, rust)
+	Art.ellipse(self, Vector2(r * 0.42, -r * 0.05), r * 0.14, r * 0.34, rust)
+	# armoured dome
+	Art.ellipse(self, Vector2(0, -r * 0.30), r * 0.58, r * 0.48, hull.darkened(0.1))
+	# heavy side cargo fins
 	draw_colored_polygon(PackedVector2Array([
-		Vector2(-r, 0), Vector2(-r * 1.4, -r * 0.25), Vector2(-r * 1.4, r * 0.15)]), dark)
+		Vector2(-r, 0), Vector2(-r * 1.45, -r * 0.30), Vector2(-r * 1.45, r * 0.22)]), dark)
 	draw_colored_polygon(PackedVector2Array([
-		Vector2(r, 0), Vector2(r * 1.4, -r * 0.25), Vector2(r * 1.4, r * 0.15)]), dark)
-	# scanning lens that tracks the player (glows)
+		Vector2(r, 0), Vector2(r * 1.45, -r * 0.30), Vector2(r * 1.45, r * 0.22)]), dark)
+	# hull rivets / panel bolts
+	for rv in [Vector2(-r * 0.5, -r * 0.1), Vector2(r * 0.5, -r * 0.1),
+			Vector2(-r * 0.62, r * 0.32), Vector2(r * 0.62, r * 0.32)]:
+		draw_circle(rv, 2.0, dark)
+	# red scanner eye that tracks the player (glows)
 	var lens := Vector2(0, -r * 0.26)
-	Art.glow_eye(self, lens, r * 0.30, _color)
-	draw_circle(lens + look * r * 0.12, r * 0.12, Color("#0a1420"))
-	# antenna
-	draw_line(Vector2(0, -r * 0.72), Vector2(0, -r * 1.1), hull, 2.0)
-	draw_circle(Vector2(0, -r * 1.1), 3.0, _color)
+	Art.glow_eye(self, lens, r * 0.30, scan)
+	draw_circle(lens + look * r * 0.12, r * 0.12, Color("#1a0805"))
+	# antenna with a warning beacon
+	draw_line(Vector2(0, -r * 0.74), Vector2(0, -r * 1.1), rust, 2.0)
+	draw_circle(Vector2(0, -r * 1.1), 3.0, scan)
 
 
-## Brass Golem — a bulky riveted automaton with a glowing furnace core.
+## Mãe-Placa — a geothermal-fusion AI fused with circuitry: dark green PCB body,
+## glowing copper/teal circuit traces, and hot magma cracks that flare in fury.
 func _draw_golem(look: Vector2) -> void:
 	var r := radius
-	var brass := Color("#caa14a")
-	var dark := Color("#6e561f")
-	var core := Color("#ff7a18")
-	# Core glows brighter as it loses HP / nears a slam.
+	var pcb := Color("#1d4d33")        # dark green PCB body
+	var dark := Color("#0f3322")       # board shadow
+	var trace := Color(0.2, 2.6, 2.0)  # HDR teal circuit traces → bloom
+	var copper := Color("#d98a3a")     # copper pads / vias
+	var magma := Color(3.2, 0.9, 0.15) # HDR hot magma cracks
+	# Magma runs hotter as it loses HP / nears a slam.
 	if _phase >= 2:
-		core = Color("#ff5a10")
-	draw_circle(Vector2.ZERO, r * 1.5, Color(core.r, core.g, core.b, 0.10))   # heat aura
-	# torso (rounded block)
-	Art.round_rect(self, Rect2(-r * 0.85, -r * 0.8, r * 1.7, r * 1.7), r * 0.28, brass)
-	# shoulder plates
+		magma = Color(3.6, 0.6, 0.1)
+	draw_circle(Vector2.ZERO, r * 1.5, Color(magma.r, magma.g, magma.b, 0.10))   # heat aura
+	# torso (rounded PCB block)
+	Art.round_rect(self, Rect2(-r * 0.85, -r * 0.8, r * 1.7, r * 1.7), r * 0.28, pcb)
+	# shoulder heat-sink plates
 	Art.round_rect(self, Rect2(-r * 1.05, -r * 0.7, r * 0.5, r * 0.7), 4.0, dark)
 	Art.round_rect(self, Rect2(r * 0.55, -r * 0.7, r * 0.5, r * 0.7), 4.0, dark)
-	# head
-	Art.round_rect(self, Rect2(-r * 0.42, -r * 1.15, r * 0.84, r * 0.55), 5.0, brass.lightened(0.08))
-	# glowing eyes (track player slightly)
+	# head module
+	Art.round_rect(self, Rect2(-r * 0.42, -r * 1.15, r * 0.84, r * 0.55), 5.0, pcb.lightened(0.06))
+	# circuit traces routed across the torso (teal) + copper vias
+	draw_line(Vector2(-r * 0.7, -r * 0.45), Vector2(r * 0.7, -r * 0.45), trace, 1.5)
+	draw_line(Vector2(-r * 0.55, -r * 0.45), Vector2(-r * 0.55, r * 0.4), trace, 1.5)
+	draw_line(Vector2(r * 0.4, -r * 0.45), Vector2(r * 0.4, r * 0.55), trace, 1.5)
+	draw_line(Vector2(-r * 0.55, r * 0.4), Vector2(r * 0.1, r * 0.4), trace, 1.5)
+	for via in [Vector2(-r * 0.55, -r * 0.45), Vector2(r * 0.4, -r * 0.45),
+			Vector2(-r * 0.55, r * 0.4), Vector2(r * 0.4, r * 0.55)]:
+		draw_circle(via, 2.4, copper)
+	# magma cracks venting through the board
+	draw_line(Vector2(-r * 0.3, -r * 0.6), Vector2(-r * 0.1, r * 0.6), magma, 1.6)
+	draw_line(Vector2(r * 0.15, -r * 0.5), Vector2(r * 0.25, r * 0.5), magma, 1.4)
+	# glowing sensor eyes (track player slightly)
 	var ex := look.x * r * 0.06
-	Art.glow_eye(self, Vector2(-r * 0.18 + ex, -r * 0.88), r * 0.10, core)
-	Art.glow_eye(self, Vector2(r * 0.18 + ex, -r * 0.88), r * 0.10, core)
-	# furnace core
-	Art.glow_eye(self, Vector2(0, r * 0.05), r * (0.26 + 0.05 * float(_phase - 1)), core)
-	# rivets
-	for rv in [Vector2(-r * 0.6, -r * 0.5), Vector2(r * 0.6, -r * 0.5),
-			Vector2(-r * 0.6, r * 0.55), Vector2(r * 0.6, r * 0.55)]:
-		draw_circle(rv, 2.2, dark)
+	Art.glow_eye(self, Vector2(-r * 0.18 + ex, -r * 0.88), r * 0.10, trace)
+	Art.glow_eye(self, Vector2(r * 0.18 + ex, -r * 0.88), r * 0.10, trace)
+	# molten fusion core
+	Art.glow_eye(self, Vector2(0, r * 0.05), r * (0.26 + 0.05 * float(_phase - 1)), magma)
 
 
-## Eye of the Core — a great mechanical eye; opens a toothed maw in phase 2.
+## Diretor Infectado — the corrupted Aethel Corp director, host of the Corruption:
+## fleshy-metallic, dark red + chrome, biomechanical, with cyan Aetherium veins.
 func _draw_eye(look: Vector2) -> void:
 	var r := radius
+	var chrome := Color("#c4ccd6")    # chrome plating
+	var flesh := Color("#7a2630")     # dark red flesh
+	var aether := Color(0.3, 2.4, 3.2)  # HDR cyan Aetherium veins → bloom
 	draw_circle(Vector2.ZERO, r * 1.7, Color(_color.r, _color.g, _color.b, 0.14))   # menace aura
-	# metallic socket ring
-	draw_circle(Vector2.ZERO, r * 1.12, Color("#3a2230"))
-	# sclera
-	draw_circle(Vector2.ZERO, r, Color("#f3e9e0"))
-	# veins
+	# chrome biomechanical socket ring
+	draw_circle(Vector2.ZERO, r * 1.18, chrome.darkened(0.45))
+	draw_circle(Vector2.ZERO, r * 1.12, chrome)
+	# chrome armour plates flanking the socket
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-r * 1.05, -r * 0.5), Vector2(-r * 1.4, -r * 0.1),
+		Vector2(-r * 1.05, r * 0.4)]), chrome.darkened(0.2))
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(r * 1.05, -r * 0.5), Vector2(r * 1.4, -r * 0.1),
+		Vector2(r * 1.05, r * 0.4)]), chrome.darkened(0.2))
+	# fleshy host orb
+	draw_circle(Vector2.ZERO, r, flesh)
+	# cyan Aetherium veins threading the flesh
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 99
 	for _i in range(7):
 		var a := rng.randf() * TAU
-		var p0 := Vector2(cos(a), sin(a)) * r * 0.55
+		var p0 := Vector2(cos(a), sin(a)) * r * 0.5
 		var p1 := Vector2(cos(a), sin(a)) * r * 0.98
-		draw_line(p0, p1, Color(0.7, 0.15, 0.2, 0.5), 1.5)
+		draw_line(p0, p1, Color(aether.r, aether.g, aether.b, 0.55), 1.5)
 	# iris + pupil tracking the player
 	var ipos := look * r * 0.34
 	draw_circle(ipos, r * 0.48, _color.darkened(0.1))
-	draw_circle(ipos, r * 0.30, Color("#1a0008"))
+	draw_circle(ipos, r * 0.30, Color("#180004"))
 	draw_circle(ipos - look * r * 0.1 - Vector2(r * 0.08, r * 0.10), r * 0.10, Color(1, 1, 1, 0.85))
-	# phase-2 toothed maw under the eye
+	# phase-2 biomechanical maw of chrome fangs under the eye
 	if _phase2:
 		var maw := Rect2(-r * 0.7, r * 0.7, r * 1.4, r * 0.5)
-		draw_rect(maw, Color("#220008"))
+		draw_rect(maw, Color("#160305"))
 		for ti in range(6):
 			var tx := maw.position.x + maw.size.x * (float(ti) + 0.5) / 6.0
 			draw_colored_polygon(PackedVector2Array([
 				Vector2(tx - 3, maw.position.y), Vector2(tx + 3, maw.position.y),
-				Vector2(tx, maw.position.y + 8)]), Color("#f3e9e0"))
+				Vector2(tx, maw.position.y + 8)]), chrome)
 
 
 ## Devourer of Worlds — a monstrous mouth of flesh, the endgame wall boss.

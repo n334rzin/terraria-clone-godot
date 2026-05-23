@@ -72,6 +72,7 @@ var _inventory: Object = null              # Inventory ref for COLETAR counting 
 var _sam: Node = null                      # SAMCompanion sub-node (delivers dialogue)
 var _sam_entity: Node2D = null             # SAMEntity — the floating companion VISUAL in-world
 var _choice_ui: Node = null                # StoryChoiceUI — endgame binary-choice screen
+var _ending_ui: Node = null                # EndingUI — endgame ending-sequence screen
 
 
 func _ready() -> void:
@@ -84,6 +85,7 @@ func _ready() -> void:
 	Events.game_started.connect(_on_game_started)
 	Events.story_choice_made.connect(_on_choice_made)
 	_spawn_choice_ui()
+	_spawn_ending_ui()
 
 
 # ── Public API ──────────────────────────────────────────────────────────────
@@ -438,6 +440,21 @@ func _spawn_choice_ui() -> void:
 	_choice_ui = ui_script.new() as Node
 	if _choice_ui != null:
 		add_child(_choice_ui)
+
+
+## Instantiates the endgame ending-sequence UI. It self-connects to our
+## ending_reached signal in its own _ready, so we just need it in the tree.
+func _spawn_ending_ui() -> void:
+	if _ending_ui != null and is_instance_valid(_ending_ui):
+		return
+	if not ResourceLoader.exists("res://scripts/EndingUI.gd"):
+		return
+	var ui_script: GDScript = load("res://scripts/EndingUI.gd")
+	if ui_script == null:
+		return
+	_ending_ui = ui_script.new() as Node
+	if _ending_ui != null:
+		add_child(_ending_ui)
 
 
 ## Spawns the floating S.A.M. companion VISUAL into the current world scene.

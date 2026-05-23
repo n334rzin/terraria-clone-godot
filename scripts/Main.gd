@@ -45,7 +45,28 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "invui":
 		_run_invui(args)
 		return
+	if args.size() > 0 and args[0] == "ending":
+		_run_ending(args)
+		return
 	_show_menu()
+
+
+## Forces the endgame ending screen so it can be reviewed visually.
+## Run WITHOUT --headless:  -- ending [fuga|sacrificio] [seed]
+func _run_ending(args: Array) -> void:
+	var which  : String = String(args[1]) if args.size() > 1 else "sacrificio"
+	var seed_v : int    = int(args[2]) if args.size() > 2 else 7
+	_on_start_requested(seed_v)
+	await _settle(20)
+	# StoryManager is active after start; this fires ending_reached -> EndingUI shows.
+	StoryManager.choose_ending(which)
+	await _settle(110)   # let the title tween (~1.4s) play out
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir + "/ending.png"
+	get_viewport().get_texture().get_image().save_png(path)
+	print("ENDING %s -> %s" % [which, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
 
 
 ## Opens the inventory + crafting UI with a sample loadout and a tooltip showing,
