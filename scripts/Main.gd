@@ -27,7 +27,44 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "qa":
 		_run_qa(args)
 		return
+	if args.size() > 0 and args[0] == "gallery":
+		_run_gallery(args)
+		return
 	_show_menu()
+
+
+## Entity gallery — spawns one of every enemy on a flat lit platform so the
+## assistant can review all creature art at once. Run WITHOUT --headless: -- gallery
+func _run_gallery(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 777
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var em = _world._enemies
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs)
+	await _settle(30)
+	# Spawn one of each on the natural surface, spread out around the player.
+	# (No carving — mass set_block floods block-break debris particles.)
+	var kinds := ["slime", "zombie", "bat", "crystal_spider", "cyber_infiltrator",
+		"fire_demon", "scrap_sentinel", "caster"]
+	for i in range(kinds.size()):
+		var bx := px - 14 + i * 4
+		em._spawn(kinds[i], bx, gen.get_surface_row(bx) - 2)
+	# Freeze creatures in place for a clean portrait (no charging the player).
+	await _settle(10)
+	for e in get_tree().get_nodes_in_group("enemies"):
+		e.set_physics_process(false)
+	if _world._camera:
+		_world._camera.zoom = Vector2(1.7, 1.7)
+	await _settle(30)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/gallery.png")
+	print("GALLERY done abs=%s" % ProjectSettings.globalize_path(dir + "/gallery.png"))
+	get_tree().quit()
 
 
 ## QA tour — teleports through every major state (surface day/night, cave,

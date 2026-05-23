@@ -85,7 +85,7 @@ static func _render(sel: Dictionary, pose: Dictionary) -> Image:
 # Composed art is downsampled to this pixel height, then displayed with a NEAREST
 # filter, so the smooth Kenney parts read as chunky pixel-art that matches the
 # blocky world (instead of clashing as smooth vector sprites).
-const PIXEL_H := 44
+const PIXEL_H := 32
 
 ## Returns { idle, walk1, walk2, jump, mine1, mine2 : ImageTexture, h : int } or {} on failure.
 static func compose(sel: Dictionary) -> Dictionary:
@@ -104,5 +104,48 @@ static func compose(sel: Dictionary) -> Dictionary:
 	for k in rendered:
 		var im: Image = rendered[k].get_region(rect)
 		im.resize(pw, PIXEL_H, Image.INTERPOLATE_LANCZOS)
-		out[k] = ImageTexture.create_from_image(im)
+		# The Kenney source art is soft/gradient-shaded; downsampling alone keeps
+		# it looking smooth and out-of-place. Posterising flattens the gradients
+		# into flat bands and a dark outline gives the hard "sticker" silhouette —
+		# together they read as crisp pixel-art matching the blocky world.
+		_posterize(im, 5)
+		out[k] = ImageTexture.create_from_image(_outlined(im))
 	return out
+
+
+## Quantises each colour channel of opaque pixels to `levels` steps.
+static func _posterize(im: Image, levels: int) -> void:
+	var step := 1.0 / float(levels - 1)
+	for y in range(im.get_height()):
+		for x in range(im.get_width()):
+			var c := im.get_pixel(x, y)
+			if c.a < 0.5:
+				im.set_pixel(x, y, Color(0, 0, 0, 0))   # hard-cut alpha (no soft fringe)
+				continue
+			im.set_pixel(x, y, Color(
+				round(c.r / step) * step,
+				round(c.g / step) * step,
+				round(c.b / step) * step, 1.0))
+
+
+## Returns a copy with a 1px dark outline around the silhouette (drawn into the
+## transparent pixels that touch an opaque one).
+static func _outlined(src: Image) -> Image:
+	var w := src.get_width()
+	var h := src.get_height()
+	var dst := src.duplicate()
+	var line := Color(0.07, 0.06, 0.10, 1.0)
+	for y in range(h):
+		for x in range(w):
+			if src.get_pixel(x, y).a >= 0.5:
+				continue
+			var touches := false
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var nx: int = x + d.x
+				var ny: int = y + d.y
+				if nx >= 0 and ny >= 0 and nx < w and ny < h and src.get_pixel(nx, ny).a >= 0.5:
+					touches = true
+					break
+			if touches:
+				dst.set_pixel(x, y, line)
+	return dst

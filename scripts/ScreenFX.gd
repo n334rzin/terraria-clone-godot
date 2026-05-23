@@ -54,9 +54,9 @@ void fragment() {
 	vec2 d = SCREEN_UV - sun_uv;
 	float dist = length(d);
 	float ang = atan(d.y, d.x);
-	float rays = 0.55 + 0.45 * sin(ang * 38.0 + time * 0.6);
+	float rays = 0.78 + 0.22 * sin(ang * 13.0 + time * 0.4);
 	float falloff = smoothstep(0.95, 0.0, dist);
-	float a = rays * falloff * falloff * strength * 0.35;
+	float a = rays * falloff * falloff * strength * 0.18;
 	COLOR = vec4(vec3(1.0, 0.95, 0.78) * a, a);
 }
 """
