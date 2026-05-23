@@ -10,7 +10,7 @@ extends Node2D
 
 const MAX_ENEMIES    := 4       # fewer at once — they should trickle in
 const SPAWN_INTERVAL := 9.0      # slower cadence
-const GRACE_PERIOD   := 18.0     # no spawns right after the world loads
+const GRACE_PERIOD   := 32.0     # no spawns right after the world loads (calmer intro)
 const DESPAWN_BLOCKS := 46       # despawn beyond this many blocks from player
 const DAY_DURATION   := 180.0
 

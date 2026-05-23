@@ -559,6 +559,9 @@ func _on_start_requested(seed_val: int) -> void:
 	_world = World.new()
 	add_child(_world)
 	_world.start(seed_val)
+	# Open in a bright morning: the first impression should be daylight + safe
+	# (surface enemies are night-only), not waking up in the dark with monsters.
+	Progression.play_time = 55.0
 
 	# Hand the same inventory to the narrative spine and activate the Core-9
 	# storyline. StoryManager is a global autoload and becomes the SINGLE source

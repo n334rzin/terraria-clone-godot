@@ -31,6 +31,7 @@ var _player_light : PointLight2D
 var _sun          : DirectionalLight2D
 var _light_tex    : Texture2D
 var _torch_lights : Dictionary = {}   # Vector2i → PointLight2D
+var _env          : Environment       # post-processing: bloom + colour grading
 
 
 func setup(player: Player, gen: WorldGenerator, sky) -> void:
@@ -62,6 +63,33 @@ func _ready() -> void:
 	_sun.energy = 0.0
 	_sun.blend_mode = Light2D.BLEND_MODE_ADD
 	add_child(_sun)
+
+	# ── Post-processing: bloom + colour grading (the big one) ───────────────────
+	# The world is full of HDR-bright content (sun core, lava, emissive ores, the
+	# Aetherium, glowing eyes — all authored >1.0) that was never blooming because
+	# the game viewport had NO WorldEnvironment (only the menu did). Turning glow on
+	# makes all of it glow; the colour adjustments give the picture cinematic
+	# contrast/saturation so it reads graded instead of flat-and-saturated.
+	var env := Environment.new()
+	env.background_mode    = Environment.BG_CANVAS
+	env.glow_enabled       = true
+	env.glow_intensity     = 0.9
+	env.glow_strength      = 1.0
+	env.glow_bloom         = 0.12
+	env.glow_blend_mode    = Environment.GLOW_BLEND_MODE_SCREEN
+	env.glow_hdr_threshold = 1.0
+	env.glow_hdr_scale     = 2.0
+	env.set_glow_level(1, 1.0)
+	env.set_glow_level(3, 1.0)
+	env.set_glow_level(5, 0.6)
+	env.adjustment_enabled    = true
+	env.adjustment_brightness = 1.0
+	env.adjustment_contrast   = 1.08
+	env.adjustment_saturation = 1.14
+	_env = env
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
 
 	Events.block_placed.connect(_on_block_placed)
 	Events.block_broken.connect(_on_block_broken)
@@ -106,6 +134,12 @@ func _process(_dt: float) -> void:
 		_sun.rotation = lerpf(-0.7, 0.7, t)
 		# Warmer hue near dawn/dusk, neutral at noon
 		_sun.color = Color(1.0, 0.7, 0.45).lerp(Color(1.0, 0.97, 0.88), clampf(day_light, 0, 1))
+
+	# ── Depth-driven grade: punchier + moodier the deeper you descend ────────────
+	if _env:
+		_env.adjustment_contrast   = lerpf(1.08, 1.20, cave)
+		_env.adjustment_saturation = lerpf(1.14, 1.02, cave) + deep * 0.12
+		_env.glow_intensity        = lerpf(0.85, 1.15, maxf(cave, 1.0 - day_light))
 
 
 # ── Dynamic block lights ──────────────────────────────────────────────────────
