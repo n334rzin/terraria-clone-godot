@@ -1,0 +1,668 @@
+## Player.gd
+## CharacterBody2D — movement, jumping, tiered mining, block placement,
+## inventory use and health. Draws itself procedurally (no sprite assets).
+##
+## Injected by World: chunk_manager, inventory, drop_manager.
+
+class_name Player
+extends CharacterBody2D
+
+# ── Stats ─────────────────────────────────────────────────────────────────────
+const MAX_HP        := 100
+const WALK_SPEED    := 160.0
+const JUMP_VELOCITY := -310.0
+const GRAVITY       := 700.0
+const MINE_REACH    := 5         # blocks
+const PLACE_REACH   := 5
+const BARE_HAND_SPEED := 0.4     # mine speed with no tool
+const COYOTE_TIME   := 0.10
+
+# Per-level growth — the concrete payoff for the XP grind.
+const HP_PER_LEVEL  := 8         # +max HP each level
+
+# Critical hits
+const CRIT_CHANCE := 0.14
+const CRIT_MULT   := 1.8
+
+# Dash / dodge
+const DASH_SPEED := 430.0
+const DASH_TIME  := 0.16   # burst + i-frame window
+const DASH_CD    := 0.85
+
+# ── Runtime state ─────────────────────────────────────────────────────────────
+var hp     : int = MAX_HP
+var is_dead: bool = false
+var player_level : int = 1       # mirrors QuestSystem level; drives stat bonuses
+
+var inventory     : Inventory
+var equipment     : Equipment
+var buffs         : Buffs
+var _chunk_manager : ChunkManager
+var _drop_manager           # DroppedItem.DropManager
+var enemy_manager           # EnemyManager (for boss summoning)
+
+const SUMMON := { "old_battery": "probe", "mech_heart": "golem", "deep_invoker": "eye" }
+var mount_move_mult : float = 1.0   # set by MountManager
+var mount_defense   : float = 0.0
+var mount_maxhp     : int = 0
+var mount_jump_mult : float = 1.0
+
+var _mine_timer  : float = 0.0
+var _mine_target : Vector2i = Vector2i(-9999, -9999)
+var _coyote_timer: float = 0.0
+var _was_on_floor: bool = true
+var _facing      : int = 1
+var _invuln      : float = 0.0
+var _attack_cd   : float = 0.0
+var _knockback_t : float = 0.0
+var _dash_cd     : float = 0.0
+var _anim_t      : float = 0.0
+var _walk        : float = 0.0   # 0 = idle, 1 = walking (smoothed)
+var _attack_t    : float = 0.0   # >0 while mining/attacking (drives attack anim)
+const INVULN_TIME := 0.5
+const ATTACK_REACH := 30.0
+
+# ── Visual constants ──────────────────────────────────────────────────────────
+const W := 12
+const H := 24
+const SPRITE_H := 34.0   # on-screen height of the character art
+
+var _sprite     : AnimatedSprite2D
+var _use_sprite : bool = false
+var _sprite_base_y : float = 0.0
+
+
+func _ready() -> void:
+	var shape := RectangleShape2D.new()
+	shape.size = Vector2(W, H)
+	var col := CollisionShape2D.new()
+	col.shape    = shape
+	col.position = Vector2(W * 0.5, H * 0.5)
+	add_child(col)
+
+	add_to_group("player")
+	_setup_sprite()
+	Events.level_up.connect(_on_level_up)
+	Events.player_hp_changed.emit(hp, effective_max_hp())
+
+
+func _setup_sprite() -> void:
+	var parts := CharacterComposer.compose(Appearance.sel)
+	if parts.is_empty():
+		return   # fall back to procedural drawing
+	_sprite = AnimatedSprite2D.new()
+	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_sprite_base_y = H - SPRITE_H * 0.5 + 2.0
+	_sprite.position = Vector2(W * 0.5, _sprite_base_y)
+	add_child(_sprite)
+	_use_sprite = true
+	_rebuild_frames(parts)
+	_sprite.play("idle")
+	if not Appearance.changed.is_connected(_on_appearance_changed):
+		Appearance.changed.connect(_on_appearance_changed)
+
+
+func _rebuild_frames(parts: Dictionary) -> void:
+	var frames := SpriteFrames.new()
+	frames.remove_animation("default")
+	var defs := { "idle": ["idle"], "walk": ["walk1", "walk2"], "jump": ["jump"], "attack": ["mine1", "mine2"] }
+	for anim in defs:
+		frames.add_animation(anim)
+		frames.set_animation_loop(anim, anim == "walk" or anim == "attack")
+		frames.set_animation_speed(anim, 12.0 if anim == "attack" else 9.0)
+		for pose in defs[anim]:
+			frames.add_frame(anim, parts[pose])
+	_sprite.sprite_frames = frames
+	var s := SPRITE_H / float(parts["h"])
+	_sprite.scale = Vector2(s, s)
+
+
+func _on_appearance_changed() -> void:
+	if not _use_sprite:
+		return
+	var parts := CharacterComposer.compose(Appearance.sel)
+	if parts.is_empty():
+		return
+	var current := _sprite.animation
+	_rebuild_frames(parts)
+	_sprite.play(current)
+
+
+func set_chunk_manager(cm: ChunkManager) -> void: _chunk_manager = cm
+func set_inventory(inv: Inventory) -> void:       inventory = inv
+func set_drop_manager(dm) -> void:                _drop_manager = dm
+func set_equipment(eq: Equipment) -> void:        equipment = eq
+func set_buffs(b: Buffs) -> void:                 buffs = b
+func set_enemy_manager(em) -> void:               enemy_manager = em
+
+
+# ── Derived stats ─────────────────────────────────────────────────────────────
+
+func effective_max_hp() -> int:
+	var bonus := (player_level - 1) * HP_PER_LEVEL
+	if equipment: bonus += equipment.max_hp_bonus()
+	bonus += mount_maxhp
+	return MAX_HP + bonus
+
+
+func get_defense() -> float:
+	var d := float((player_level - 1) / 2)   # +1 defesa a cada 2 níveis
+	if equipment: d += equipment.total_defense()
+	if buffs:     d += buffs.defense_bonus()
+	d += mount_defense
+	return d
+
+
+## +1 de dano por nível — somado ao dano da arma/ferramenta no ataque.
+func _level_damage_bonus() -> int:
+	return player_level - 1
+
+
+## Fired by QuestSystem when XP crosses a threshold. The visible reward: more
+## max HP / damage / defence, plus a full heal so leveling feels like a power-up.
+func _on_level_up(new_level: int) -> void:
+	player_level = new_level
+	hp = effective_max_hp()
+	Events.player_hp_changed.emit(hp, effective_max_hp())
+	Events.camera_shake.emit(2.0)
+	var def_note := "  +1 defesa" if (new_level - 1) % 2 == 0 else ""
+	Events.toast.emit("⭐ Nível %d!  +%d HP máx · +1 dano%s" % [new_level, HP_PER_LEVEL, def_note],
+		Color("#ffe566"))
+
+
+## Silent level restore (used when loading a save) — no heal/toast/shake.
+func set_level(lvl: int) -> void:
+	player_level = maxi(1, lvl)
+	hp = mini(hp, effective_max_hp())
+	Events.player_hp_changed.emit(hp, effective_max_hp())
+
+
+func _move_mult() -> float:
+	var m := 1.0
+	if equipment: m *= (1.0 + equipment.move_bonus())
+	if buffs:     m *= buffs.move_mult()
+	m *= mount_move_mult
+	return m
+
+
+func _mine_mult() -> float:
+	var m := 1.0
+	if equipment: m *= (1.0 + equipment.mine_bonus())
+	if buffs:     m *= buffs.mine_mult()
+	return m
+
+
+# ── Per-frame ─────────────────────────────────────────────────────────────────
+
+func _physics_process(delta: float) -> void:
+	if is_dead:
+		return
+	_invoke_timers(delta)
+	_apply_gravity(delta)
+	_handle_movement()
+	_handle_jump()
+	_handle_dash()
+	move_and_slide()
+
+	if is_on_floor():
+		if not _was_on_floor and velocity.y >= 0.0:
+			Events.player_landed.emit(global_position + Vector2(W * 0.5, H))
+		_coyote_timer = COYOTE_TIME
+	else:
+		_coyote_timer = max(0.0, _coyote_timer - delta)
+	_was_on_floor = is_on_floor()
+
+	_handle_mining(delta)
+	_update_depth()
+
+	_anim_t += delta
+	_attack_t = max(0.0, _attack_t - delta)
+	var moving := absf(velocity.x) > 8.0 and is_on_floor()
+	_walk = move_toward(_walk, 1.0 if moving else 0.0, delta * 8.0)
+	_update_sprite()
+	queue_redraw()
+
+
+func _update_sprite() -> void:
+	if not _use_sprite:
+		return
+	# Pick animation by state: jump > attack > walk > idle
+	var anim := "idle"
+	if not is_on_floor():
+		anim = "jump"
+	elif _attack_t > 0.0:
+		anim = "attack"
+	elif _walk > 0.3:
+		anim = "walk"
+	if _sprite.animation != anim:
+		_sprite.play(anim)
+
+	_sprite.flip_h = _facing < 0
+	var bob := sin(_anim_t * 3.0) * (1.0 - _walk) * 0.4   # gentle idle breathing
+	_sprite.position.y = _sprite_base_y + bob
+
+	var blink := _invuln > 0.0 and int(_invuln * 15.0) % 2 == 0
+	_sprite.visible = not blink
+	_sprite.modulate = Color(0.6, 0.6, 0.6) if is_dead else Color.WHITE
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if inventory == null:
+		return
+	# Hotbar number keys 1..9, 0
+	if event is InputEventKey and event.pressed and not event.echo:
+		var k: int = (event as InputEventKey).keycode
+		if k >= KEY_1 and k <= KEY_9:
+			inventory.set_selected(k - KEY_1)
+		elif k == KEY_0:
+			inventory.set_selected(9)
+	# Mouse wheel scrolls hotbar
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			inventory.scroll_selected(1)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			inventory.scroll_selected(-1)
+
+	if event.is_action_pressed("use_item"):
+		_use_selected_consumable()
+
+
+## Stations within reach (radius 4 blocks). Keys: workbench/furnace/anvil/alchemy.
+func nearby_stations() -> Dictionary:
+	var res := {}
+	if _chunk_manager == null:
+		return res
+	var pb := _player_block()
+	for dy in range(-4, 5):
+		for dx in range(-4, 5):
+			match _chunk_manager.get_block(pb.x + dx, pb.y + dy):
+				Blocks.WORKBENCH:     res["workbench"] = true
+				Blocks.FURNACE:       res["furnace"]   = true
+				Blocks.ANVIL:         res["anvil"]     = true
+				Blocks.ALCHEMY_TABLE: res["alchemy"]   = true
+	return res
+
+
+func _use_selected_consumable() -> void:
+	if inventory == null:
+		return
+	var id := inventory.selected_item()
+	var d := Items.get_item(id)
+	# Boss summon items
+	if SUMMON.has(id) and enemy_manager:
+		if get_tree().get_nodes_in_group("bosses").size() > 0:
+			Events.toast.emit("Já há um chefe ativo!", Color("#ffaa44"))
+			return
+		enemy_manager.spawn_boss(SUMMON[id])
+		inventory.consume_slot(inventory.selected)
+		Events.toast.emit("Você invocou algo terrível...", Color("#ff6644"))
+		return
+
+	if d.get("type", "") != Items.TYPE_CONSUMABLE:
+		return
+	if d.has("heal"):
+		if hp >= effective_max_hp():
+			Events.toast.emit("Vida já está cheia", Color("#cccccc"))
+			return
+		heal(int(d["heal"]))
+		inventory.consume_slot(inventory.selected)
+		Events.toast.emit("+%d HP" % int(d["heal"]), Color("#66ff88"))
+	elif d.has("buff_id") and buffs:
+		buffs.apply(d["buff_id"])
+		inventory.consume_slot(inventory.selected)
+		Events.toast.emit(Items.item_name(id) + " ativado", Color("#88ddff"))
+
+
+func _apply_gravity(delta: float) -> void:
+	if not is_on_floor():
+		velocity.y += GRAVITY * delta
+	else:
+		velocity.y = 0.0
+
+
+func _invoke_timers(delta: float) -> void:
+	_invuln      = max(0.0, _invuln - delta)
+	_attack_cd   = max(0.0, _attack_cd - delta)
+	_knockback_t = max(0.0, _knockback_t - delta)
+	_dash_cd     = max(0.0, _dash_cd - delta)
+
+
+func _handle_movement() -> void:
+	if _knockback_t > 0.0:
+		return   # preserve knockback velocity
+	var dir := Input.get_axis("move_left", "move_right")
+	velocity.x = dir * WALK_SPEED * _move_mult()
+	if dir != 0.0:
+		_facing = signi(int(dir))
+
+
+func apply_knockback(v: Vector2) -> void:
+	velocity = v
+	_knockback_t = 0.18
+
+
+func _handle_jump() -> void:
+	if Input.is_action_just_pressed("jump") and _coyote_timer > 0.0:
+		velocity.y = JUMP_VELOCITY * mount_jump_mult
+		_coyote_timer = 0.0
+		Events.player_jumped.emit()
+
+
+func _handle_dash() -> void:
+	if not Input.is_action_just_pressed("dash") or _dash_cd > 0.0:
+		return
+	_dash_cd = DASH_CD
+	_invuln = maxf(_invuln, DASH_TIME)   # brief i-frames to dodge through attacks
+	_knockback_t = DASH_TIME             # preserve the dash velocity this window
+	velocity.x = _facing * DASH_SPEED
+	if not is_on_floor():
+		velocity.y = minf(velocity.y, -40.0)
+	Events.player_dashed.emit(global_position + Vector2(W * 0.5, H * 0.5))
+
+
+# ── Mining / placement ─────────────────────────────────────────────────────────
+
+func _handle_mining(delta: float) -> void:
+	if _chunk_manager == null:
+		return
+
+	# Holding a weapon? Left-click swings instead of mining.
+	if Input.is_action_pressed("mine") and _is_weapon_selected():
+		_try_attack()
+		_mine_target = Vector2i(-9999, -9999)
+		if Input.is_action_just_pressed("place"):
+			_do_place(_mouse_block())
+		return
+
+	if Input.is_action_pressed("mine"):
+		var target := _mouse_block()
+		if target != _mine_target:
+			_mine_target = target
+			_mine_timer  = 0.0
+		if _in_reach(target, MINE_REACH):
+			var bid := _chunk_manager.get_block(target.x, target.y)
+			if Blocks.is_breakable(bid):
+				var speed := _mining_speed_for(bid) * _mine_mult()
+				if speed > 0.0:
+					_attack_t = 0.3   # drive mining animation
+					var time_per_block := float(Blocks.get_hardness(bid)) / (speed * 5.0)
+					_mine_timer += delta
+					if _mine_timer >= time_per_block:
+						_mine_timer = 0.0
+						_do_mine(target, bid)
+	else:
+		_mine_target = Vector2i(-9999, -9999)
+		_mine_timer  = 0.0
+
+	if Input.is_action_just_pressed("place"):
+		_do_place(_mouse_block())
+
+
+## Best effective mining speed using owned tools; 0.0 = tier-locked (can't mine).
+func _mining_speed_for(block_id: int) -> float:
+	var required := Blocks.get_min_tier(block_id)
+	var preferred := Blocks.get_tool(block_id)
+
+	var best := 0.0
+	# Bare hands (tier 0) only if no tier requirement
+	if required <= 0:
+		best = BARE_HAND_SPEED * (1.0 if preferred == "any" else 0.5)
+
+	if inventory != null:
+		for s in inventory.slots:
+			if s["id"] == "":
+				continue
+			var d := Items.get_item(s["id"])
+			var kind : String = d.get("tool_kind", "")
+			if kind == "":
+				continue
+			if int(d.get("pick_tier", 0)) < required:
+				continue
+			var penalty := 1.0
+			if preferred != "any" and kind != preferred:
+				penalty = 0.15
+			var eff := float(d.get("mine_speed", 1.0)) * penalty
+			if eff > best:
+				best = eff
+	return best
+
+
+func _is_weapon_selected() -> bool:
+	if inventory == null:
+		return false
+	return Items.get_item(inventory.selected_item()).get("type", "") == Items.TYPE_WEAPON
+
+
+func _try_attack() -> void:
+	if _attack_cd > 0.0:
+		return
+	var d := Items.get_item(inventory.selected_item())
+	_attack_cd = float(d.get("attack_speed", 0.4))
+	_attack_t = 0.3   # drive attack animation
+	Events.player_attack.emit()
+	var base_dmg := int(d.get("damage", 10)) + _level_damage_bonus()
+	var crit := randf() < CRIT_CHANCE
+	var dmg := int(round(base_dmg * (CRIT_MULT if crit else 1.0)))
+
+	if d.get("ranged", false):
+		_fire_projectile(d, dmg, crit)
+		return
+
+	var center := global_position + Vector2(W * 0.5 + _facing * 12.0, H * 0.4)
+	var landed := false
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.global_position.distance_to(center) <= ATTACK_REACH:
+			e.take_damage(dmg, global_position, crit)
+			landed = true
+	if landed:
+		_hit_stop()
+
+
+func _fire_projectile(d: Dictionary, dmg: int, crit: bool) -> void:
+	var origin := global_position + Vector2(W * 0.5, H * 0.4)
+	var dir := get_global_mouse_position() - origin
+	if dir.length() < 1.0:
+		dir = Vector2(_facing, 0)
+	dir = dir.normalized()
+	_facing = signi(int(signf(dir.x))) if dir.x != 0.0 else _facing
+	var proj := Projectile.new()
+	proj.setup(origin, dir * float(d.get("proj_speed", 340.0)), dmg, _chunk_manager,
+		d.get("proj_color", Color(1.0, 0.9, 0.4)), false)
+	proj.crit = crit
+	get_parent().add_child(proj)
+
+
+## Brief freeze-frame on landing a hit — cheap, high-impact combat juice.
+## Uses an ignore_time_scale timer so the restore fires in real time.
+func _hit_stop(scale: float = 0.05, dur: float = 0.06) -> void:
+	if Engine.time_scale < 1.0:
+		return   # already in a hit-stop
+	Engine.time_scale = scale
+	var t := get_tree().create_timer(dur, true, false, true)
+	t.timeout.connect(func(): Engine.time_scale = 1.0)
+
+
+func _do_mine(target: Vector2i, block_id: int) -> void:
+	_chunk_manager.set_block(target.x, target.y, Blocks.AIR)
+	Progression.record_block_mined()
+	var drop := Blocks.get_drop(block_id)
+	if drop != "" and _drop_manager != null:
+		var pos := Vector2(
+			target.x * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
+			target.y * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5)
+		_drop_manager.spawn(drop, 1, pos)
+
+
+func _do_place(target: Vector2i) -> void:
+	if _chunk_manager == null or inventory == null:
+		return
+	if not _in_reach(target, PLACE_REACH):
+		return
+	if _chunk_manager.get_block(target.x, target.y) != Blocks.AIR:
+		return
+
+	var item_id := inventory.selected_item()
+	if item_id == "" or not Items.is_block(item_id):
+		return
+
+	# Don't place inside the player's body
+	var pb := _player_block()
+	if target.x == pb.x and (target.y == pb.y or target.y == pb.y - 1):
+		return
+
+	var bid := Items.block_id_of(item_id)
+	if bid < 0:
+		return
+	_chunk_manager.set_block(target.x, target.y, bid)
+	inventory.consume_slot(inventory.selected)
+
+
+# ── Helpers ─────────────────────────────────────────────────────────────────
+
+func _mouse_block() -> Vector2i:
+	var p := get_global_mouse_position()
+	return Vector2i(floori(p.x / Blocks.BLOCK_SIZE), floori(p.y / Blocks.BLOCK_SIZE))
+
+
+func _player_block() -> Vector2i:
+	return Vector2i(floori(global_position.x / Blocks.BLOCK_SIZE),
+					floori(global_position.y / Blocks.BLOCK_SIZE))
+
+
+func _in_reach(target: Vector2i, reach: int) -> bool:
+	var pb := _player_block()
+	return absi(target.x - pb.x) + absi(target.y - pb.y) <= reach
+
+
+func _update_depth() -> void:
+	var block_row := int(global_position.y / Blocks.BLOCK_SIZE)
+	Progression.update_depth(block_row)
+	Events.player_depth_changed.emit(block_row)
+
+
+# ── Health ────────────────────────────────────────────────────────────────────
+
+func take_damage(amount: int) -> void:
+	if is_dead or _invuln > 0.0:
+		return
+	_invuln = INVULN_TIME
+	var final := maxi(1, amount - int(get_defense() * 0.5))
+	hp = max(0, hp - final)
+	Events.camera_shake.emit(3.5)
+	Events.damage_number.emit(global_position + Vector2(W * 0.5, -2.0), final, Color("#ff5a5a"))
+	Events.player_hp_changed.emit(hp, effective_max_hp())
+	if hp <= 0:
+		_die()
+
+
+## Damage that ignores defence and invulnerability (DoT like burn).
+func take_damage_raw(amount: int) -> void:
+	if is_dead or amount <= 0:
+		return
+	hp = max(0, hp - amount)
+	Events.player_hp_changed.emit(hp, effective_max_hp())
+	if hp <= 0:
+		_die()
+
+
+func heal(amount: int) -> void:
+	hp = min(effective_max_hp(), hp + amount)
+	Events.player_hp_changed.emit(hp, effective_max_hp())
+
+
+func respawn(spawn_pos: Vector2) -> void:
+	hp       = effective_max_hp()
+	is_dead  = false
+	velocity = Vector2.ZERO
+	if buffs: buffs.clear_all()
+	global_position = spawn_pos
+	Events.player_hp_changed.emit(hp, effective_max_hp())
+
+
+func _die() -> void:
+	is_dead = true
+	Progression.record_death()
+	Events.player_died.emit()
+
+
+# ── Procedural drawing ────────────────────────────────────────────────────────
+
+func _draw() -> void:
+	if _use_sprite:
+		_draw_hp_bar()
+		return
+
+	# Invulnerability blink
+	if _invuln > 0.0 and int(_invuln * 15.0) % 2 == 0:
+		return
+
+	var skin   := Appearance.head()   if not is_dead else Color("#9a9a9a")
+	var shirt  := Appearance.body()   if not is_dead else Color("#777777")
+	var accent := Appearance.accent() if not is_dead else Color("#555555")
+	var pants  := shirt.darkened(0.32)
+
+	var cx := W * 0.5
+	var f := float(_facing)
+	# Walk / idle motion
+	var phase := _anim_t * 11.0
+	var swing := sin(phase) * _walk * 2.2
+	var bob   := sin(_anim_t * 3.0) * (1.0 - _walk) * 0.5
+	var oy := bob   # whole-body vertical bob
+
+	# ── Legs (swing opposite each other) ─────────────────────────────────────
+	Art.limb(self, Vector2(cx - 2.0, 17 + oy), Vector2(cx - 2.0 + swing, 24), 3.0, pants)
+	Art.limb(self, Vector2(cx + 2.0, 17 + oy), Vector2(cx + 2.0 - swing, 24), 3.0, pants)
+	Art.ellipse(self, Vector2(cx - 2.0 + swing, 24), 2.0, 1.2, Color(0.15, 0.15, 0.18))  # foot
+	Art.ellipse(self, Vector2(cx + 2.0 - swing, 24), 2.0, 1.2, Color(0.15, 0.15, 0.18))
+
+	# ── Back arm (behind torso) ──────────────────────────────────────────────
+	Art.limb(self, Vector2(cx - 3.6, 11.5 + oy), Vector2(cx - 4.0, 16 - swing + oy), 2.2, skin)
+
+	# ── Torso ────────────────────────────────────────────────────────────────
+	Art.ellipse(self, Vector2(cx, 14 + oy), 4.4, 4.8, shirt)
+	Art.ellipse(self, Vector2(cx, 11.5 + oy), 4.2, 2.2, shirt.lightened(0.15))   # chest sheen
+	Art.ellipse(self, Vector2(cx, 16.5 + oy), 4.2, 1.4, accent)                  # belt
+
+	# ── Head ─────────────────────────────────────────────────────────────────
+	var hy := 6.0 + oy
+	Art.ellipse(self, Vector2(cx, hy), 5.0, 4.8, skin)
+	Art.ellipse(self, Vector2(cx, hy - 2.4), 5.0, 2.6, accent)                   # hair/cap
+	Art.ellipse(self, Vector2(cx + f * 4.4, hy - 0.5), 1.2, 1.6, skin)           # ear
+	# Big cute eyes
+	var look := Vector2(f, 0.2)
+	Art.eye(self, Vector2(cx + f * 1.2 - 1.4, hy + 0.3), 1.5, look)
+	Art.eye(self, Vector2(cx + f * 1.2 + 1.6, hy + 0.3), 1.5, look)
+
+	# ── Front arm + held tool ────────────────────────────────────────────────
+	var hand := Vector2(cx + f * 3.8, 16 + swing + oy)
+	Art.limb(self, Vector2(cx + f * 3.6, 11.5 + oy), hand, 2.2, skin)
+	if not is_dead and inventory:
+		_draw_held_tool(hand, f)
+
+	_draw_hp_bar()
+
+
+func _draw_hp_bar() -> void:
+	var max_hp := effective_max_hp()
+	if hp < max_hp:
+		var ratio := float(hp) / float(max_hp)
+		draw_rect(Rect2(0, -8, float(W), 2.5), Color(0.3, 0.0, 0.0))
+		draw_rect(Rect2(0, -8, float(W) * ratio, 2.5), Color(0.2, 0.95, 0.3))
+
+
+func _draw_held_tool(hand: Vector2, f: float) -> void:
+	var d := Items.get_item(inventory.selected_item())
+	var kind: String = d.get("tool_kind", "")
+	var is_weapon: bool = d.get("type", "") == Items.TYPE_WEAPON
+	if kind == "" and not is_weapon:
+		return
+	var col: Color = d.get("color", Color("#cccccc"))
+	var tip := hand + Vector2(f * 8.0, -7.0)
+	Art.limb(self, hand, tip, 1.6, Color("#5a3a1a"))   # handle
+	if is_weapon:
+		var bt := hand + Vector2(f * 11.0, -12.0)
+		Art.limb(self, hand + Vector2(f * 3.0, -3.0), bt, 2.0, col)  # blade
+	elif kind == "axe":
+		Art.ellipse(self, tip, 2.6, 3.0, col)            # axe head
+	else:
+		Art.ellipse(self, tip, 3.0, 1.6, col)            # pick head

@@ -1,0 +1,76 @@
+## FX.gd
+## Spawns short-lived GPU particle bursts: block-break debris and combat sparks.
+## Listens on the Events bus so any system can trigger juice without coupling.
+
+class_name FX
+extends Node2D
+
+
+func _ready() -> void:
+	Events.block_broken.connect(_on_block_broken)
+	Events.hit_fx.connect(_on_hit)
+	Events.damage_number.connect(_on_damage_number)
+	Events.player_landed.connect(_on_landed)
+	Events.player_dashed.connect(_on_dashed)
+
+
+func _on_damage_number(world_pos: Vector2, amount: int, color: Color) -> void:
+	var lbl := Label.new()
+	lbl.text = str(amount)
+	lbl.position = world_pos + Vector2(randf_range(-5.0, 5.0) - 6.0, -10.0)
+	lbl.z_index = 100
+	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_color_override("font_color", color)
+	lbl.add_theme_constant_override("outline_size", 4)
+	lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	add_child(lbl)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(lbl, "position:y", lbl.position.y - 22.0, 0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lbl, "modulate:a", 0.0, 0.65).set_ease(Tween.EASE_IN)
+	get_tree().create_timer(0.72).timeout.connect(lbl.queue_free)
+
+
+func _on_landed(pos: Vector2) -> void:
+	_burst(pos, Color(0.82, 0.76, 0.62, 0.8), 6, 55.0, true)
+
+
+func _on_dashed(pos: Vector2) -> void:
+	_burst(pos, Color(0.7, 0.85, 1.0, 0.7), 10, 90.0, false)
+
+
+func _on_block_broken(world_pos: Vector2i, _id: int) -> void:
+	# Use the block's own colour for debris
+	var col := Blocks.get_color(_id)
+	if col.a < 0.1:
+		col = Color("#cccccc")
+	var center := Vector2(
+		world_pos.x * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
+		world_pos.y * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5)
+	_burst(center, col, 10, 90.0, true)
+
+
+func _on_hit(world_pos: Vector2, color: Color) -> void:
+	_burst(world_pos, color, 8, 130.0, false)
+
+
+func _burst(pos: Vector2, color: Color, amount: int, speed: float, gravity: bool) -> void:
+	var p := CPUParticles2D.new()
+	p.global_position    = pos
+	p.emitting           = true
+	p.one_shot           = true
+	p.explosiveness      = 1.0
+	p.amount             = amount
+	p.lifetime           = 0.5
+	p.direction          = Vector2(0, -1)
+	p.spread             = 180.0
+	p.initial_velocity_min = speed * 0.5
+	p.initial_velocity_max = speed
+	p.gravity            = Vector2(0, 320.0) if gravity else Vector2.ZERO
+	p.scale_amount_min   = 1.5
+	p.scale_amount_max   = 2.5
+	p.color              = color
+	add_child(p)
+
+	# Auto-free after the burst finishes
+	var t := get_tree().create_timer(0.8)
+	t.timeout.connect(p.queue_free)

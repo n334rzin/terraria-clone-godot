@@ -1,0 +1,66 @@
+## Projectile.gd
+## A lightweight travelling shot. Player shots (hostile=false) damage enemies;
+## enemy shots (hostile=true) damage the player. Stops on solid blocks or after
+## its lifetime. Cheap collision via group distance checks (no physics body).
+
+class_name Projectile
+extends Node2D
+
+var velocity : Vector2 = Vector2.ZERO
+var damage   : int     = 10
+var hostile  : bool    = false
+var crit     : bool    = false
+var _life    : float   = 2.2
+var _cm                       # ChunkManager (for block collision)
+var _color   : Color   = Color(1.0, 0.9, 0.4)
+
+
+func setup(pos: Vector2, vel: Vector2, dmg: int, cm, color: Color, is_hostile: bool = false) -> void:
+	global_position = pos
+	velocity = vel
+	damage   = dmg
+	_cm      = cm
+	_color   = color
+	hostile  = is_hostile
+	rotation = vel.angle()
+	z_index  = 5
+
+
+func _process(dt: float) -> void:
+	global_position += velocity * dt
+	_life -= dt
+	if _life <= 0.0:
+		queue_free()
+		return
+
+	if _cm != null:
+		var b: int = _cm.get_block(
+			floori(global_position.x / Blocks.BLOCK_SIZE),
+			floori(global_position.y / Blocks.BLOCK_SIZE))
+		if Blocks.is_solid(b):
+			_impact()
+			return
+
+	if hostile:
+		for p in get_tree().get_nodes_in_group("player"):
+			if not p.is_dead and p.global_position.distance_to(global_position) < 16.0:
+				p.take_damage(damage)
+				_impact()
+				return
+	else:
+		for e in get_tree().get_nodes_in_group("enemies"):
+			if e.global_position.distance_to(global_position) < 14.0:
+				e.take_damage(damage, global_position, crit)
+				_impact()
+				return
+	queue_redraw()
+
+
+func _impact() -> void:
+	Events.hit_fx.emit(global_position, _color)
+	queue_free()
+
+
+func _draw() -> void:
+	draw_circle(Vector2.ZERO, 3.5, _color)
+	draw_circle(Vector2.ZERO, 1.6, Color(2.2, 2.2, 2.2))   # HDR core → subtle bloom

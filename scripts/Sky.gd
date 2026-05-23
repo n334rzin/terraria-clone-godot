@@ -1,0 +1,133 @@
+## Sky.gd
+## A screen-space dynamic sky: vertical gradient that shifts with the day/night
+## cycle, a sun/moon disc arcing overhead, twinkling stars at night, and slow
+## drifting clouds. Driven by Lighting.update_visual().
+
+class_name SkyView
+extends CanvasLayer
+
+const STAR_COUNT := 110
+const CLOUD_COUNT := 6
+
+const DAY_TOP    := Color("#3f86d6")
+const DAY_BOT    := Color("#bfe0ff")
+const NIGHT_TOP  := Color("#070718")
+const NIGHT_BOT  := Color("#1a1d3a")
+
+var _bg     : TextureRect
+var _grad   : Gradient
+var _gtex   : GradientTexture2D
+var _painter : Control
+
+var _day_light : float = 1.0
+var _cave      : float = 0.0
+var _t         : float = 0.25
+var _cloud_x   : float = 0.0
+
+var _stars  : Array = []   # [Vector2 uv, phase]
+var _clouds : Array = []   # [uv, scale, speed]
+
+
+func _ready() -> void:
+	layer = -10
+
+	_grad = Gradient.new()
+	_grad.set_color(0, DAY_TOP)
+	_grad.set_color(1, DAY_BOT)
+	_gtex = GradientTexture2D.new()
+	_gtex.gradient = _grad
+	_gtex.fill_from = Vector2(0, 0)
+	_gtex.fill_to   = Vector2(0, 1)
+	_gtex.width  = 8
+	_gtex.height = 256
+
+	_bg = TextureRect.new()
+	_bg.texture = _gtex
+	_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_bg.stretch_mode = TextureRect.STRETCH_SCALE
+	add_child(_bg)
+
+	_painter = Control.new()
+	_painter.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_painter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_painter.draw.connect(_draw_sky)
+	add_child(_painter)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1337
+	for i in range(STAR_COUNT):
+		_stars.append([Vector2(rng.randf(), rng.randf() * 0.7), rng.randf() * TAU])
+	for i in range(CLOUD_COUNT):
+		_clouds.append([Vector2(rng.randf(), rng.randf() * 0.4 + 0.05),
+						rng.randf() * 0.6 + 0.7, rng.randf() * 0.4 + 0.3])
+
+
+func update_visual(day_light: float, cave: float, t: float) -> void:
+	_day_light = day_light
+	_cave = cave
+	_t = t
+	# Gradient colours blend day↔night, then darken underground
+	var top := NIGHT_TOP.lerp(DAY_TOP, day_light).lerp(Color.BLACK, cave * 0.9)
+	var bot := NIGHT_BOT.lerp(DAY_BOT, day_light).lerp(Color.BLACK, cave * 0.9)
+	_grad.set_color(0, top)
+	_grad.set_color(1, bot)
+	_painter.queue_redraw()
+
+
+func _process(dt: float) -> void:
+	_cloud_x = fmod(_cloud_x + dt * 0.01, 1.0)
+
+
+func _draw_sky() -> void:
+	var size := _painter.size
+	if size.x <= 0:
+		return
+	var sky_vis := 1.0 - _cave    # everything fades as we go underground
+
+	# ── Stars (night) ──────────────────────────────────────────────────────────
+	var star_a := clampf((1.0 - _day_light) * sky_vis, 0.0, 1.0)
+	if star_a > 0.02:
+		for s in _stars:
+			var uv: Vector2 = s[0]
+			var twinkle: float = 0.6 + 0.4 * sin(_t * 40.0 + s[1])
+			_painter.draw_circle(Vector2(uv.x * size.x, uv.y * size.y),
+				1.3, Color(1, 1, 1, star_a * twinkle))
+
+	# ── Sun / Moon arc ───────────────────────────────────────────────────────────
+	# Day peaks at t≈0.5. Sun travels left→right across the day.
+	var arc_x := _t * size.x
+	var arc_y := size.y * (0.62 - 0.5 * sin(_t * PI))   # high at noon
+	if _day_light > 0.25 and sky_vis > 0.1:
+		var sa := clampf((_day_light - 0.25) * 1.6, 0, 1) * sky_vis
+		_painter.draw_circle(Vector2(arc_x, arc_y), 26, Color(1.0, 0.93, 0.6, sa))
+		_painter.draw_circle(Vector2(arc_x, arc_y), 20, Color(1.0, 0.97, 0.78, sa))
+	else:
+		# Moon on the opposite side of the arc
+		var mx := fmod(_t + 0.5, 1.0) * size.x
+		var my := size.y * (0.62 - 0.5 * sin(fmod(_t + 0.5, 1.0) * PI))
+		var ma := clampf((0.5 - _day_light) * 1.6, 0, 1) * sky_vis
+		_painter.draw_circle(Vector2(mx, my), 18, Color(0.85, 0.88, 1.0, ma))
+		_painter.draw_circle(Vector2(mx - 6, my - 4), 16, top_bg_color(0.0))  # crescent bite
+
+	# ── Clouds ───────────────────────────────────────────────────────────────────
+	var cloud_a := clampf(_day_light * 0.6 * sky_vis, 0, 1)
+	if cloud_a > 0.03:
+		for c in _clouds:
+			var uv: Vector2 = c[0]
+			var sc: float = c[1]
+			var spd: float = c[2]
+			var cx := fmod(uv.x + _cloud_x * spd, 1.0) * size.x
+			var cy := uv.y * size.y
+			_draw_cloud(Vector2(cx, cy), sc, Color(1, 1, 1, cloud_a))
+
+
+func top_bg_color(_a: float) -> Color:
+	# The night-sky colour at the moon's height, used to "cut" the crescent.
+	return NIGHT_TOP.lerp(DAY_TOP, _day_light)
+
+
+func _draw_cloud(pos: Vector2, sc: float, col: Color) -> void:
+	_painter.draw_circle(pos, 14 * sc, col)
+	_painter.draw_circle(pos + Vector2(16 * sc, 4 * sc), 11 * sc, col)
+	_painter.draw_circle(pos + Vector2(-15 * sc, 5 * sc), 10 * sc, col)
+	_painter.draw_circle(pos + Vector2(4 * sc, 8 * sc), 13 * sc, col)

@@ -1,0 +1,57 @@
+## AmbientFX.gd
+## Atmospheric particles that follow the player: fireflies drifting on the
+## surface at night, and glowing embers rising deep underground. Emission is
+## toggled by time-of-day and depth.
+
+class_name AmbientFX
+extends Node2D
+
+const DAY_DURATION := 180.0
+
+var _player    : Player
+var _generator : WorldGenerator
+var _fireflies : CPUParticles2D
+var _embers    : CPUParticles2D
+
+
+func setup(player: Player, gen: WorldGenerator) -> void:
+	_player    = player
+	_generator = gen
+
+
+func _ready() -> void:
+	_fireflies = _make_emitter(Color(1.0, 1.0, 0.5, 0.9), 24, Vector2(0, -6), 3.2, 3.0)
+	_embers    = _make_emitter(Color(1.0, 0.5, 0.2, 0.9), 30, Vector2(0, -40), 2.6, 2.4)
+	add_child(_fireflies)
+	add_child(_embers)
+
+
+func _make_emitter(col: Color, amount: int, gravity: Vector2, lifetime: float, scale: float) -> CPUParticles2D:
+	var p := CPUParticles2D.new()
+	p.amount       = amount
+	p.lifetime     = lifetime
+	p.emitting     = false
+	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	p.emission_rect_extents = Vector2(360, 220)
+	p.gravity      = gravity
+	p.initial_velocity_min = 4.0
+	p.initial_velocity_max = 18.0
+	p.direction    = Vector2(0, -1)
+	p.spread       = 180.0
+	p.scale_amount_min = scale
+	p.scale_amount_max = scale * 1.6
+	p.color        = col
+	return p
+
+
+func _process(_dt: float) -> void:
+	if _player == null or _generator == null:
+		return
+	var t := fmod(Progression.play_time / DAY_DURATION, 1.0)
+	var day_light := 0.5 - 0.5 * cos(t * TAU)
+	var pbx := floori(_player.global_position.x / Blocks.BLOCK_SIZE)
+	var pby := floori(_player.global_position.y / Blocks.BLOCK_SIZE)
+	var below := pby - _generator.get_surface_row(pbx)
+
+	_fireflies.emitting = day_light < 0.35 and below < 6
+	_embers.emitting    = below > 60

@@ -1,0 +1,104 @@
+## EnemyManager.gd
+## Spawns enemies just off-screen around the player and despawns far ones.
+## Rules:
+##   • Near the surface  → slimes, only at night.
+##   • Underground       → bats, any time.
+## Bosses (later sprint) will bypass these caps.
+
+class_name EnemyManager
+extends Node2D
+
+const MAX_ENEMIES    := 6
+const SPAWN_INTERVAL := 5.5
+const DESPAWN_BLOCKS := 46     # despawn beyond this many blocks from player
+const DAY_DURATION   := 180.0
+
+var chunk_manager
+var player
+var generator : WorldGenerator
+var drop_manager
+
+var _timer : float = 0.0
+
+
+func setup(cm, plyr, gen: WorldGenerator, dm) -> void:
+	chunk_manager = cm
+	player        = plyr
+	generator     = gen
+	drop_manager  = dm
+
+
+func _process(dt: float) -> void:
+	if player == null or player.is_dead:
+		return
+	_timer -= dt
+	if _timer <= 0.0:
+		_timer = SPAWN_INTERVAL
+		_try_spawn()
+	_despawn_far()
+
+
+func _enemy_count() -> int:
+	return get_tree().get_nodes_in_group("enemies").size()
+
+
+func _is_night() -> bool:
+	var t := fmod(Progression.play_time / DAY_DURATION, 1.0)
+	var day_light := 0.5 - 0.5 * cos(t * TAU)
+	return day_light < 0.35
+
+
+func _try_spawn() -> void:
+	if _enemy_count() >= MAX_ENEMIES:
+		return
+
+	var pbx := floori(player.global_position.x / Blocks.BLOCK_SIZE)
+	var pby := floori(player.global_position.y / Blocks.BLOCK_SIZE)
+	var dir := 1 if randf() < 0.5 else -1
+	var bx  := pbx + dir * randi_range(20, 28)
+	if bx < 2 or bx >= WorldGenerator.WORLD_WIDTH - 2:
+		return
+
+	var surf := generator.get_surface_row(bx)
+	var below := pby - surf
+	var underworld_row := int(WorldGenerator.WORLD_HEIGHT * 0.82)
+
+	if below < 10:
+		# Surface: slimes/zombies at night only
+		if not _is_night():
+			return
+		if chunk_manager.get_block(bx, surf - 1) == Blocks.AIR:
+			_spawn(["slime", "zombie"][randi() % 2], bx, surf - 1)
+	else:
+		# Underground: find an air pocket near the player's depth
+		var by := pby + randi_range(-4, 4)
+		if chunk_manager.get_block(bx, by) != Blocks.AIR:
+			return
+		var kind: String
+		if by >= underworld_row:
+			kind = ["fire_demon", "scrap_sentinel"][randi() % 2]
+		else:
+			kind = ["bat", "crystal_spider", "cyber_infiltrator", "caster"][randi() % 4]
+		_spawn(kind, bx, by)
+
+
+func _spawn(kind: String, bx: int, by: int) -> void:
+	var e := Enemy.new()
+	var pos := Vector2(bx * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
+					   by * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5)
+	e.setup(self, kind, pos)
+	add_child(e)
+
+
+## Spawn a boss above the player (called by the summon item).
+func spawn_boss(boss_id: String) -> void:
+	var b := Boss.new()
+	b.setup(self, boss_id, player.global_position + Vector2(0, -64))
+	add_child(b)
+
+
+func _despawn_far() -> void:
+	var limit := DESPAWN_BLOCKS * Blocks.BLOCK_SIZE
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.global_position.distance_to(player.global_position) > limit:
+			e.queue_free()
