@@ -172,6 +172,17 @@ func _get_block(bx: int, by: int) -> int:
 	if ore != Blocks.AIR:
 		return ore
 
+	# --- ADDED: O Eco de Core-9 wave --- depth-based biome theming.
+	# A SMALL, bounded fraction of plain stone/deepstone is re-skinned per narrative
+	# band: Jardins de Silício (rows ~179-317) → SILICON_STONE; Abismo Senciente
+	# (rows ~317-511) → FLESH_STONE. Driven by a dedicated decorrelated noise sample
+	# so the patches cluster organically; ores/caves/liquids are already resolved.
+	var tn := _ore_noise.get_noise_2d(float(bx) + 3000.0, float(by) - 3000.0)
+	if by >= 317 and by < WORLD_HEIGHT - 6 and tn > 0.62:
+		return Blocks.FLESH_STONE
+	if by >= 179 and by < 317 and tn > 0.64:
+		return Blocks.SILICON_STONE
+
 	# Default stone (deepstone at depth > 160)
 	if depth > 160:
 		return Blocks.DEEPSTONE
@@ -198,6 +209,13 @@ func _ore_at(bx: int, by: int, depth: int) -> int:
 	# --- ADDED: World & Exploration wave --- silver sits between iron and gold (depth 28-100)
 	if depth >= 28 and depth <= 100 and n > 0.635: return Blocks.SILVER_ORE
 	if depth >= 35 and depth <= 120 and n > 0.65:  return Blocks.GOLD_ORE
+	# --- ADDED: O Eco de Core-9 wave ---
+	# Aetherium veins use a decorrelated noise sample (offset) so they form their
+	# own clusters rather than tracking the metal bands. Raw spans broad depth
+	# (absolute rows ~120-340); pure only in the deep Abismo (rows ~340-500).
+	var an := _ore_noise.get_noise_2d(float(bx) - 2000.0, float(by) + 2000.0)
+	if by >= 340 and by <= 500 and an > 0.60: return Blocks.PURE_AETHERIUM_ORE
+	if by >= 120 and by <= 340 and an > 0.58: return Blocks.AETHERIUM_ORE
 	# --- ADDED: Bosses & Hardmode wave ---
 	# Hardmode ores only generate in chunks created AFTER the flesh-wall enables
 	# hardmode. Pre-hardmode worlds/saves never see these (defaults false). A
@@ -464,3 +482,34 @@ func place_pots(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 		var s: Vector2i = slots[pick]
 		slots.remove_at(pick)
 		data[s.y * CHUNK_SIZE + s.x] = Blocks.POT
+
+
+# --- ADDED: O Eco de Core-9 wave ────────────────────────────────────────────
+## Sparsely embeds a recovered DATA_TERMINAL (quest chip) into solid stone in the
+## Jardins de Silício band (rows ~179-317). Deterministic per chunk+seed and very
+## rare (~1 every several dozen chunks in-band) so only a handful exist per world.
+func place_data_terminals(chunk_pos: Vector2i, data: PackedByteArray) -> void:
+	var base_bx := chunk_pos.x * CHUNK_SIZE
+	var base_by := chunk_pos.y * CHUNK_SIZE
+
+	# Chunk must overlap the Act II band at all.
+	if base_by + CHUNK_SIZE <= 179 or base_by >= 317:
+		return
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (hash(chunk_pos) * 2654435761) ^ (_seed * 974711)
+	if rng.randf() > 0.04:        # ~1 in 25 in-band chunks hosts a terminal
+		return
+
+	# Try a few cells; replace a solid, non-bedrock stone-ish tile in-band.
+	for _attempt in range(16):
+		var lx := rng.randi_range(0, CHUNK_SIZE - 1)
+		var ly := rng.randi_range(0, CHUNK_SIZE - 1)
+		var by := base_by + ly
+		if by < 179 or by >= 317:
+			continue
+		var here: int = data[ly * CHUNK_SIZE + lx]
+		# Embed in ordinary solid rock only (skip ores, bedrock, liquids, air).
+		if here == Blocks.STONE or here == Blocks.DEEPSTONE or here == Blocks.SILICON_STONE:
+			data[ly * CHUNK_SIZE + lx] = Blocks.DATA_TERMINAL
+			return

@@ -58,6 +58,17 @@ const ADAMANTITE_ORE = 30   # top tier; needs a mithril pickaxe (tier 4)
 # near. Huts use a door instead of a sealed plank wall so no mining is needed.
 const DOOR_CLOSED    = 31   # solid; passable only by mining (auto-opens near actors)
 const DOOR_OPEN      = 32   # non-solid open doorway frame; walk straight through
+# --- ADDED: O Eco de Core-9 wave ---
+# Story content + depth-themed décor. Aetherium is the narrative mineral: a raw
+# cyan ore found broadly underground, and a rarer brighter PURE form only in the
+# Abismo Senciente. DATA_TERMINAL is a minable recovered data chip (quest item).
+# SILICON_STONE / FLESH_STONE are non-ore décor that re-skin plain stone in the
+# Jardins de Silício and Abismo biome bands (placed by WorldGenerator).
+const AETHERIUM_ORE      = 33   # cyan glowing ore; drops aetherium_raw
+const PURE_AETHERIUM_ORE = 34   # brighter, deeper, harder ore; drops aetherium_pure
+const DATA_TERMINAL      = 35   # emissive minable data chip; drops data_terminal
+const SILICON_STONE      = 36   # Jardins de Silício décor stone (circuit traces)
+const FLESH_STONE        = 37   # Abismo Senciente décor stone (metallic-red veins)
 
 const BLOCK_SIZE := 16  # pixels per block tile
 
@@ -120,6 +131,16 @@ const DATA: Dictionary = {
 	# it (and the door manager then stops tracking that cell).
 	DOOR_CLOSED:   { "name": "Porta",          "color": Color("#7a5526"),         "hardness": 4,  "solid": true,  "light": 0, "min_tier": 0, "tool": "axe",     "drop": "",             "emissive": false },
 	DOOR_OPEN:     { "name": "Porta (Aberta)", "color": Color("#7a5526"),         "hardness": 4,  "solid": false, "light": 0, "min_tier": 0, "tool": "axe",     "drop": "",             "emissive": false },
+	# --- ADDED: O Eco de Core-9 wave ---
+	# Aetherium ores glow cyan. Raw sits between iron (14) and gold (18) hardness and
+	# needs an iron pickaxe (tier 2). Pure is harder and deeper, gated to gold (tier 3).
+	# Data terminal is a soft-glowing minable chip. Silicon/Flesh stone are décor
+	# re-skins of plain stone (drop "stone" like deepstone), faintly themed.
+	AETHERIUM_ORE:      { "name": "Minério de Aetherium",      "color": Color("#34e0e8"), "hardness": 16, "solid": true,  "light": 5, "min_tier": 2, "tool": "pickaxe", "drop": "aetherium_raw",  "emissive": true  },
+	PURE_AETHERIUM_ORE: { "name": "Aetherium Puro",            "color": Color("#bdf6ff"), "hardness": 26, "solid": true,  "light": 8, "min_tier": 3, "tool": "pickaxe", "drop": "aetherium_pure", "emissive": true  },
+	DATA_TERMINAL:      { "name": "Terminal de Dados",         "color": Color("#1a2e22"), "hardness": 10, "solid": true,  "light": 6, "min_tier": 1, "tool": "pickaxe", "drop": "data_terminal",  "emissive": true  },
+	SILICON_STONE:      { "name": "Pedra de Silício",          "color": Color("#5a6660"), "hardness": 9,  "solid": true,  "light": 0, "min_tier": 1, "tool": "pickaxe", "drop": "stone",          "emissive": false },
+	FLESH_STONE:        { "name": "Pedra de Carne",            "color": Color("#5a2a30"), "hardness": 12, "solid": true,  "light": 0, "min_tier": 1, "tool": "pickaxe", "drop": "stone",          "emissive": false },
 }
 
 # Blocks that don't block light

@@ -59,6 +59,14 @@ signal camera_shake(strength: float)
 # --- ADDED: gamefeel ---
 signal player_crit(world_pos: Vector2)   # emitted when the player lands a critical hit
 
+# ── Story choice ──────────────────────────────────────────────────────────────
+# --- ADDED: endgame binary-choice flow ---
+# Emitted to request the endgame choice screen. `data` is the choice payload:
+# { "prompt":String, "options":[ {"id","label","desc"}, ... ] }
+signal story_choice_requested(data: Dictionary)
+# Emitted when the player commits to an ending option (the option's "id").
+signal story_choice_made(choice_id: String)
+
 # ── Game flow ─────────────────────────────────────────────────────────────────
 signal game_started(seed: int)
 signal game_paused

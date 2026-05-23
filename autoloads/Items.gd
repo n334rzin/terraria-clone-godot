@@ -573,6 +573,11 @@ func _build_items() -> void:
 	# flesh-wall itself and gates the very top-tier hardmode gear.
 	_add({ "id": "demon_soul",    "name": "Alma Demoníaca",   "type": TYPE_MATERIAL, "stack": 30, "color": Color("#ff7733"), "bg": Color("#aa3311") })
 	_add({ "id": "world_essence", "name": "Essência do Mundo", "type": TYPE_SPECIAL,  "stack": 10, "color": Color("#ff5577"), "bg": Color("#aa1133"), "lore": "O coração desperto do mundo. Forja apenas o equipamento mais poderoso." })
+	# --- ADDED: O Eco de Core-9 wave --- Aetherium line + recovered data chip. Quests
+	# reference these exact ids. Raw glows cyan; pure is a brighter cyan-white fragment.
+	_add({ "id": "aetherium_raw",  "name": "Aetherium Bruto", "type": TYPE_MATERIAL, "stack": 99, "color": Color("#34e0e8"), "bg": Color("#0e6a72") })
+	_add({ "id": "aetherium_pure", "name": "Aetherium Puro",  "type": TYPE_MATERIAL, "stack": 99, "color": Color("#bdf6ff"), "bg": Color("#3aa6c0") })
+	_add({ "id": "data_terminal",  "name": "Terminal de Dados","type": TYPE_SPECIAL,  "stack": 10, "color": Color("#46e87a"), "bg": Color("#155a2c"), "lore": "Um chip de dados recuperado das profundezas. Ainda guarda os ecos do Núcleo." })
 
 	# ---- Crafting materials ----
 	_add({ "id": "wire", "name": "Fio Elétrico", "type": TYPE_MATERIAL, "stack": 50, "color": Color("#44cc44"), "bg": Color("#228822") })

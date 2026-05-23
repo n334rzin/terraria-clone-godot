@@ -70,6 +70,8 @@ var _quest_index: int = -1
 var _depth_meters: float = 0.0
 var _inventory: Object = null              # Inventory ref for COLETAR counting (lazy)
 var _sam: Node = null                      # SAMCompanion sub-node (delivers dialogue)
+var _sam_entity: Node2D = null             # SAMEntity — the floating companion VISUAL in-world
+var _choice_ui: Node = null                # StoryChoiceUI — endgame binary-choice screen
 
 
 func _ready() -> void:
@@ -80,6 +82,8 @@ func _ready() -> void:
 	Events.boss_defeated.connect(_on_boss_defeated)
 	Events.inventory_changed.connect(_on_inventory_changed)
 	Events.game_started.connect(_on_game_started)
+	Events.story_choice_made.connect(_on_choice_made)
+	_spawn_choice_ui()
 
 
 # ── Public API ──────────────────────────────────────────────────────────────
@@ -100,6 +104,7 @@ func begin_story() -> void:
 	_quest_index = -1
 	ending = ""
 	story_started.emit()
+	_spawn_sam_entity()
 	emit_signal("act_changed", current_act)
 	_advance_quest()
 
@@ -259,6 +264,8 @@ func _advance_quest() -> void:
 	if q.start_beat != "":
 		story_beat.emit(q.start_beat)
 	_emit_current_quest()
+	if q.id == "escolha_final":
+		_request_final_choice()
 
 	# A freshly-started quest might already be satisfied (e.g. depth already passed).
 	_reevaluate(q)
@@ -411,3 +418,58 @@ func _spawn_companion() -> void:
 	# Drive S.A.M.'s transmissions off our story beats.
 	if _sam.has_method("play_beat"):
 		story_beat.connect(Callable(_sam, "play_beat"))
+
+
+## Instantiates the endgame choice UI (CanvasLayer). It self-connects to
+## Events.story_choice_requested in its own _ready, so we just need it in the tree.
+func _spawn_choice_ui() -> void:
+	if _choice_ui != null and is_instance_valid(_choice_ui):
+		return
+	if not ResourceLoader.exists("res://scripts/StoryChoiceUI.gd"):
+		return
+	var ui_script: GDScript = load("res://scripts/StoryChoiceUI.gd")
+	if ui_script == null:
+		return
+	_choice_ui = ui_script.new() as Node
+	if _choice_ui != null:
+		add_child(_choice_ui)
+
+
+## Spawns the floating S.A.M. companion VISUAL into the current world scene.
+func _spawn_sam_entity() -> void:
+	if _sam_entity != null and is_instance_valid(_sam_entity):
+		return
+	if not ResourceLoader.exists("res://scripts/SAMEntity.gd"):
+		return
+	var ent_script: GDScript = load("res://scripts/SAMEntity.gd")
+	if ent_script == null:
+		return
+	var scene := get_tree().current_scene
+	if scene == null:
+		return
+	_sam_entity = ent_script.new() as Node2D
+	if _sam_entity != null:
+		scene.add_child(_sam_entity)
+
+
+## Asks SAM for the endgame choice payload and requests the choice screen.
+func _request_final_choice() -> void:
+	var data: Dictionary = {}
+	if _sam != null and _sam.has_method("final_choice_data"):
+		var d: Variant = _sam.call("final_choice_data")
+		if d is Dictionary:
+			data = d
+	if data.is_empty():
+		data = {
+			"prompt": "O Elevador de Massa aguarda. Ativá-lo explode o núcleo vivo de Core-9; fundir-se a ele cura a infecção para sempre.",
+			"options": [
+				{ "id": ENDING_FUGA, "label": "Ativar o Elevador (Fuga)", "desc": "Você escapa, mas Core-9 é destruído." },
+				{ "id": ENDING_SACRIFICIO, "label": "Fundir-se ao Núcleo (Sacrifício)", "desc": "Você cura o planeta e torna-se seu guardião eterno." },
+			],
+		}
+	Events.story_choice_requested.emit(data)
+
+
+## Player committed to an ending in the choice UI -> record it.
+func _on_choice_made(choice_id: String) -> void:
+	choose_ending(choice_id)

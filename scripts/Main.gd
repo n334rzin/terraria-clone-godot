@@ -539,6 +539,13 @@ func _on_start_requested(seed_val: int) -> void:
 	add_child(_world)
 	_world.start(seed_val)
 
+	# Hand the same inventory to the narrative spine and activate the Core-9
+	# storyline. StoryManager is a global autoload and becomes the SINGLE source
+	# of Events.quest_updated (the legacy QuestSystem chain is retired as a HUD
+	# source but keeps driving XP/leveling).
+	StoryManager.setup(_world._inventory)
+	StoryManager.begin_story()
+
 	# Game over listener
 	if not Events.game_over.is_connected(_on_game_over):
 		Events.game_over.connect(_on_game_over)
@@ -556,6 +563,9 @@ func _on_continue_requested() -> void:
 	add_child(_world)
 	_world.start(int(data.get("seed", 0)))
 	_world.apply_save(data)
+	# Same wiring as a fresh run: StoryManager owns the quest HUD, QuestSystem keeps XP.
+	StoryManager.setup(_world._inventory)
+	StoryManager.begin_story()
 	if not Events.game_over.is_connected(_on_game_over):
 		Events.game_over.connect(_on_game_over)
 

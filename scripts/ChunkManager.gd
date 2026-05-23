@@ -286,6 +286,71 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 						img.set_pixel(x, y, Color(0, 0, 0, 0))   # gaps
 					elif r < 0.30:
 						img.set_pixel(x, y, _shade(base, 0.10))
+		# --- ADDED: O Eco de Core-9 wave ---
+		Blocks.AETHERIUM_ORE:
+			# Cyan glowing crystal speckles embedded in the rock.
+			var aeth := Color("#34e0e8")
+			for _i in range(rng.randi_range(4, 6)):
+				var ax := rng.randi_range(2, S - 3)
+				var ay := rng.randi_range(2, S - 3)
+				img.set_pixel(ax, ay, aeth)
+				img.set_pixel(mini(ax + 1, S - 1), ay, _shade(aeth, -0.12))
+				img.set_pixel(ax, mini(ay + 1, S - 1), _shade(aeth, 0.18))
+			for _i in range(rng.randi_range(2, 3)):           # bright crystal glints
+				var agx := rng.randi_range(1, S - 2)
+				var agy := rng.randi_range(1, S - 2)
+				img.set_pixel(agx, agy, aeth.lerp(Color(1, 1, 1), 0.6))
+		Blocks.PURE_AETHERIUM_ORE:
+			# Brighter white-cyan glints; denser and more luminous than raw.
+			var pure := Color("#bdf6ff")
+			for _i in range(rng.randi_range(5, 8)):
+				var px := rng.randi_range(1, S - 2)
+				var py := rng.randi_range(1, S - 2)
+				img.set_pixel(px, py, pure)
+				img.set_pixel(mini(px + 1, S - 1), py, pure.lerp(Color(1, 1, 1), 0.5))
+				img.set_pixel(px, mini(py + 1, S - 1), _shade(pure, -0.08))
+		Blocks.DATA_TERMINAL:
+			# Dark screen face with green circuit/scanline traces.
+			var screen := Color("#0e1a14")
+			for yy in range(2, S - 2):
+				for xx in range(2, S - 2):
+					img.set_pixel(xx, yy, screen)
+			var circ := Color("#46e87a")
+			for sy in range(3, S - 3, 3):                     # horizontal scanlines
+				for x in range(3, S - 3):
+					if rng.randf() < 0.7:
+						img.set_pixel(x, sy, _shade(circ, rng.randf_range(-0.1, 0.05)))
+			for _i in range(rng.randi_range(3, 5)):           # bright node dots
+				img.set_pixel(rng.randi_range(3, S - 4), rng.randi_range(3, S - 4), circ.lerp(Color(1, 1, 1), 0.5))
+		Blocks.SILICON_STONE:
+			# Plain stone re-skin with copper/green circuit traces.
+			_draw_cracks(img, rng, _shade(base, -0.16), 2)
+			var trace := Color("#3fbf6a")
+			var cop := Color("#c47030")
+			for _i in range(rng.randi_range(2, 3)):
+				var tx := rng.randi_range(1, S - 2)
+				var ty := rng.randi_range(1, S - 2)
+				var tlen := rng.randi_range(3, 6)
+				var horiz := rng.randf() < 0.5
+				for _seg in range(tlen):
+					if tx < 0 or ty < 0 or tx >= S or ty >= S:
+						break
+					img.set_pixel(tx, ty, trace if rng.randf() < 0.7 else cop)
+					if horiz: tx += 1
+					else: ty += 1
+		Blocks.FLESH_STONE:
+			# Dark metallic-red rock laced with darker veins.
+			_draw_cracks(img, rng, _shade(base, -0.20), 3)
+			var vein := Color("#8a2030")
+			for _i in range(rng.randi_range(2, 4)):
+				var vx := rng.randi_range(1, S - 2)
+				var vy := rng.randi_range(1, S - 2)
+				var steps := rng.randi_range(3, 6)
+				for _s in range(steps):
+					if vx >= 0 and vy >= 0 and vx < S and vy < S:
+						img.set_pixel(vx, vy, vein)
+					vx += rng.randi_range(-1, 1)
+					vy += rng.randi_range(0, 1)
 
 	# Ore speckles: vein blobs in the ore colour + a couple of bright glints.
 	if is_ore:
@@ -354,6 +419,7 @@ func _generate_chunk(cp: Vector2i) -> void:
 	_generator.place_trees(cp, chunk_data)
 	_generator.place_liquids(cp, chunk_data)   # --- ADDED: World & Exploration wave ---
 	_generator.place_pots(cp, chunk_data)       # --- ADDED: World & Exploration wave ---
+	_generator.place_data_terminals(cp, chunk_data)   # --- ADDED: O Eco de Core-9 wave ---
 	_data[cp] = chunk_data
 	# Re-apply any saved player changes that fall inside this chunk
 	if not changes.is_empty():

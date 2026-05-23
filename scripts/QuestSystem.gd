@@ -129,7 +129,8 @@ func _ready() -> void:
 
 
 func _announce() -> void:
-	_emit_quest()
+	# RETIRED: the legacy quest chain no longer drives the HUD — StoryManager is the
+	# single source of Events.quest_updated. We only seed the XP/level display here.
 	Events.xp_changed.emit(xp, _needed(level), level)
 
 
@@ -169,13 +170,10 @@ func _on_depth(depth_blocks: int) -> void:
 	_check_depth()
 
 
-func _on_boss_defeated(boss_id: String) -> void:
-	var q := _current()
-	if q.is_empty():
-		return
-	var obj: Dictionary = q["objective"]
-	if obj["type"] == "boss" and obj["boss"] == boss_id:
-		_complete()
+func _on_boss_defeated(_boss_id: String) -> void:
+	# RETIRED: boss-driven quest advancement now lives in StoryManager. Kept connected
+	# (harmless) so the signal wiring in _ready() stays valid; does not touch the HUD.
+	pass
 
 
 # ── Progress checks ───────────────────────────────────────────────────────────
@@ -201,37 +199,21 @@ func _progress() -> Vector2i:
 			return Vector2i.ZERO
 
 
+# RETIRED: the legacy quest chain no longer advances or announces. StoryManager
+# owns quest progression now, so these checks early-return. (XP/leveling lives in
+# add_xp/_on_enemy_killed and is unaffected — _on_enemy_killed adds XP BEFORE calling
+# _check_kill.) Kept as methods because _on_enemy_killed and the inventory_changed /
+# depth signals still call them.
 func _check_collect() -> void:
-	var q := _current()
-	if q.is_empty():
-		return
-	if q["objective"]["type"] == "collect":
-		if _inventory.count_item(q["objective"]["item"]) >= int(q["objective"]["amount"]):
-			_complete()
-		else:
-			_emit_quest()
+	return
 
 
 func _check_depth() -> void:
-	var q := _current()
-	if q.is_empty():
-		return
-	if q["objective"]["type"] == "depth":
-		if _max_depth_frac >= float(q["objective"]["frac"]):
-			_complete()
-		else:
-			_emit_quest()
+	return
 
 
 func _check_kill() -> void:
-	var q := _current()
-	if q.is_empty():
-		return
-	if q["objective"]["type"] == "kill":
-		if _kills_total - _kill_baseline >= int(q["objective"]["amount"]):
-			_complete()
-		else:
-			_emit_quest()
+	return
 
 
 func _complete() -> void:
@@ -264,13 +246,9 @@ func _complete() -> void:
 		_check_kill()
 
 
+## RETIRED as a quest-HUD source. StoryManager is now the SINGLE emitter of
+## Events.quest_updated, so this is a deliberate no-op. The legacy progress checks
+## (_check_collect/_check_depth/_check_kill/_complete) still call it but it no longer
+## touches the UI; XP/leveling (add_xp, level-ups, Events.xp_changed) is unaffected.
 func _emit_quest() -> void:
-	var q := _current()
-	if q.is_empty():
-		Events.quest_updated.emit({ "id": "", "title": "Purifique o Mundo", "desc": "Leve o Artefato de Luz de volta à superfície!", "progress": 0, "target": 0, "done": true })
-		return
-	var p := _progress()
-	Events.quest_updated.emit({
-		"id": current_id, "title": q["title"], "desc": q["desc"],
-		"progress": p.x, "target": p.y, "done": false,
-	})
+	pass
