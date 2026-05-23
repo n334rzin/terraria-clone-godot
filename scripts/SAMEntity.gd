@@ -17,10 +17,14 @@ const RADIUS: float = 7.0
 var _time: float = 0.0
 var _brighten: float = 0.0   # 0..1 transient glow boost (e.g. when a story beat fires)
 var _contacted: bool = false # first contact (FALAR_NPC "sam") should only fire once
+var _show_prompt: bool = false # draw the "[F] Falar" hint while near + not yet contacted
+var _font: Font = null
+var _initialized: bool = false # snap beside the player on first sight, then follow
 
 
 func _ready() -> void:
 	z_index = 50
+	_font = load("res://assets/fonts/VT323-Regular.ttf") as Font
 	# OPTIONAL: react to story beats if the StoryManager autoload is present.
 	var sm: Node = _story_manager()
 	if sm != null and sm.has_signal("story_beat"):
@@ -29,6 +33,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	_show_prompt = false
 
 	# Decay the transient brighten pulse.
 	if _brighten > 0.0:
@@ -39,8 +44,12 @@ func _process(delta: float) -> void:
 	if player != null:
 		var bob: float = sin(_time * BOB_SPEED) * BOB_AMPLITUDE
 		var target: Vector2 = player.global_position + OFFSET + Vector2(0.0, bob)
-		var t: float = clampf(FOLLOW_SPEED * delta, 0.0, 1.0)
-		global_position = global_position.lerp(target, t)
+		if not _initialized:
+			global_position = target   # appear right beside the player on first sight
+			_initialized = true
+		else:
+			var t: float = clampf(FOLLOW_SPEED * delta, 0.0, 1.0)
+			global_position = global_position.lerp(target, t)
 
 		# First contact: press "interact" near S.A.M. to satisfy the intro quest.
 		if not _contacted and Input.is_action_just_pressed("interact") and global_position.distance_to(player.global_position) < 64.0:
@@ -48,6 +57,7 @@ func _process(delta: float) -> void:
 			var sm: Node = _story_manager()
 			if sm != null and sm.has_method("notify_talked_to"):
 				sm.call("notify_talked_to", "sam")
+		_show_prompt = not _contacted and global_position.distance_to(player.global_position) < 96.0
 
 	# Continuous redraw drives the pulse ring + lens shimmer.
 	queue_redraw()
@@ -74,6 +84,15 @@ func _draw() -> void:
 
 	# Tiny highlight glint.
 	draw_circle(Vector2(-RADIUS * 0.30, -RADIUS * 0.30), RADIUS * 0.12, Color(1, 1, 1, 0.8))
+
+	# Contact hint: "[F] Falar" floating above the orb until first contact is made.
+	if _show_prompt and _font != null:
+		var label := "[F] Falar"
+		var fs := 13
+		var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var p := Vector2(-tw * 0.5, -RADIUS - 9.0)
+		draw_string(_font, p + Vector2(1, 1), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0, 0, 0, 0.75))
+		draw_string(_font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, BASE_COLOR)
 
 
 # ── Internals ────────────────────────────────────────────────────────────────

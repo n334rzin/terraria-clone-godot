@@ -134,7 +134,7 @@ func _theme_for(ending: String) -> Dictionary:
 				"title_color": Color("#aac4d8"),
 				"body_color": Color(0.74, 0.82, 0.88, 0.92),
 				"accent": Color("#6f93ad"),
-				"overlay": Color(0.03, 0.05, 0.07, 0.95),
+				"overlay": Color(0.03, 0.05, 0.07, 1.0),
 				"lines": [
 					"O elevador dispara rumo à superfície num rugido de aço frio.",
 					"Você emerge sob um céu pálido — vivo, respirando, sozinho.",
@@ -149,7 +149,7 @@ func _theme_for(ending: String) -> Dictionary:
 				"title_color": Color("#7fe0ff"),
 				"body_color": Color(0.82, 0.93, 0.98, 0.94),
 				"accent": Color("#7fe0ff"),
-				"overlay": Color(0.02, 0.06, 0.09, 0.94),
+				"overlay": Color(0.02, 0.06, 0.09, 1.0),
 				"lines": [
 					"Você funde sua armadura e S.A.M. ao coração de Core-9.",
 					"A Corrupção recua, dissolvida pela luz dourada que você se tornou.",
@@ -164,7 +164,7 @@ func _theme_for(ending: String) -> Dictionary:
 				"title_color": Color("#dddddd"),
 				"body_color": Color(0.82, 0.82, 0.82, 0.92),
 				"accent": Color("#888888"),
-				"overlay": Color(0.04, 0.04, 0.05, 0.94),
+				"overlay": Color(0.04, 0.04, 0.05, 1.0),
 				"lines": [
 					"A jornada chega ao fim.",
 					"O eco de Core-9 segue ressoando, em algum lugar.",

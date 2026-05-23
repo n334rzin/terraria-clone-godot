@@ -7,7 +7,7 @@ extends Node
 ## A voz começa fragmentada/glitchada e fica mais nítida e calorosa ao longo da história.
 
 const SAM_COLOR := Color("#7fe0ff")        # Cor ciano das transmissões de S.A.M.
-const LINE_INTERVAL := 3.2                 # Segundos entre linhas consecutivas de um beat
+const LINE_INTERVAL := 2.8                 # Segundos entre linhas consecutivas de um beat
 
 const DIALOGUES: Dictionary = {
 	"intro": [

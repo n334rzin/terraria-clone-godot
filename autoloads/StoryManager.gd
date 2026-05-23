@@ -38,7 +38,7 @@ const ENDING_SACRIFICIO := "sacrificio" # fundir-se ao núcleo, curar o planeta
 
 # ── Depth calibration (tunable) ─────────────────────────────────────────────
 const WORLD_HEIGHT_BLOCKS := 512   # mirrors WorldGenerator.WORLD_HEIGHT
-const SURFACE_ROW := 96            # approx spawn/surface block-row (calibrate in playtest)
+const SURFACE_ROW := 78            # spawn/surface block-row (calibrated to observed ~76-78 spawn depth)
 const CORE_ROW := 511              # bedrock floor row
 const CORE_DEPTH_METERS := 1500.0  # narrative depth at the core
 
