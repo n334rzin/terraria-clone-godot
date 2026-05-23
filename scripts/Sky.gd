@@ -138,6 +138,7 @@ func _draw_sky() -> void:
 	var arc_y := size.y * (0.62 - 0.5 * sin(_t * PI))   # high at noon
 	if _day_light > 0.25 and sky_vis > 0.1:
 		var sa := clampf((_day_light - 0.25) * 1.6, 0, 1) * sky_vis
+		_god_rays(Vector2(arc_x, arc_y), size, sa)
 		# Warmer disc when low (dawn/dusk), bright white-gold at noon.
 		var core := Color(1.0, 0.74, 0.42).lerp(Color(1.0, 0.98, 0.85), _day_light)
 		# Soft layered halo so the sun blooms instead of being a flat disc.
@@ -216,6 +217,29 @@ func _treeline_layer(size: Vector2, cam_x: float, sky_vis: float, factor: float,
 func top_bg_color(_a: float) -> Color:
 	# The night-sky colour at the moon's height, used to "cut" the crescent.
 	return NIGHT_TOP.lerp(DAY_TOP, _day_light)
+
+
+## Volumetric sun shafts: soft warm beams fanning down from the sun, animated for a
+## gentle shimmer. Subtle (low alpha) so it reads as cinematic light, not haze.
+func _god_rays(sun: Vector2, size: Vector2, intensity: float) -> void:
+	if intensity <= 0.02:
+		return
+	var warm := Color(1.0, 0.96, 0.78)
+	var t := Time.get_ticks_msec() * 0.001
+	var n := 7
+	for i in range(n):
+		var ang := lerpf(0.62, PI - 0.62, float(i) / float(n - 1)) + 0.06 * sin(t * 0.5 + float(i))
+		var dir := Vector2(cos(ang), sin(ang))
+		var perp := Vector2(-dir.y, dir.x)
+		var far := sun + dir * size.y * 1.5
+		var w_near := 4.0
+		var w_far := 22.0 + 12.0 * sin(t * 0.8 + float(i) * 1.7)
+		var quad := PackedVector2Array([
+			sun + perp * w_near, far + perp * w_far,
+			far - perp * w_far, sun - perp * w_near])
+		var col := warm
+		col.a = intensity * (0.035 + 0.025 * (0.5 + 0.5 * sin(t * 0.7 + float(i) * 1.3)))
+		_painter.draw_colored_polygon(quad, col)
 
 
 func _draw_cloud(pos: Vector2, sc: float, col: Color) -> void:

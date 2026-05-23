@@ -67,23 +67,37 @@ func _draw() -> void:
 	var pulse: float = 0.5 + 0.5 * sin(_time * 3.2)        # 0..1 breathing
 	var glow_boost: float = _brighten
 
-	# Soft outer pulse ring (expands/fades with the breath).
-	var ring_r: float = RADIUS + 5.0 + pulse * 4.0
-	var ring_a: float = 0.10 + 0.14 * pulse + 0.30 * glow_boost
-	draw_circle(Vector2.ZERO, ring_r, Color(BASE_COLOR.r, BASE_COLOR.g, BASE_COLOR.b, ring_a))
+	var cy := BASE_COLOR
 
-	# Body — a rounded cyan drone core with a subtle dark rim.
-	var body: Color = BASE_COLOR.lightened(glow_boost * 0.5)
-	draw_circle(Vector2.ZERO, RADIUS, Color(body.r, body.g, body.b, 0.95))
-	draw_arc(Vector2.ZERO, RADIUS, 0.0, TAU, 28, Color(0.03, 0.10, 0.16, 0.85), 1.5, true)
+	# Soft outer aura so the companion still reads as a glowing tech presence.
+	draw_circle(Vector2.ZERO, 12.0 + pulse * 3.0, Color(cy.r, cy.g, cy.b, 0.07 + 0.30 * glow_boost))
 
-	# Glowing lens/eye in the centre.
-	var lens_glow: float = 0.55 + 0.45 * pulse + glow_boost * 0.4
-	draw_circle(Vector2.ZERO, RADIUS * 0.45, Color(0.92, 1.0, 1.0, clampf(lens_glow, 0.0, 1.0)))
-	draw_circle(Vector2.ZERO, RADIUS * 0.20, Color.WHITE)
+	# Hover thruster glow + jet beneath the chassis (sells the "it's flying" read).
+	draw_circle(Vector2(0.0, 8.2), 3.6, Color(cy.r, cy.g, cy.b, 0.20 + 0.12 * pulse))
+	draw_circle(Vector2(0.0, 8.6), 1.5, Color(0.9, 1.0, 1.0, 0.45))
 
-	# Tiny highlight glint.
-	draw_circle(Vector2(-RADIUS * 0.30, -RADIUS * 0.30), RADIUS * 0.12, Color(1, 1, 1, 0.8))
+	# Antenna with a blinking red beacon.
+	draw_line(Vector2(0.0, -6.5), Vector2(0.0, -11.0), Color(0.55, 0.66, 0.78), 1.2)
+	var blink := 0.35 + 0.65 * absf(sin(_time * 5.0))
+	draw_circle(Vector2(0.0, -11.6), 1.5, Color(1.0, 0.45, 0.45, blink))
+
+	# Metallic chassis: steel disc with a top rim-light and a shaded underside.
+	draw_circle(Vector2.ZERO, RADIUS, Color(0.18, 0.23, 0.30))
+	draw_arc(Vector2.ZERO, RADIUS - 0.6, PI * 1.12, TAU + PI * 0.08, 18, Color(0.50, 0.60, 0.70, 0.9), 1.7)
+	draw_arc(Vector2.ZERO, RADIUS - 0.6, PI * 0.12, PI * 0.88, 14, Color(0.04, 0.07, 0.11, 0.85), 1.7)
+	draw_arc(Vector2.ZERO, RADIUS, 0.0, TAU, 30, Color(0.03, 0.08, 0.12, 0.9), 1.2, true)
+
+	# Side intake vents.
+	draw_circle(Vector2(-RADIUS * 0.80, 0.0), 1.3, Color(0.07, 0.10, 0.14))
+	draw_circle(Vector2(RADIUS * 0.80, 0.0), 1.3, Color(0.07, 0.10, 0.14))
+
+	# Glowing cyan scanner eye (the signature). Dark socket → cyan lens → HDR core
+	# (>1 so the WorldEnvironment bloom makes it glow).
+	var eye_glow := clampf(0.60 + 0.40 * pulse + glow_boost * 0.4, 0.0, 1.0)
+	draw_circle(Vector2.ZERO, RADIUS * 0.62, Color(0.04, 0.10, 0.14, 0.92))
+	draw_circle(Vector2.ZERO, RADIUS * 0.50, Color(cy.r, cy.g, cy.b, eye_glow))
+	draw_circle(Vector2.ZERO, RADIUS * 0.24, Color(1.6, 1.9, 2.1))
+	draw_circle(Vector2(-RADIUS * 0.18, -RADIUS * 0.18), RADIUS * 0.10, Color(1, 1, 1, 0.85))
 
 	# Contact hint: "[F] Falar" floating above the orb until first contact is made.
 	if _show_prompt and _font != null:
