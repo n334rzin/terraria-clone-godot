@@ -495,6 +495,40 @@ func place_pots(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 
 
 # --- ADDED: O Eco de Core-9 wave ────────────────────────────────────────────
+## Plants glowing Aetherium crystal clusters on deep cave floors so descending is
+## rewarding (each casts its own cyan light). Deterministic per chunk+seed; sparse
+## and only well below the surface, so they read as special finds.
+func place_crystals(chunk_pos: Vector2i, data: PackedByteArray) -> void:
+	var base_bx := chunk_pos.x * CHUNK_SIZE
+	var base_by := chunk_pos.y * CHUNK_SIZE
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (hash(chunk_pos) * 911) ^ (_seed * 2246822519)
+	if rng.randf() > 0.32:
+		return                                       # most deep chunks have none
+
+	var slots: Array[Vector2i] = []
+	for lx in range(CHUNK_SIZE):
+		for ly in range(CHUNK_SIZE - 1):
+			var bx := base_bx + lx
+			var by := base_by + ly
+			if by < _surface_row_at(bx) + 40:        # deep caves only
+				continue
+			if by >= WORLD_HEIGHT - 6:
+				continue
+			var here: int = data[ly * CHUNK_SIZE + lx]
+			var below: int = data[(ly + 1) * CHUNK_SIZE + lx]
+			if here == Blocks.AIR and Blocks.is_solid(below):
+				slots.append(Vector2i(lx, ly))
+	if slots.is_empty():
+		return
+	var count: int = min(rng.randi_range(1, 2), slots.size())
+	for _i in range(count):
+		var pick := rng.randi_range(0, slots.size() - 1)
+		var s: Vector2i = slots[pick]
+		slots.remove_at(pick)
+		data[s.y * CHUNK_SIZE + s.x] = Blocks.GLOW_CRYSTAL
+
+
 ## Sparsely embeds a recovered DATA_TERMINAL (quest chip) into solid stone in the
 ## Jardins de Silício band (rows ~179-317). Deterministic per chunk+seed and very
 ## rare (~1 every several dozen chunks in-band) so only a handful exist per world.

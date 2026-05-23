@@ -68,6 +68,13 @@ const FRINGE_VARIANTS := 16
 var _edge_source_id   := -1
 var _fringe_source_id := -1
 
+# ── Glowing crystals (Lever: rewarding deep caves) ────────────────────────────
+# GLOW_CRYSTAL décor blocks each spawn a small additive cyan PointLight2D so the
+# deep underground has glowing formations that light their surroundings, instead
+# of flat dark stone. Lights are tracked per cell and freed on mine / chunk unload.
+var _crystal_lights   : Dictionary = {}   # Vector2i → PointLight2D
+var _crystal_light_tex: Texture2D
+
 # Physics layer index in the TileSet
 const PHYSICS_LAYER := 0
 
@@ -85,10 +92,46 @@ func _init(generator: WorldGenerator) -> void:
 
 
 func _ready() -> void:
+	_crystal_light_tex = _make_glow_tex()
 	_build_wall_tileset()
 	_build_wall_tilemap()
 	_build_tileset()
 	_build_tilemap()
+
+
+## Small radial glow texture (white centre → transparent) for crystal point-lights.
+func _make_glow_tex() -> GradientTexture2D:
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.5, Color(1, 1, 1, 0.45))
+	var gt := GradientTexture2D.new()
+	gt.gradient  = g
+	gt.fill      = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to   = Vector2(1.0, 0.5)
+	gt.width  = 256
+	gt.height = 256
+	return gt
+
+
+func _spawn_crystal_light(cell: Vector2i) -> void:
+	var light := PointLight2D.new()
+	light.texture       = _crystal_light_tex
+	light.color         = Color(0.45, 0.90, 1.0)
+	light.energy        = 1.6
+	light.texture_scale = 1.5
+	light.blend_mode    = Light2D.BLEND_MODE_ADD
+	light.global_position = Vector2(cell.x * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
+		cell.y * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5)
+	add_child(light)
+	_crystal_lights[cell] = light
+
+
+func _free_crystal_light(cell: Vector2i) -> void:
+	if _crystal_lights.has(cell):
+		_crystal_lights[cell].queue_free()
+		_crystal_lights.erase(cell)
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
@@ -462,6 +505,13 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 					var fdx := absf(float(x) + 0.5 - fcx)
 					if fdx <= fw:
 						img.set_pixel(x, y, Color(2.6, 1.5, 0.4).lerp(Color(2.8, 0.55, 0.12), fdx / maxf(fw, 0.01)))
+		Blocks.GLOW_CRYSTAL:
+			# Glowing Aetherium crystal cluster on transparent décor (its own
+			# PointLight2D does the illumination; here we draw the faceted shards).
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			_crystal_cluster(img)
 		Blocks.TORCH_BLOCK:
 			# A torch: wooden handle + an HDR flame head.
 			for y in range(S):
@@ -501,7 +551,7 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 
 	# Emissive blocks glow from a hot core fading outward. Campfire/torch are skipped
 	# — they draw their own HDR flame art, which the WorldEnvironment bloom lights.
-	if Blocks.is_emissive(block_id) and block_id != Blocks.CAMPFIRE and block_id != Blocks.TORCH_BLOCK:
+	if Blocks.is_emissive(block_id) and block_id != Blocks.CAMPFIRE and block_id != Blocks.TORCH_BLOCK and block_id != Blocks.GLOW_CRYSTAL:
 		var hot := _shade(base, 0.30)
 		var cx := S * 0.5
 		for y in range(S):
@@ -532,6 +582,37 @@ func _draw_cracks(img: Image, rng: RandomNumberGenerator, col: Color, count: int
 
 ## Scatters soft tonal blobs over the tile so a material reads as rock/earth with
 ## natural variation, instead of a flat fill. Stays seamless (no tile-edge work).
+## Faceted cyan crystal cluster (tapering shards) on a transparent tile. The
+## cell's PointLight2D supplies the glow; this is the shard art.
+func _crystal_cluster(img: Image) -> void:
+	var S := Blocks.BLOCK_SIZE
+	var body := Color(0.45, 1.25, 1.5)       # HDR-ish cyan so it blooms when its light hits it
+	var edge := Color(0.12, 0.52, 0.66)
+	var hi := Color(1.9, 2.5, 2.7)           # bright tips → bloom highlights
+	var shards := [[8, 13, 3], [4, 8, 2], [12, 9, 2], [10, 6, 1], [6, 5, 1]]
+	for s: Array in shards:
+		var bx := int(s[0])
+		var h := int(s[1])
+		var w0 := int(s[2])
+		for k in range(h):
+			var y := S - 1 - k
+			if y < 0:
+				continue
+			var t := float(k) / float(maxi(h - 1, 1))
+			var half := int(round(float(w0) * (1.0 - t)))
+			for dx in range(-half, half + 1):
+				var x := bx + dx
+				if x < 0 or x >= S:
+					continue
+				var col := body
+				if dx == -half or dx == half:
+					col = edge
+				elif dx == -half + 1:
+					col = hi
+				img.set_pixel(x, y, col)
+		img.set_pixel(clampi(bx, 0, S - 1), maxi(0, S - h), hi)   # bright tip
+
+
 func _mottle(img: Image, rng: RandomNumberGenerator, base: Color, count: int, amp: float) -> void:
 	var S := Blocks.BLOCK_SIZE
 	for _i in range(count):
@@ -947,6 +1028,7 @@ func _generate_chunk(cp: Vector2i) -> void:
 	_generator.place_liquids(cp, chunk_data)   # --- ADDED: World & Exploration wave ---
 	_generator.place_pots(cp, chunk_data)       # --- ADDED: World & Exploration wave ---
 	_generator.place_data_terminals(cp, chunk_data)   # --- ADDED: O Eco de Core-9 wave ---
+	_generator.place_crystals(cp, chunk_data)         # --- ADDED: glowing crystal caves ---
 	_data[cp] = chunk_data
 	# Re-apply any saved player changes that fall inside this chunk
 	if not changes.is_empty():
@@ -1052,12 +1134,20 @@ func _unpaint_chunk(cp: Vector2i) -> void:
 			_tilemap.erase_cell(0, cell)
 			_tilemap.erase_cell(OVERLAY_LAYER, cell)
 			_wall_tilemap.erase_cell(0, cell)
+			_free_crystal_light(cell)
 	_loaded[cp] = false
 	Events.emit_signal("chunk_unloaded", cp)
 
 
 func _set_tile(bx: int, by: int, block_id: int) -> void:
 	var cell := Vector2i(bx, by)
+	# Glowing-crystal light lifecycle: spawn when a crystal occupies this cell,
+	# free it when the cell becomes anything else (mined, replaced).
+	if block_id == Blocks.GLOW_CRYSTAL:
+		if not _crystal_lights.has(cell):
+			_spawn_crystal_light(cell)
+	else:
+		_free_crystal_light(cell)
 	if block_id == Blocks.AIR:
 		_tilemap.erase_cell(0, cell)
 	elif _source_ids.has(block_id):

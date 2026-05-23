@@ -324,6 +324,10 @@ func _run_caves(args: Array) -> void:
 			if Blocks.is_solid(cm.get_block(px + dx, by + dy)):
 				cm.set_block_silent(px + dx, by + dy, Blocks.AIR)
 
+	# Seed a few glowing crystals on the room floor so the art + light are visible.
+	for cdx in [-8, -3, 4, 9, 18, 24]:
+		cm.set_block_silent(px + cdx, by + 5, Blocks.GLOW_CRYSTAL)
+
 	player.global_position = Vector2(px * bs + 8, (by + 4) * bs)   # stand on the floor
 	player.velocity = Vector2.ZERO
 	if _world._camera:
