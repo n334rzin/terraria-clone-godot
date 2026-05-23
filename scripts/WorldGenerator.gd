@@ -272,22 +272,32 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 		if rng.randf() > tree_chance:
 			continue
 
-		# Tree trunk height 3-5
-		var trunk_h := rng.randi_range(3, 5)
+		# Tree trunk height 4-7
+		var trunk_h := rng.randi_range(4, 7)
 		for dy in range(1, trunk_h + 1):
 			var wy := local_surf - dy
 			if wy >= 0:
 				data[wy * CHUNK_SIZE + local_x] = Blocks.WOOD
 
-		# Canopy (3×3 leaves at top)
-		var canopy_y := local_surf - trunk_h - 1
-		for ldy in range(-1, 2):
-			for ldx in range(-1, 2):
+		# Rounded leafy crown (a soft blob, much fuller than the old 3×3 tuft) sitting
+		# atop the trunk, so trees read as proper full canopies. Corners are rounded
+		# off so the crown is oval, not a square; it may clip at a chunk edge (same
+		# limitation as before) but reads as a real tree.
+		var canopy_cy := local_surf - trunk_h - 1
+		var rad := rng.randi_range(2, 3)
+		for ldy in range(-rad - 1, rad + 1):
+			for ldx in range(-rad - 1, rad + 2):
 				var lx := local_x + ldx
-				var ly := canopy_y + ldy
-				if lx >= 0 and lx < CHUNK_SIZE and ly >= 0 and ly < CHUNK_SIZE:
-					if data[ly * CHUNK_SIZE + lx] == Blocks.AIR:
-						data[ly * CHUNK_SIZE + lx] = Blocks.LEAVES
+				var ly := canopy_cy + ldy
+				if lx < 0 or lx >= CHUNK_SIZE or ly < 0 or ly >= CHUNK_SIZE:
+					continue
+				var nx := float(ldx) / float(rad + 1)
+				var ny := float(ldy) / float(rad + 1)
+				if nx * nx + ny * ny > 1.15:
+					continue                       # round the crown's corners off
+				var cell: int = data[ly * CHUNK_SIZE + lx]
+				if cell == Blocks.AIR or cell == Blocks.WOOD:
+					data[ly * CHUNK_SIZE + lx] = Blocks.LEAVES
 
 
 # --- ADDED: World & Exploration wave ────────────────────────────────────────

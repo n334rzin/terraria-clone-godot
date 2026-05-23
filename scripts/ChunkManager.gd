@@ -64,7 +64,7 @@ const WALL_TYPES   := [WALL_DIRT, WALL_STONE, WALL_SILICON, WALL_FLESH, WALL_DEE
 # air-neighbour mask, reused for every block. A separate grass-fringe atlas is
 # stamped into AIR cells sitting directly above grass, softening the surface line.
 const OVERLAY_LAYER   := 1
-const FRINGE_VARIANTS := 4
+const FRINGE_VARIANTS := 16
 var _edge_source_id   := -1
 var _fringe_source_id := -1
 
@@ -762,22 +762,67 @@ func _make_fringe_source() -> TileSetAtlasSource:
 	return src
 
 
+## One fringe cell: always a low grass base (keeps the surface line continuous),
+## with ~1 in 4 columns sprouting a flower, mushroom or taller clump so the
+## meadow reads lush and varied instead of a flat green strip.
 func _make_fringe_image(variant: int) -> Image:
 	var S := Blocks.BLOCK_SIZE
 	var img := Image.create(S, S, false, Image.FORMAT_RGBA8)
-	var grass := Blocks.get_color(Blocks.GRASS)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1009 + variant * 277
+	_fringe_grass(img, rng, variant == 3 or variant == 9)
+	match variant:
+		5:  _fringe_flower(img, rng, Color("#ff5a6a"))   # red
+		8:  _fringe_flower(img, rng, Color("#ffd24a"))   # golden
+		11: _fringe_flower(img, rng, Color("#e9ecff"))   # white
+		14: _fringe_mushroom(img, rng)
+	return img
+
+
+func _fringe_grass(img: Image, rng: RandomNumberGenerator, tall: bool) -> void:
+	var S := Blocks.BLOCK_SIZE
+	var grass := Blocks.get_color(Blocks.GRASS)
+	var base := 4 if tall else 2
 	for x in range(S):
-		var h := rng.randi_range(2, 5)
-		if rng.randf() < 0.16:
-			h += rng.randi_range(2, 4)
-		h = mini(h, S - 2)
+		var h := rng.randi_range(base, base + 3)
+		if rng.randf() < 0.18:
+			h += rng.randi_range(1, 5 if tall else 3)
+		h = mini(h, S - 1)
 		for k in range(h):
 			var y := S - 1 - k
 			var t := float(k) / float(maxi(h - 1, 1))
-			img.set_pixel(x, y, _shade(grass, lerpf(0.06, 0.22, t) + rng.randf_range(-0.04, 0.04)))
-	return img
+			img.set_pixel(x, y, _shade(grass, lerpf(0.05, 0.24, t) + rng.randf_range(-0.04, 0.04)))
+
+
+func _fringe_flower(img: Image, rng: RandomNumberGenerator, bloom: Color) -> void:
+	var S := Blocks.BLOCK_SIZE
+	var stem := _shade(Blocks.get_color(Blocks.GRASS), -0.05)
+	var sx := clampi(8 + rng.randi_range(-2, 2), 2, S - 3)
+	var top := maxi(2, S - rng.randi_range(8, 12))
+	for y in range(top, S):
+		img.set_pixel(sx, y, stem)
+	img.set_pixel(clampi(sx - 1, 0, S - 1), mini(top + 3, S - 1), _shade(stem, 0.10))  # leaves
+	img.set_pixel(clampi(sx + 1, 0, S - 1), mini(top + 5, S - 1), _shade(stem, 0.10))
+	for d: Vector2i in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, -1), Vector2i(1, -1)]:
+		img.set_pixel(clampi(sx + d.x, 0, S - 1), clampi(top + d.y, 0, S - 1), bloom)
+	img.set_pixel(sx, top, Color("#ffe66a"))             # bright center
+
+
+func _fringe_mushroom(img: Image, rng: RandomNumberGenerator) -> void:
+	var S := Blocks.BLOCK_SIZE
+	var sx := clampi(8 + rng.randi_range(-2, 2), 3, S - 4)
+	var top := S - rng.randi_range(3, 5)
+	for y in range(top, S):
+		img.set_pixel(sx, y, Color("#ece2d0"))           # pale stem
+		img.set_pixel(sx + 1, y, Color("#d6ccb6"))
+	var cap := Color("#cc3a2a")
+	for dx in range(-3, 5):
+		img.set_pixel(clampi(sx + dx - 1, 0, S - 1), top - 1, cap)
+	for dx in range(-2, 4):
+		img.set_pixel(clampi(sx + dx - 1, 0, S - 1), top - 2, cap)
+	img.set_pixel(sx, top - 3, _shade(cap, 0.12))        # cap crown
+	img.set_pixel(clampi(sx - 1, 0, S - 1), top - 1, Color("#ffece0"))   # spots
+	img.set_pixel(clampi(sx + 2, 0, S - 1), top - 2, Color("#ffece0"))
 
 
 # ── Wall + overlay runtime placement ──────────────────────────────────────────

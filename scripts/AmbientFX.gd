@@ -13,6 +13,7 @@ var _generator : WorldGenerator
 var _fireflies : CPUParticles2D
 var _embers    : CPUParticles2D
 var _motes      : CPUParticles2D   # drifting cave dust caught in the carry-light
+var _pollen     : CPUParticles2D   # daytime surface pollen/spores drifting in the sun
 
 
 func setup(player: Player, gen: WorldGenerator) -> void:
@@ -29,9 +30,16 @@ func _ready() -> void:
 	_motes.initial_velocity_min = 1.0
 	_motes.initial_velocity_max = 7.0
 	_motes.emission_rect_extents = Vector2(300, 190)
+	# Daytime pollen: warm, near-weightless flecks drifting up in the sunlight so the
+	# surface feels alive and sun-dappled rather than sterile.
+	_pollen = _make_emitter(Color(1.0, 0.96, 0.72, 0.5), 20, Vector2(0, -3), 5.5, 1.5)
+	_pollen.initial_velocity_min = 2.0
+	_pollen.initial_velocity_max = 10.0
+	_pollen.emission_rect_extents = Vector2(360, 150)
 	add_child(_fireflies)
 	add_child(_embers)
 	add_child(_motes)
+	add_child(_pollen)
 
 
 func _make_emitter(col: Color, amount: int, gravity: Vector2, lifetime: float, scale: float) -> CPUParticles2D:
@@ -65,6 +73,7 @@ func _process(_dt: float) -> void:
 	# read as white static against the dark).
 	var underworld_row := int(WorldGenerator.WORLD_HEIGHT * 0.82)
 	_fireflies.emitting = day_light < 0.35 and below < 6
+	_pollen.emitting    = day_light >= 0.45 and below < 6
 	_embers.emitting    = pby > underworld_row
 	# Dust motes live in ordinary caves (below the surface but above the
 	# underworld), where the carry-light catches them. Off on the surface and
