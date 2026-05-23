@@ -84,7 +84,8 @@ func _run_invui(args: Array) -> void:
 	# A varied loadout so tooltips/rarity colours and craft have/need read clearly.
 	for entry in [["iron_sword", 1], ["energy_staff", 1], ["gold_pickaxe", 1],
 			["health_potion", 8], ["wood", 60], ["iron_ore", 12], ["coin", 240],
-			["copper_chest", 1], ["torch", 30], ["lore_tablet", 1], ["stone", 99]]:
+			["copper_chest", 1], ["torch", 30], ["lore_tablet", 1], ["stone", 99],
+			["copper_ore", 24], ["gold_ore", 14], ["iron_bar", 18], ["gold_bar", 9], ["mithril_bar", 5]]:
 		inv.add_item(entry[0], entry[1])
 	var ui = _world._inv_ui
 	ui._toggle()                       # open the panel

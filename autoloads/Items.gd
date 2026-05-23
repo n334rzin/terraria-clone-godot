@@ -319,6 +319,10 @@ func _make_icon(id: String) -> Texture2D:
 		_draw_chest(img, col, bg, lite)
 	elif id == "workbench" or id == "furnace" or id == "anvil" or id == "alchemy_table":
 		_draw_station(id, img, col, bg, lite)
+	elif id.ends_with("_ore"):
+		_draw_ore(img, col, bg, lite)
+	elif id.ends_with("_bar"):
+		_draw_bar(img, col, bg, lite)
 	elif type == TYPE_WEAPON and def.get("ranged", false):
 		_draw_staff(img, col, bg, lite)
 	elif type == TYPE_WEAPON:
@@ -565,6 +569,41 @@ func _draw_armor(slot: String, img: Image, col: Color, bg: Color, lite: Color) -
 
 
 # ── Registry data ─────────────────────────────────────────────────────────────
+
+## Raw ore: a rough grey rock lump with the metal glinting through, instead of a
+## flat coloured cube — so "copper ore" reads as a mined chunk.
+func _draw_ore(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var rock := Color(0.40, 0.40, 0.45)
+	var rock_d := Color(0.23, 0.23, 0.28)
+	var rock_l := Color(0.56, 0.56, 0.61)
+	_disc(img, 16, 18, 9, rock_d)            # shadow base
+	_disc(img, 16, 17, 8, rock)              # lump body
+	_disc(img, 22, 20, 4, rock_d)            # lower-right nub
+	_disc(img, 22, 19, 3, rock)
+	_disc(img, 12, 14, 4, rock_l)            # top-left lit facet
+	# Embedded mineral in the ore colour + bright glints.
+	for p: Vector2i in [Vector2i(14, 16), Vector2i(18, 15), Vector2i(16, 20), Vector2i(20, 21), Vector2i(13, 21)]:
+		_disc(img, p.x, p.y, 1, col)
+	_setp(img, 18, 15, lite)
+	_setp(img, 16, 20, lite)
+	_setp(img, 12, 13, Color(1, 1, 1, 0.9))  # specular sparkle
+
+
+## Refined bar/ingot: a trapezoid front face + a lighter top slab so metal bars
+## read as ingots, not gems.
+func _draw_bar(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	for y in range(15, 26):                  # trapezoid front, wider at the base
+		var t := float(y - 15) / 10.0
+		var half := int(round(lerpf(8.0, 10.0, t)))
+		_rect(img, 16 - half, y, half * 2, 1, col)
+		_setp(img, 16 - half, y, bg)         # left edge shade
+		_setp(img, 16 + half - 1, y, bg)     # right edge shade
+	_rect(img, 6, 24, 20, 2, bg)             # grounded base shadow
+	_rect(img, 8, 12, 16, 3, lite)           # top slab (lit face)
+	_rect(img, 8, 12, 16, 1, lite.lightened(0.25))
+	_rect(img, 8, 15, 16, 1, col.lerp(lite, 0.45))   # bevel between faces
+	_tline(img, 11, 23, 19, 16, 1, lite.lightened(0.1))   # diagonal sheen
+
 
 func _add(d: Dictionary) -> void:
 	ITEMS[d["id"]] = d
