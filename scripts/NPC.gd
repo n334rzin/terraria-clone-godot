@@ -570,6 +570,9 @@ class NPCManager extends Node2D:
 		for c in layout["interior"]:
 			var ic: Vector2i = c
 			chunk_manager.set_block(ic.x, ic.y, Blocks.AIR)
+			# Warm wood backing behind the interior so the room reads as an enclosed
+			# cabin, not a frame you see the sky through.
+			chunk_manager.set_wall_at(ic.x, ic.y, ChunkManager.WALL_WOOD)
 		for entry in layout["blocks"]:
 			var pos: Vector2i = entry[0]
 			chunk_manager.set_block(pos.x, pos.y, entry[1])

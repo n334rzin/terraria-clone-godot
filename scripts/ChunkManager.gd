@@ -42,13 +42,19 @@ var _source_ids  : Dictionary = {}
 var _wall_tilemap   : TileMap
 var _wall_tileset   : TileSet
 var _wall_source_ids: Dictionary = {}   # wall_type → TileSetAtlasSource id
+# Per-cell wall overrides (Vector2i → wall_type). Lets above-ground rooms (NPC
+# huts) get a wall behind their interior so they read as enclosed cabins instead
+# of a frame you see the sky through. Kept across save reloads (the village is
+# rebuilt on every world start) so the backing persists.
+var _wall_overrides : Dictionary = {}
 
 const WALL_DIRT    := 0
 const WALL_STONE   := 1
 const WALL_SILICON := 2   # Jardins de Silício band (rows 179-316)
 const WALL_FLESH   := 3   # Abismo Senciente band (rows 317+)
 const WALL_DEEP    := 4   # near-bottom deepstone band
-const WALL_TYPES   := [WALL_DIRT, WALL_STONE, WALL_SILICON, WALL_FLESH, WALL_DEEP]
+const WALL_WOOD    := 5   # warm plank backing for house interiors (override only)
+const WALL_TYPES   := [WALL_DIRT, WALL_STONE, WALL_SILICON, WALL_FLESH, WALL_DEEP, WALL_WOOD]
 
 # ── Edge overlay (Lever 1 — autotiling) ───────────────────────────────────────
 # A second TileMap LAYER drawn on top of the base material, carrying neighbour-
@@ -582,6 +588,7 @@ func _wall_base_color(wt: int) -> Color:
 		WALL_SILICON: return Color("#232e27")
 		WALL_FLESH:   return Color("#311619")
 		WALL_DEEP:    return Color("#181a24")
+		WALL_WOOD:    return Color("#43301c")
 	return Color("#222222")
 
 
@@ -623,6 +630,15 @@ func _make_wall_image(wt: int, variant: int) -> Image:
 	for _i in range(rng.randi_range(5, 7)):
 		_blob_wrap(img, rng.randi_range(0, S - 1), rng.randi_range(0, S - 1),
 			rng.randi_range(1, 2), rng.randf_range(-0.08, 0.05))
+
+	# Wooden interior backing reads as vertical boards (seams + a sheen beside each).
+	if wt == WALL_WOOD:
+		var seam := _shade(base, -0.20)
+		var sheen := _shade(base, 0.10)
+		for sx in [2, 7, 12]:
+			for y in range(S):
+				img.set_pixel(sx, y, _shade(seam, rng.randf_range(-0.03, 0.03)))
+				img.set_pixel(sx + 1, y, sheen if (y % 2) == 0 else img.get_pixel(sx + 1, y))
 	return img
 
 
@@ -784,12 +800,24 @@ func _wall_type_at(by: int, surface: int) -> int:
 
 func _set_wall(bx: int, by: int, surface: int) -> void:
 	var cell := Vector2i(bx, by)
-	var wt := _wall_type_at(by, surface)
+	var wt: int = _wall_overrides[cell] if _wall_overrides.has(cell) else _wall_type_at(by, surface)
 	if wt < 0:
 		_wall_tilemap.erase_cell(0, cell)
 		return
 	var v: int = (absi(bx * 73856093) ^ absi(by * 19349663)) % VARIANTS
 	_wall_tilemap.set_cell(0, cell, _wall_source_ids[wt], Vector2i(v, 0))
+
+
+## Forces a specific wall type at a cell regardless of depth — e.g. a warm wood
+## backing behind an NPC hut interior so the room reads as enclosed instead of a
+## window onto the sky. Persists in _wall_overrides (survives chunk reload) and
+## paints immediately when the chunk is loaded.
+func set_wall_at(bx: int, by: int, wall_type: int) -> void:
+	_wall_overrides[Vector2i(bx, by)] = wall_type
+	var cp := Vector2i(floori(float(bx) / CHUNK_SIZE), floori(float(by) / CHUNK_SIZE))
+	if _loaded.get(cp, false):
+		var v: int = (absi(bx * 73856093) ^ absi(by * 19349663)) % VARIANTS
+		_wall_tilemap.set_cell(0, Vector2i(bx, by), _wall_source_ids[wall_type], Vector2i(v, 0))
 
 
 ## True if the cell reads as "open" (exposed to air) for edge purposes. Cells in
