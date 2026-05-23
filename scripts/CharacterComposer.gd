@@ -79,7 +79,12 @@ static func _render(sel: Dictionary, pose: Dictionary) -> Image:
 	return c
 
 
-## Returns { idle, walk1, walk2, jump : ImageTexture, h : int } or {} on failure.
+# Composed art is downsampled to this pixel height, then displayed with a NEAREST
+# filter, so the smooth Kenney parts read as chunky pixel-art that matches the
+# blocky world (instead of clashing as smooth vector sprites).
+const PIXEL_H := 44
+
+## Returns { idle, walk1, walk2, jump, mine1, mine2 : ImageTexture, h : int } or {} on failure.
 static func compose(sel: Dictionary) -> Dictionary:
 	var rendered := {}
 	for pose_name in POSES:
@@ -90,7 +95,11 @@ static func compose(sel: Dictionary) -> Dictionary:
 		rect = rect.merge(rendered[k].get_used_rect())
 	if rect.size.x <= 0 or rect.size.y <= 0:
 		return {}
-	var out := { "h": rect.size.y }
+	# Downscale to a low pixel grid (LANCZOS for clean reduction); display NEAREST.
+	var pw := maxi(1, int(round(float(rect.size.x) * PIXEL_H / float(rect.size.y))))
+	var out := { "h": PIXEL_H }
 	for k in rendered:
-		out[k] = ImageTexture.create_from_image(rendered[k].get_region(rect))
+		var im: Image = rendered[k].get_region(rect)
+		im.resize(pw, PIXEL_H, Image.INTERPOLATE_LANCZOS)
+		out[k] = ImageTexture.create_from_image(im)
 	return out

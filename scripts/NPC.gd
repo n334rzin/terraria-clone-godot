@@ -139,7 +139,7 @@ func _setup_sprite() -> void:
 
 	_sprite = AnimatedSprite2D.new()
 	_sprite.sprite_frames  = frames
-	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST   # crisp pixel-art
 	var s := SPRITE_H / float(parts["h"])
 	_sprite.scale = Vector2(s, s)
 	_sprite.position = Vector2(0, H * 0.5 - SPRITE_H * 0.5 + 1.0)  # feet at box bottom

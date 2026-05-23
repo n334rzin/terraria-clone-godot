@@ -94,7 +94,7 @@ func _setup_sprite() -> void:
 	if parts.is_empty():
 		return   # fall back to procedural drawing
 	_sprite = AnimatedSprite2D.new()
-	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST   # crisp pixel-art
 	_sprite_base_y = H - SPRITE_H * 0.5 + 2.0
 	_sprite.position = Vector2(W * 0.5, _sprite_base_y)
 	add_child(_sprite)

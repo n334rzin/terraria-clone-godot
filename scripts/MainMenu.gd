@@ -231,7 +231,7 @@ func _build_custom_panel(root: Control) -> void:
 	_cust_preview.custom_minimum_size = Vector2(190, 215)
 	_cust_preview.expand_mode    = TextureRect.EXPAND_IGNORE_SIZE
 	_cust_preview.stretch_mode   = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_cust_preview.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_cust_preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	preview_frame.add_child(_cust_preview)
 
 	# One ◀ slot ▶ row per body part
