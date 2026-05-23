@@ -53,12 +53,15 @@ func _process(dt: float) -> void:
 
 
 func _try_horde() -> void:
-	if randf() > 0.6:
+	if randf() > 0.4:
 		return
-	Events.toast.emit("Uma horda surge na escuridão!", Color("#ff6688"))
+	Events.toast.emit("Algo se move na escuridão...", Color("#ff6688"))
 	var pbx := floori(player.global_position.x / Blocks.BLOCK_SIZE)
-	var count := randi_range(4, 7)
+	var count := randi_range(2, 3)
 	for i in range(count):
+		# Respect the global cap so hordes trickle in rather than swarm.
+		if enemy_manager._enemy_count() >= EnemyManager.MAX_ENEMIES:
+			return
 		var bx := pbx + randi_range(-22, 22)
 		var surf := generator.get_surface_row(bx)
 		if chunk_manager.get_block(bx, surf - 1) == Blocks.AIR:

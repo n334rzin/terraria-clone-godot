@@ -276,24 +276,35 @@ func _update_held() -> void:
 
 	var d := Items.get_item(id)
 	var f := float(_facing)
-	var hand := Vector2(W * 0.5 + f * 4.0, H * 0.42)
-	var is_tool: bool = d.get("tool_kind", "") != "" or d.get("type", "") == Items.TYPE_WEAPON
-	var ang: float
+	var hand := Vector2(W * 0.5 + f * 3.5, H * 0.42)
 
+	# Ranged: aim the whole sprite at the cursor (rotation alone, no mirroring).
 	if d.get("ranged", false):
 		var dir := get_global_mouse_position() - (global_position + hand)
 		if absf(dir.x) > 0.5:
 			_facing = signi(int(signf(dir.x)))
-			f = float(_facing)
-			hand = Vector2(W * 0.5 + f * 4.0, H * 0.42)
-		ang = dir.angle() + PI * 0.5
-	elif is_tool and _attack_t > 0.0:
-		var prog := clampf(1.0 - _attack_t / 0.3, 0.0, 1.0)   # 0 → 1 over the swing
-		ang = lerpf(-0.9, 1.3, prog) * f
+			hand = Vector2(W * 0.5 + float(_facing) * 3.5, H * 0.42)
+		_held.position = hand
+		_held.scale = Vector2(0.4, 0.4)
+		_held.rotation = dir.angle() + PI * 0.5
+		return
+
+	# Melee/tools: compute the pose in right-facing terms, then mirror with
+	# scale.x — flipping the x scale mirrors BOTH the texture and the rotation
+	# cleanly, so pickaxe/axe heads face the correct way when walking left.
+	var is_tool: bool = d.get("tool_kind", "") != "" or d.get("type", "") == Items.TYPE_WEAPON
+	var ang_r: float
+	if is_tool and _attack_t > 0.0:
+		var prog := clampf(1.0 - _attack_t / 0.3, 0.0, 1.0)
+		prog = prog * prog * (3.0 - 2.0 * prog)      # smoothstep → smoother arc
+		ang_r = lerpf(-1.15, 0.95, prog)             # over-the-shoulder → forward chop
+	elif is_tool:
+		ang_r = 0.45                                 # relaxed ready pose
 	else:
-		ang = 0.5 * f                                          # resting tilt
+		ang_r = 0.2                                  # blocks/consumables held up
 	_held.position = hand
-	_held.rotation = ang
+	_held.scale = Vector2(0.4 * f, 0.4)
+	_held.rotation = ang_r
 
 
 func blink_held() -> bool:

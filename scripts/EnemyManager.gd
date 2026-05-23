@@ -8,9 +8,10 @@
 class_name EnemyManager
 extends Node2D
 
-const MAX_ENEMIES    := 6
-const SPAWN_INTERVAL := 5.5
-const DESPAWN_BLOCKS := 46     # despawn beyond this many blocks from player
+const MAX_ENEMIES    := 4       # fewer at once — they should trickle in
+const SPAWN_INTERVAL := 9.0      # slower cadence
+const GRACE_PERIOD   := 18.0     # no spawns right after the world loads
+const DESPAWN_BLOCKS := 46       # despawn beyond this many blocks from player
 const DAY_DURATION   := 180.0
 
 var chunk_manager
@@ -18,7 +19,7 @@ var player
 var generator : WorldGenerator
 var drop_manager
 
-var _timer : float = 0.0
+var _timer : float = GRACE_PERIOD   # start with a grace period (no instant spawn)
 
 
 func setup(cm, plyr, gen: WorldGenerator, dm) -> void:
