@@ -1,0 +1,8 @@
+# Godot 4+ engine cache / imported resources
+.godot/
+
+# Editor / OS / tooling
+.claude/
+*.tmp
+Thumbs.db
+.DS_Store
