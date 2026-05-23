@@ -334,6 +334,17 @@ class NPCManager extends Node2D:
 	var _build_t     : float = 0.2
 	var _center_bx   : int = 0
 
+	# --- ADDED: Doors wave ────────────────────────────────────────────────────────
+	# Every door cell placed by a hut, with its current open state. The door manager
+	# (run from _process via _door_tick) auto-opens a door when the player or any
+	# NPC is within DOOR_OPEN_DIST tiles of it and re-closes it once nobody is near.
+	# This needs NO Player.gd edit: the player is found through its "player" group.
+	var _doors       : Dictionary = {}   # Vector2i cell -> bool (true = currently open)
+	var _door_t      : float = 0.0
+	const DOOR_TICK       := 0.12        # seconds between proximity scans
+	const DOOR_OPEN_DIST  := 1.6         # tiles; open when an actor is this close
+	const DOOR_CLOSE_DIST := 2.4         # tiles; hysteresis so it doesn't flicker
+
 	# --- ADDED: NPCs, Housing & Economy wave ────────────────────────────────────
 	# Furniture blocks that count toward a valid house (Terraria's "flat surface
 	# item" requirement, mapped to the workstations/chest we actually have).
@@ -409,13 +420,14 @@ class NPCManager extends Node2D:
 
 	## Computes the full block list for a small side-view hut at block-x `cx`:
 	## plank walls + roof + floor, a torch (light source), a workbench (furniture)
-	## and a chest, so it passes validation. A 2-tall doorway gap is left in the
-	## right wall so nobody gets sealed in. Also returns the interior cells that
-	## must be cleared to AIR so terrain/trees can never leave gaps or block a room.
-	## Returns { "blocks": Array[[Vector2i, id]], "interior": Array[Vector2i] }.
-	## NOTE: both walls are fully solid so the room is rigorously enclosed and
-	## is_valid_house() passes (our flood-fill has no door block to seal against).
-	## Townsfolk spawn INSIDE the hut; the player simply mines one plank to enter.
+	## and a chest, so it passes validation. The right wall now carries a real
+	## 2-tall DOOR (the two cells just above the floor) instead of solid planks, so
+	## the player and NPCs walk in/out without mining — the door manager auto-opens
+	## it by proximity and re-seals it otherwise. Also returns the interior cells
+	## that must be cleared to AIR so terrain/trees can never leave gaps or block a
+	## room, plus the door cells so the manager can track + toggle them.
+	## Returns { "blocks": ..., "interior": ..., "doors": Array[Vector2i] }.
+	## A CLOSED door counts as enclosure, so is_valid_house() still passes.
 	func _hut_layout(cx: int) -> Dictionary:
 		var s := generator.get_surface_row(cx)
 		var left := cx - 3
@@ -423,9 +435,16 @@ class NPCManager extends Node2D:
 		var top := s - 5
 		var blocks : Array = []
 		var interior : Array = []
+		# Door occupies the two wall cells directly above the floor on the right wall.
+		var doors : Array = [Vector2i(right, s - 1), Vector2i(right, s - 2)]
 		for y in range(s - 1, top, -1):
+			# Left wall is solid planks; the right wall is solid planks EXCEPT the two
+			# door cells, which get a (closed, solid) DOOR so the room stays sealed.
 			blocks.append([Vector2i(left, y), Blocks.PLANK])
-			blocks.append([Vector2i(right, y), Blocks.PLANK])
+			if Vector2i(right, y) in doors:
+				blocks.append([Vector2i(right, y), Blocks.DOOR_CLOSED])
+			else:
+				blocks.append([Vector2i(right, y), Blocks.PLANK])
 		for x in range(left, right + 1):
 			blocks.append([Vector2i(x, top), Blocks.PLANK])       # roof
 			blocks.append([Vector2i(x, s),   Blocks.PLANK])       # floor
@@ -455,7 +474,7 @@ class NPCManager extends Node2D:
 		for y in range(top + 1, s):
 			for x in range(left + 1, right):
 				interior.append(Vector2i(x, y))
-		return { "blocks": blocks, "interior": interior }
+		return { "blocks": blocks, "interior": interior, "doors": doors }
 
 	## Builds a hut INSTANTLY (used for the first starter huts at world start, and
 	## for each queued plot when its build tick fires).
@@ -471,6 +490,10 @@ class NPCManager extends Node2D:
 		for entry in layout["blocks"]:
 			var pos: Vector2i = entry[0]
 			chunk_manager.set_block(pos.x, pos.y, entry[1])
+		# Register this hut's door cells (placed CLOSED above) for the door manager.
+		for d in layout["doors"]:
+			var dc: Vector2i = d
+			_doors[dc] = false
 
 	# ── Housing validation ───────────────────────────────────────────────────────
 	## Terraria-style room check (pragmatic): from a candidate origin we flood-fill
@@ -539,6 +562,11 @@ class NPCManager extends Node2D:
 	func _is_solid_house_block(id: int) -> bool:
 		# Walls/floor count as enclosure. Non-solid furnishings (torch/campfire) do
 		# NOT seal a room, matching Terraria — but our furniture blocks are solid.
+		# A DOOR counts as enclosure in BOTH states (Terraria treats doors as walls
+		# for housing): this keeps is_valid_house() passing even during the brief
+		# moment a door is auto-opened while an NPC/player passes through.
+		if id == Blocks.DOOR_CLOSED or id == Blocks.DOOR_OPEN:
+			return true
 		return id != Blocks.AIR and id != Blocks.WATER and Blocks.is_solid(id)
 
 	## Returns the block-x of an unoccupied, currently-valid house, or a sentinel
@@ -640,6 +668,7 @@ class NPCManager extends Node2D:
 
 	func _process(dt: float) -> void:
 		_build_tick(dt)
+		_door_tick(dt)
 		_arrival_t -= dt
 		if _arrival_t <= 0.0:
 			_arrival_t = 3.5
@@ -663,3 +692,54 @@ class NPCManager extends Node2D:
 		_build_t = 0.35
 		var cx: int = _build_queue.pop_front()
 		_build_house_now(cx)
+
+	# ── Door auto-open manager ─────────────────────────────────────────────────────
+	## Each scan: gather the actors that may open a door (the player — found via its
+	## "player" group, so Player.gd is untouched — and every villager in group
+	## "npcs"), then for each tracked door cell, open it (swap CLOSED→OPEN, which is
+	## non-solid so they can pass) when an actor is within DOOR_OPEN_DIST tiles, and
+	## close it (OPEN→CLOSED) once everyone is beyond DOOR_CLOSE_DIST (hysteresis
+	## prevents flicker). If the player mined a door away we drop it from tracking.
+	func _door_tick(dt: float) -> void:
+		if chunk_manager == null or _doors.is_empty():
+			return
+		_door_t -= dt
+		if _door_t > 0.0:
+			return
+		_door_t = DOOR_TICK
+
+		var actors : Array = []
+		var p = player
+		if p == null:
+			p = get_tree().get_first_node_in_group("player")
+		if p != null and is_instance_valid(p):
+			actors.append(p.global_position)
+		for n in get_tree().get_nodes_in_group("npcs"):
+			if is_instance_valid(n):
+				actors.append(n.global_position)
+
+		var bs := float(Blocks.BLOCK_SIZE)
+		var stale : Array = []
+		for cell in _doors:
+			var dc: Vector2i = cell
+			var cur: int = chunk_manager.get_block(dc.x, dc.y)
+			# A door the player removed/replaced is no longer ours to manage.
+			if cur != Blocks.DOOR_CLOSED and cur != Blocks.DOOR_OPEN:
+				stale.append(dc)
+				continue
+			var is_open: bool = _doors[dc]
+			# Door cell centre in world space.
+			var center := Vector2((dc.x + 0.5) * bs, (dc.y + 0.5) * bs)
+			var nearest := INF
+			for ap in actors:
+				var d: float = ap.distance_to(center) / bs   # distance in tiles
+				if d < nearest:
+					nearest = d
+			if not is_open and nearest <= DOOR_OPEN_DIST:
+				chunk_manager.set_block(dc.x, dc.y, Blocks.DOOR_OPEN)
+				_doors[dc] = true
+			elif is_open and nearest > DOOR_CLOSE_DIST:
+				chunk_manager.set_block(dc.x, dc.y, Blocks.DOOR_CLOSED)
+				_doors[dc] = false
+		for dc2 in stale:
+			_doors.erase(dc2)

@@ -93,6 +93,10 @@ var _held_id    : String = ""  # cached id so we only swap the texture on change
 
 
 func _ready() -> void:
+	# The character is shaded by the ambient CanvasModulate, never by the additive
+	# 2D lights — additive carry/torch light over the sprite was glaring/washing
+	# the character out. light_mask 0 = unaffected by any Light2D.
+	light_mask = 0
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(W, H)
 	var col := CollisionShape2D.new()
@@ -120,6 +124,7 @@ func _setup_sprite() -> void:
 		return   # fall back to procedural drawing
 	_sprite = AnimatedSprite2D.new()
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST   # crisp pixel-art
+	_sprite.light_mask = 0   # ambient-shaded only; no additive glare on the body
 	_sprite_base_y = H - SPRITE_H * 0.5 + 2.0
 	_sprite.position = Vector2(W * 0.5, _sprite_base_y)
 	add_child(_sprite)
@@ -133,6 +138,7 @@ func _setup_sprite() -> void:
 	# grip (bottom-centre of the 32px icon) so it rotates around the hand.
 	_held = Sprite2D.new()
 	_held.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_held.light_mask = 0   # match the body: ambient-shaded, no additive glare
 	_held.centered = false
 	_held.offset   = Vector2(-16, -28)
 	_held.scale    = Vector2(0.42, 0.42)
@@ -360,8 +366,11 @@ func _update_sprite() -> void:
 	_update_held()
 
 
-## Positions/animates the held item: swing arc while mining/attacking, aims at
-## the cursor for ranged weapons, gentle resting tilt otherwise.
+## Positions/animates the held item so it sits IN the front hand and moves WITH
+## the arm. The hand anchor mirrors the AnimatedSprite's arm poses: it bobs with
+## the body, sways while walking, and during an attack the whole grip travels in
+## the same over-the-shoulder→forward arc as the swing (so the item never floats
+## detached from the arm).
 func _update_held() -> void:
 	if _held == null or inventory == null:
 		return
@@ -376,14 +385,21 @@ func _update_held() -> void:
 
 	var d := Items.get_item(id)
 	var f := float(_facing)
-	var hand := Vector2(W * 0.5 + f * 3.5, H * 0.42)
+
+	# Same vertical bob/sway the body sprite uses, so the held item rides with it.
+	var bob := sin(_anim_t * 3.0) * (1.0 - _walk) * 0.4
+	var arm_sway := sin(_anim_t * 11.0) * _walk * 1.4   # arm pumps while walking
+
+	# Resting front-hand position (next to the hip), in right-facing coords.
+	# This matches where the composed Kenney arm/hand actually hangs.
+	var hand := Vector2(W * 0.5 + f * 4.6, H * 0.62 + bob - arm_sway)
 
 	# Ranged: aim the whole sprite at the cursor (rotation alone, no mirroring).
 	if d.get("ranged", false):
 		var dir := get_global_mouse_position() - (global_position + hand)
 		if absf(dir.x) > 0.5:
 			_facing = signi(int(signf(dir.x)))
-			hand = Vector2(W * 0.5 + float(_facing) * 3.5, H * 0.42)
+			hand = Vector2(W * 0.5 + float(_facing) * 4.6, H * 0.5 + bob)
 		_held.position = hand
 		_held.scale = Vector2(0.4, 0.4)
 		_held.rotation = dir.angle() + PI * 0.5
@@ -397,11 +413,16 @@ func _update_held() -> void:
 	if is_tool and _attack_t > 0.0:
 		var prog := clampf(1.0 - _attack_t / 0.3, 0.0, 1.0)
 		prog = prog * prog * (3.0 - 2.0 * prog)      # smoothstep → smoother arc
-		ang_r = lerpf(-1.15, 0.95, prog)             # over-the-shoulder → forward chop
+		ang_r = lerpf(-1.35, 1.1, prog)              # over-the-shoulder → forward chop
+		# Drive the HAND along the swing too, so the grip travels with the arm
+		# (raised by the head at wind-up, sweeping down & forward on the chop) —
+		# this is what makes the item read as held instead of floating.
+		var lift := sin(prog * PI)                   # 0→1→0 across the swing
+		hand += Vector2(f * (prog - 0.35) * 7.0, -lift * 8.0 - 1.0)
 	elif is_tool:
-		ang_r = 0.45                                 # relaxed ready pose
+		ang_r = 0.5                                  # relaxed ready pose, tip up
 	else:
-		ang_r = 0.2                                  # blocks/consumables held up
+		ang_r = 0.25                                 # blocks/consumables held up
 	_held.position = hand
 	_held.scale = Vector2(0.4 * f, 0.4)
 	_held.rotation = ang_r

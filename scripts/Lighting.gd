@@ -49,7 +49,7 @@ func _ready() -> void:
 	_player_light = PointLight2D.new()
 	_player_light.texture       = _light_tex
 	_player_light.color         = Color(1.0, 0.93, 0.78)
-	_player_light.energy        = 0.5
+	_player_light.energy        = 0.0
 	_player_light.texture_scale = 5.2   # wide carry-light so caves are navigable
 	_player_light.blend_mode    = Light2D.BLEND_MODE_ADD   # brighten, don't replace
 	if _player:
@@ -94,8 +94,10 @@ func _process(_dt: float) -> void:
 		_sky.update_visual(day_light, cave, t)
 
 	# ── Player carry-light: bright when dark or deep ────────────────────────────
+	# Floor near 0 so the daylight surface isn't washed out by an additive glow;
+	# ramps up only as it actually gets dark/deep (keeps caves navigable).
 	var darkness := maxf(1.0 - day_light, cave)
-	_player_light.energy = lerpf(0.35, 2.3, darkness)
+	_player_light.energy = lerpf(0.04, 2.0, darkness * darkness)
 
 	# ── Sun: directional light that shades the normal-mapped tiles ───────────────
 	if _sun:

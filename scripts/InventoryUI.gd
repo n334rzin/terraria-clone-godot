@@ -371,18 +371,29 @@ const STATION_LABELS := {
 
 
 func _tint_slot_border(btn: Button, col: Color) -> void:
-	# A faint rarity-colored border on the otherwise-default button skin.
+	# Rarity-coded slot skin: a tinted backdrop + a bold colored border so the
+	# whole grid reads as a loadout and each item's tier pops at a glance.
+	# The backdrop is a dark wash of the rarity hue (keeps the icon legible);
+	# the border is the full-saturation rarity color at a strong alpha.
 	var s := StyleBoxFlat.new()
-	s.bg_color = Color(0.12, 0.13, 0.16, 0.85)
-	s.set_corner_radius_all(4)
-	s.set_border_width_all(1)
+	# Dark, slightly rarity-tinted backdrop (mix toward the rarity hue).
+	var bgc := Color(0.10, 0.11, 0.14).lerp(col, 0.16)
+	bgc.a = 0.92
+	s.bg_color = bgc
+	s.set_corner_radius_all(5)
+	s.set_border_width_all(2)
 	var b := col
-	b.a = 0.55
+	b.a = 0.95
 	s.border_color = b
+	# Subtle drop so brighter rarities visually lift off the panel.
+	s.shadow_color = Color(col.r, col.g, col.b, 0.30)
+	s.shadow_size = 2
 	btn.add_theme_stylebox_override("normal", s)
+	# Hover: brighten the backdrop and thicken the border for clear feedback.
 	var h := s.duplicate() as StyleBoxFlat
-	h.bg_color = Color(0.20, 0.22, 0.28, 0.95)
-	h.set_border_width_all(2)
+	h.bg_color = Color(0.18, 0.20, 0.26).lerp(col, 0.22)
+	h.set_border_width_all(3)
+	h.shadow_size = 4
 	btn.add_theme_stylebox_override("hover", h)
 	btn.add_theme_stylebox_override("pressed", h)
 

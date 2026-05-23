@@ -50,6 +50,14 @@ const CAMPFIRE       = 28   # placeable warm light; grants a "cozy fire" regen b
 # flesh-wall boss enables hardmode (WorldGenerator gates on Progression.hardmode).
 const MITHRIL_ORE    = 29   # tier above gold; needs a gold pickaxe (tier 3)
 const ADAMANTITE_ORE = 30   # top tier; needs a mithril pickaxe (tier 4)
+# --- ADDED: Doors wave ---
+# A door is one tile with two states. CLOSED is a solid wooden door that seals a
+# room (counts as enclosure for is_valid_house). When the player or an NPC steps
+# within ~1.5 tiles the door manager swaps the cell to DOOR_OPEN, a NON-solid
+# open doorframe you can walk straight through; it closes again once nobody is
+# near. Huts use a door instead of a sealed plank wall so no mining is needed.
+const DOOR_CLOSED    = 31   # solid; passable only by mining (auto-opens near actors)
+const DOOR_OPEN      = 32   # non-solid open doorway frame; walk straight through
 
 const BLOCK_SIZE := 16  # pixels per block tile
 
@@ -105,10 +113,17 @@ const DATA: Dictionary = {
 	# needs a mithril pickaxe (tier 4). Faintly emissive so they pop in caves.
 	MITHRIL_ORE:    { "name": "Minério de Mithril",    "color": Color("#3fe0c0"), "hardness": 24, "solid": true, "light": 2, "min_tier": 3, "tool": "pickaxe", "drop": "mithril_ore",    "emissive": true },
 	ADAMANTITE_ORE: { "name": "Minério de Adamantita", "color": Color("#ff5a8a"), "hardness": 30, "solid": true, "light": 3, "min_tier": 4, "tool": "pickaxe", "drop": "adamantite_ore", "emissive": true },
+	# --- ADDED: Doors wave ---
+	# Wooden door. CLOSED is solid (seals a room); OPEN is non-solid so actors pass.
+	# No drop: there is no registered "door" item, and the door's purpose is the
+	# auto-open mechanic on huts, not a player-carried block. Mining one just clears
+	# it (and the door manager then stops tracking that cell).
+	DOOR_CLOSED:   { "name": "Porta",          "color": Color("#7a5526"),         "hardness": 4,  "solid": true,  "light": 0, "min_tier": 0, "tool": "axe",     "drop": "",             "emissive": false },
+	DOOR_OPEN:     { "name": "Porta (Aberta)", "color": Color("#7a5526"),         "hardness": 4,  "solid": false, "light": 0, "min_tier": 0, "tool": "axe",     "drop": "",             "emissive": false },
 }
 
 # Blocks that don't block light
-const TRANSPARENT := [AIR, WATER, LEAVES, TORCH_BLOCK, LAVA, CAMPFIRE]
+const TRANSPARENT := [AIR, WATER, LEAVES, TORCH_BLOCK, LAVA, CAMPFIRE, DOOR_OPEN]
 
 
 func _field(id: int, key: String, fallback):

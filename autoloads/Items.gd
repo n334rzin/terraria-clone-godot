@@ -301,6 +301,16 @@ func _make_icon(id: String) -> Texture2D:
 	var img := Image.create(ICON_S, ICON_S, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 
+	# Rarity backing: a soft radial wash of the item's rarity color behind the
+	# silhouette. Common items (gray/white) get nothing; rarer items get a
+	# stronger glow so tier reads instantly even when two items share a shape
+	# (e.g. iron vs silver sword) or a muted metal color.
+	var rarity := get_rarity(id)
+	if rarity >= RARITY_GREEN:
+		var rc: Color = RARITY_COLORS.get(rarity, Color.WHITE)
+		var strength := 0.16 + 0.035 * float(rarity - RARITY_GREEN)
+		_rarity_backing(img, rc, minf(strength, 0.34))
+
 	if type == TYPE_WEAPON and def.get("ranged", false):
 		_draw_staff(img, col, bg, lite)
 	elif type == TYPE_WEAPON:
@@ -347,6 +357,20 @@ func _disc(img: Image, cx: int, cy: int, r: int, c: Color) -> void:
 		for x in range(cx - r, cx + r + 1):
 			if (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r:
 				_setp(img, x, y, c)
+
+## Soft radial rarity glow centred in the icon, drawn UNDER the silhouette.
+## `peak` is the alpha at the centre, falling off to 0 at the edges.
+func _rarity_backing(img: Image, c: Color, peak: float) -> void:
+	var cx := ICON_S / 2
+	var cy := ICON_S / 2
+	var maxd := float(ICON_S) * 0.55
+	for y in range(ICON_S):
+		for x in range(ICON_S):
+			var d := sqrt(float((x - cx) * (x - cx) + (y - cy) * (y - cy)))
+			var t := clampf(1.0 - d / maxd, 0.0, 1.0)
+			var a := peak * t * t
+			if a > 0.01:
+				img.set_pixel(x, y, Color(c.r, c.g, c.b, a))
 
 func _outline(img: Image) -> void:
 	var marks := []
@@ -446,24 +470,24 @@ func _build_items() -> void:
 	# ---- Pickaxes / Axes ----
 	_add({ "id": "pickaxe",        "name": "Picareta Inicial", "type": TYPE_TOOL, "stack": 1, "mine_speed": 1.0, "damage": 5,  "pick_tier": PICK_STARTER, "tool_kind": "pickaxe", "color": Color("#8899aa"), "bg": Color("#556677") })
 	_add({ "id": "axe",            "name": "Machado Inicial",  "type": TYPE_TOOL, "stack": 1, "mine_speed": 1.0, "damage": 6,  "pick_tier": PICK_STARTER, "tool_kind": "axe",     "color": Color("#9aaa88"), "bg": Color("#556644") })
-	_add({ "id": "copper_axe",     "name": "Machado de Cobre", "type": TYPE_TOOL, "stack": 1, "mine_speed": 1.6, "damage": 9,  "pick_tier": PICK_COPPER,  "tool_kind": "axe",     "color": Color("#c47030"), "bg": Color("#8a4a20") })
-	_add({ "id": "iron_axe",       "name": "Machado de Ferro", "type": TYPE_TOOL, "stack": 1, "mine_speed": 2.2, "damage": 13, "pick_tier": PICK_IRON,    "tool_kind": "axe",     "color": Color("#a07850"), "bg": Color("#705030") })
-	_add({ "id": "copper_pickaxe", "name": "Picareta de Cobre","type": TYPE_TOOL, "stack": 1, "mine_speed": 1.6, "damage": 8,  "pick_tier": PICK_COPPER,  "tool_kind": "pickaxe", "color": Color("#c47030"), "bg": Color("#8a4a20") })
-	_add({ "id": "iron_pickaxe",   "name": "Picareta de Ferro","type": TYPE_TOOL, "stack": 1, "mine_speed": 2.2, "damage": 12, "pick_tier": PICK_IRON,    "tool_kind": "pickaxe", "color": Color("#a07850"), "bg": Color("#705030") })
-	_add({ "id": "gold_pickaxe",   "name": "Picareta de Ouro", "type": TYPE_TOOL, "stack": 1, "mine_speed": 3.0, "damage": 15, "pick_tier": PICK_GOLD,    "tool_kind": "pickaxe", "color": Color("#d4a800"), "bg": Color("#a08000") })
+	_add({ "id": "copper_axe",     "name": "Machado de Cobre", "type": TYPE_TOOL, "stack": 1, "mine_speed": 1.6, "damage": 9,  "pick_tier": PICK_COPPER,  "tool_kind": "axe",     "color": Color("#d97a32"), "bg": Color("#8a4a20") })
+	_add({ "id": "iron_axe",       "name": "Machado de Ferro", "type": TYPE_TOOL, "stack": 1, "mine_speed": 2.2, "damage": 13, "pick_tier": PICK_IRON,    "tool_kind": "axe",     "color": Color("#b09070"), "bg": Color("#705030") })
+	_add({ "id": "copper_pickaxe", "name": "Picareta de Cobre","type": TYPE_TOOL, "stack": 1, "mine_speed": 1.6, "damage": 8,  "pick_tier": PICK_COPPER,  "tool_kind": "pickaxe", "color": Color("#d97a32"), "bg": Color("#8a4a20") })
+	_add({ "id": "iron_pickaxe",   "name": "Picareta de Ferro","type": TYPE_TOOL, "stack": 1, "mine_speed": 2.2, "damage": 12, "pick_tier": PICK_IRON,    "tool_kind": "pickaxe", "color": Color("#b09070"), "bg": Color("#705030") })
+	_add({ "id": "gold_pickaxe",   "name": "Picareta de Ouro", "type": TYPE_TOOL, "stack": 1, "mine_speed": 3.0, "damage": 15, "pick_tier": PICK_GOLD,    "tool_kind": "pickaxe", "color": Color("#f0c020"), "bg": Color("#a08000") })
 	# --- ADDED: World & Exploration wave --- silver tier interpolated between iron (2.2/12) and gold (3.0/15)
-	_add({ "id": "silver_pickaxe", "name": "Picareta de Prata","type": TYPE_TOOL, "stack": 1, "mine_speed": 2.6, "damage": 14, "pick_tier": PICK_IRON,    "tool_kind": "pickaxe", "color": Color("#c4c8d0"), "bg": Color("#808890") })
+	_add({ "id": "silver_pickaxe", "name": "Picareta de Prata","type": TYPE_TOOL, "stack": 1, "mine_speed": 2.6, "damage": 14, "pick_tier": PICK_IRON,    "tool_kind": "pickaxe", "color": Color("#cfe2ec"), "bg": Color("#7a96a8") })
 	# --- ADDED: Bosses & Hardmode wave --- hardmode pickaxes (above gold).
 	_add({ "id": "mithril_pickaxe",    "name": "Picareta de Mithril",    "type": TYPE_TOOL, "stack": 1, "mine_speed": 3.6, "damage": 18, "pick_tier": PICK_MITHRIL,    "tool_kind": "pickaxe", "color": Color("#3fe0c0"), "bg": Color("#1f8f7a") })
 	_add({ "id": "adamantite_pickaxe", "name": "Picareta de Adamantita", "type": TYPE_TOOL, "stack": 1, "mine_speed": 4.2, "damage": 22, "pick_tier": PICK_ADAMANTITE, "tool_kind": "pickaxe", "color": Color("#ff5a8a"), "bg": Color("#aa2a55") })
 
 	# ---- Swords ----
-	_add({ "id": "sword",        "name": "Espada de Pedra",  "type": TYPE_WEAPON, "stack": 1, "damage": 15, "knockback": 6,  "attack_speed": 0.40, "color": Color("#888888"), "bg": Color("#445566") })
-	_add({ "id": "copper_sword", "name": "Espada de Cobre",  "type": TYPE_WEAPON, "stack": 1, "damage": 22, "knockback": 7,  "attack_speed": 0.35, "color": Color("#c47030"), "bg": Color("#8a4a20") })
-	_add({ "id": "iron_sword",   "name": "Espada de Ferro",  "type": TYPE_WEAPON, "stack": 1, "damage": 32, "knockback": 8,  "attack_speed": 0.30, "color": Color("#a0a0a0"), "bg": Color("#606060") })
-	_add({ "id": "gold_sword",   "name": "Espada de Ouro",   "type": TYPE_WEAPON, "stack": 1, "damage": 42, "knockback": 9,  "attack_speed": 0.28, "color": Color("#d4a800"), "bg": Color("#a08000") })
+	_add({ "id": "sword",        "name": "Espada de Pedra",  "type": TYPE_WEAPON, "stack": 1, "damage": 15, "knockback": 6,  "attack_speed": 0.40, "color": Color("#8a8d92"), "bg": Color("#4a4d52") })
+	_add({ "id": "copper_sword", "name": "Espada de Cobre",  "type": TYPE_WEAPON, "stack": 1, "damage": 22, "knockback": 7,  "attack_speed": 0.35, "color": Color("#d97a32"), "bg": Color("#8a4a20") })
+	_add({ "id": "iron_sword",   "name": "Espada de Ferro",  "type": TYPE_WEAPON, "stack": 1, "damage": 32, "knockback": 8,  "attack_speed": 0.30, "color": Color("#aeb2bb"), "bg": Color("#5e626b") })
+	_add({ "id": "gold_sword",   "name": "Espada de Ouro",   "type": TYPE_WEAPON, "stack": 1, "damage": 42, "knockback": 9,  "attack_speed": 0.28, "color": Color("#f0c020"), "bg": Color("#a08000") })
 	# --- ADDED: World & Exploration wave --- silver sword between iron (32) and gold (42)
-	_add({ "id": "silver_sword",  "name": "Espada de Prata",  "type": TYPE_WEAPON, "stack": 1, "damage": 37, "knockback": 8,  "attack_speed": 0.29, "color": Color("#c4c8d0"), "bg": Color("#808890") })
+	_add({ "id": "silver_sword",  "name": "Espada de Prata",  "type": TYPE_WEAPON, "stack": 1, "damage": 37, "knockback": 8,  "attack_speed": 0.29, "color": Color("#cfe2ec"), "bg": Color("#7a96a8") })
 	_add({ "id": "plasma_sword", "name": "Espada de Plasma", "type": TYPE_WEAPON, "stack": 1, "damage": 55, "knockback": 12, "attack_speed": 0.22, "color": Color("#44ddff"), "bg": Color("#2288aa") })
 	# --- ADDED: Bosses & Hardmode wave --- hardmode swords (above gold/silver).
 	_add({ "id": "mithril_sword",    "name": "Espada de Mithril",    "type": TYPE_WEAPON, "stack": 1, "damage": 48, "knockback": 10, "attack_speed": 0.26, "color": Color("#3fe0c0"), "bg": Color("#1f8f7a") })
@@ -472,7 +496,7 @@ func _build_items() -> void:
 	# ---- Ranged weapons (now consume ammo) ----
 	# --- ADDED: Combat & Classes wave --- ammo_type names the ammo_kind a weapon needs.
 	_add({ "id": "bow",          "name": "Arco de Caça",      "type": TYPE_WEAPON, "stack": 1, "damage": 16, "attack_speed": 0.45, "ranged": true, "ammo_type": "arrow",  "proj_speed": 360.0, "proj_color": Color(0.85, 0.95, 1.0), "color": Color("#b07a3a"), "bg": Color("#7a4f20") })
-	_add({ "id": "iron_bow",     "name": "Arco de Ferro",     "type": TYPE_WEAPON, "stack": 1, "damage": 24, "attack_speed": 0.38, "ranged": true, "ammo_type": "arrow",  "proj_speed": 420.0, "proj_color": Color(0.85, 0.95, 1.0), "color": Color("#a0a0a0"), "bg": Color("#606060") })
+	_add({ "id": "iron_bow",     "name": "Arco de Ferro",     "type": TYPE_WEAPON, "stack": 1, "damage": 24, "attack_speed": 0.38, "ranged": true, "ammo_type": "arrow",  "proj_speed": 420.0, "proj_color": Color(0.85, 0.95, 1.0), "color": Color("#aeb2bb"), "bg": Color("#5e626b") })
 	_add({ "id": "musket",       "name": "Mosquete",          "type": TYPE_WEAPON, "stack": 1, "damage": 35, "attack_speed": 0.55, "ranged": true, "ammo_type": "bullet", "proj_speed": 620.0, "proj_color": Color(1.0, 0.95, 0.7),  "color": Color("#8a6a40"), "bg": Color("#5a4528") })
 	# --- ADDED: Bosses & Hardmode wave --- hardmode repeater (fast bullet weapon).
 	_add({ "id": "adamantite_repeater", "name": "Repetidor de Adamantita", "type": TYPE_WEAPON, "stack": 1, "damage": 48, "attack_speed": 0.30, "ranged": true, "ammo_type": "bullet", "proj_speed": 720.0, "proj_color": Color(1.0, 0.7, 0.85), "color": Color("#ff5a8a"), "bg": Color("#aa2a55") })
