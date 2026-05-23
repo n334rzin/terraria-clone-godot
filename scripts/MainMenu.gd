@@ -109,7 +109,8 @@ func _build_main_panel(root: Control) -> void:
 	var title := Label.new()
 	title.text = "TerraVoxel"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 64)
+	title.add_theme_font_override("font", UITheme.display_font)   # chunky Press Start 2P
+	title.add_theme_font_size_override("font_size", 40)
 	title.add_theme_color_override("font_color", Color(1.7, 1.45, 0.55))  # HDR gold → bloom
 	title.add_theme_constant_override("outline_size", 6)
 	title.add_theme_color_override("font_outline_color", Color(0.1, 0.05, 0, 0.9))
