@@ -358,6 +358,64 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 						img.set_pixel(vx, vy, vein)
 					vx += rng.randi_range(-1, 1)
 					vy += rng.randi_range(0, 1)
+		Blocks.DOOR_CLOSED:
+			# A real framed wooden door, not a plain plank block.
+			var dframe := _shade(base, -0.30)
+			for y in range(S):
+				img.set_pixel(0, y, dframe)
+				img.set_pixel(S - 1, y, dframe)
+			for x in range(S):
+				img.set_pixel(x, 0, dframe)
+				img.set_pixel(x, S - 1, dframe)
+			for sx in [5, 10]:                       # vertical plank seams
+				for y in range(1, S - 1):
+					img.set_pixel(sx, y, _shade(base, -0.16))
+			for d in range(2, S - 2):                # diagonal cross-brace
+				img.set_pixel(d, d, _shade(base, -0.10))
+			img.set_pixel(S - 4, S >> 1, Color("#241608"))           # handle
+			img.set_pixel(S - 4, (S >> 1) + 1, Color("#241608"))
+		Blocks.DOOR_OPEN:
+			# Open doorway: a side jamb + lintel; the rest is walk-through air.
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			var ojamb := _shade(base, -0.28)
+			for y in range(S):
+				img.set_pixel(0, y, ojamb)
+				img.set_pixel(1, y, _shade(base, -0.14))
+			for x in range(S):
+				img.set_pixel(x, 0, ojamb)
+		Blocks.CAMPFIRE:
+			# Logs + an HDR teardrop flame that blooms via the WorldEnvironment.
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			var logc := Color("#4a2f18")
+			for i in range(2, S - 2):
+				img.set_pixel(i, S - 3, logc)
+				img.set_pixel(i, S - 2, _shade(logc, -0.10))
+			var fcx := float(S) * 0.5
+			for y in range(2, S - 3):
+				var fw := (1.0 - float(y - 2) / float(S - 5)) * 4.5 + 0.5
+				for x in range(S):
+					var fdx := absf(float(x) + 0.5 - fcx)
+					if fdx <= fw:
+						img.set_pixel(x, y, Color(2.6, 1.5, 0.4).lerp(Color(2.8, 0.55, 0.12), fdx / maxf(fw, 0.01)))
+		Blocks.TORCH_BLOCK:
+			# A torch: wooden handle + an HDR flame head.
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			var tstick := Color("#4a2f18")
+			for y in range(7, S):
+				img.set_pixel(7, y, tstick)
+				img.set_pixel(8, y, _shade(tstick, -0.10))
+			for y in range(1, 8):
+				var tw := (1.0 - float(y - 1) / 7.0) * 3.0 + 0.6
+				for x in range(S):
+					var tdx := absf(float(x) + 0.5 - 7.5)
+					if tdx <= tw:
+						img.set_pixel(x, y, Color(2.8, 1.6, 0.5).lerp(Color(2.9, 0.6, 0.15), tdx / maxf(tw, 0.01)))
 
 	# Ore speckles: vein blobs in the ore colour + a couple of bright glints.
 	if is_ore:
@@ -380,8 +438,9 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 			if gx2 + 1 < S:
 				img.set_pixel(gx2 + 1, gy2, ore_col.lerp(Color(1, 1, 1), 0.7))
 
-	# Emissive blocks glow from a hot core fading outward.
-	if Blocks.is_emissive(block_id):
+	# Emissive blocks glow from a hot core fading outward. Campfire/torch are skipped
+	# — they draw their own HDR flame art, which the WorldEnvironment bloom lights.
+	if Blocks.is_emissive(block_id) and block_id != Blocks.CAMPFIRE and block_id != Blocks.TORCH_BLOCK:
 		var hot := _shade(base, 0.30)
 		var cx := S * 0.5
 		for y in range(S):

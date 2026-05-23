@@ -13,6 +13,8 @@ const SLOT_SIZE  := 46
 const SLOT_GAP   := 4
 const BAR_WIDTH  := 208
 
+const FONT_PATH := "res://assets/fonts/VT323-Regular.ttf"
+
 # Palette
 const C_HP_HI   := Color("#ff5a5a")
 const C_HP_LO   := Color("#a01818")
@@ -20,8 +22,12 @@ const C_MANA_HI := Color("#5aa6ff")
 const C_MANA_LO := Color("#2452b8")
 const C_XP_HI   := Color("#ffe566")
 const C_XP_LO   := Color("#c79a18")
-const C_PANEL   := Color(0.06, 0.07, 0.10, 0.62)
+const C_PANEL   := Color(0.05, 0.07, 0.11, 0.72)
 const C_GOLD    := Color("#ffe566")
+# Core-9 cyan accent — the signature color threaded through the whole HUD.
+const C_ACCENT  := Color("#7fe0ff")
+
+var _font : Font = null
 
 var _inventory : Inventory
 
@@ -31,6 +37,7 @@ var _mana_bar    : ProgressBar   # --- ADDED: progression ---
 var _mana_label  : Label
 var _depth_label : Label
 var _fps_label   : Label
+var _toast_panel : PanelContainer
 var _toast_label : Label
 var _toast_timer : float = 0.0
 var _buffs_box   : HBoxContainer
@@ -58,6 +65,8 @@ var _mana_shown : float = -1.0
 
 func _ready() -> void:
 	layer = 10
+	if ResourceLoader.exists(FONT_PATH):
+		_font = load(FONT_PATH)
 	_build_low_vignette()
 	_build_stat_panel()
 	_build_hotbar()
@@ -75,22 +84,27 @@ func set_inventory(inv: Inventory) -> void:
 # ── Style helpers ────────────────────────────────────────────────────────────
 
 ## A rounded, vertically-shaded fill stylebox (gives bars a gel/gradient feel).
+## A bright top edge + darker bottom border reads as a glossy gradient sheen.
 func _bar_fill(hi: Color, lo: Color) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = hi
-	s.set_corner_radius_all(4)
-	# Faux gradient: a darker bottom border reads as shading at small sizes.
-	s.border_width_bottom = 2
+	s.set_corner_radius_all(3)
+	# Faux gradient: bright top highlight, darker grounded bottom.
+	s.border_width_top    = 1
+	s.border_width_bottom = 3
 	s.border_color = lo
+	# A soft inner glow gives the fill a lit, energized feel.
+	s.shadow_color = Color(hi.r, hi.g, hi.b, 0.35)
+	s.shadow_size  = 2
 	return s
 
 
 func _bar_bg() -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
-	s.bg_color = Color(0.0, 0.0, 0.0, 0.55)
-	s.set_corner_radius_all(4)
+	s.bg_color = Color(0.02, 0.04, 0.06, 0.70)
+	s.set_corner_radius_all(3)
 	s.set_border_width_all(1)
-	s.border_color = Color(1, 1, 1, 0.12)
+	s.border_color = Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.22)
 	return s
 
 
@@ -100,9 +114,27 @@ func _style_bar(bar: ProgressBar, hi: Color, lo: Color) -> void:
 	bar.add_theme_stylebox_override("fill", _bar_fill(hi, lo))
 
 
+## Shared Core-9 panel skin: subtle rounded border, slight transparency, a faint
+## cyan accent rim so every framed cluster reads as one cohesive system.
+func _panel_style() -> StyleBoxFlat:
+	var pst := StyleBoxFlat.new()
+	pst.bg_color = C_PANEL
+	pst.set_corner_radius_all(7)
+	pst.set_border_width_all(1)
+	pst.border_color = Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.28)
+	pst.set_content_margin_all(10)
+	# A thin cyan accent stripe down the left edge ties the panels together.
+	pst.border_width_left = 3
+	pst.shadow_color = Color(0, 0, 0, 0.45)
+	pst.shadow_size  = 6
+	return pst
+
+
 func _stat_label(text: String, size: int, color: Color) -> Label:
 	var l := Label.new()
 	l.text = text
+	if _font != null:
+		l.add_theme_font_override("font", _font)
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
@@ -115,21 +147,15 @@ func _stat_label(text: String, size: int, color: Color) -> Label:
 func _build_stat_panel() -> void:
 	# A framed, semi-opaque panel groups the vital bars in the top-left corner.
 	var frame := PanelContainer.new()
-	frame.position = Vector2(12, 12)
-	var pst := StyleBoxFlat.new()
-	pst.bg_color = C_PANEL
-	pst.set_corner_radius_all(8)
-	pst.set_border_width_all(1)
-	pst.border_color = Color(1, 1, 1, 0.10)
-	pst.set_content_margin_all(8)
-	frame.add_theme_stylebox_override("panel", pst)
+	frame.position = Vector2(14, 14)
+	frame.add_theme_stylebox_override("panel", _panel_style())
 	add_child(frame)
 
 	var container := VBoxContainer.new()
-	container.add_theme_constant_override("separation", 2)
+	container.add_theme_constant_override("separation", 4)
 	frame.add_child(container)
 
-	_hp_label = _stat_label("HP  100 / 100", 14, Color("#ffd7d7"))
+	_hp_label = _stat_label("HP  100 / 100", 19, Color("#ffd7d7"))
 	container.add_child(_hp_label)
 
 	_hp_bar = ProgressBar.new()
@@ -141,7 +167,7 @@ func _build_stat_panel() -> void:
 	container.add_child(_hp_bar)
 
 	# --- ADDED: progression --- mana bar just under the HP bar.
-	_mana_label = _stat_label("MP  20 / 20", 11, Color("#bcd6ff"))
+	_mana_label = _stat_label("MP  20 / 20", 16, Color("#bcd6ff"))
 	container.add_child(_mana_label)
 
 	_mana_bar = ProgressBar.new()
@@ -179,18 +205,22 @@ func _build_hotbar() -> void:
 
 		var slot_num := Label.new()
 		slot_num.text = str((i + 1) % 10)
-		slot_num.position = Vector2(4, 1)
-		slot_num.add_theme_font_size_override("font_size", 10)
-		slot_num.add_theme_color_override("font_color", Color(1, 1, 1, 0.5))
+		slot_num.position = Vector2(4, 0)
+		if _font != null:
+			slot_num.add_theme_font_override("font", _font)
+		slot_num.add_theme_font_size_override("font_size", 14)
+		slot_num.add_theme_color_override("font_color", Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.55))
 		slot_num.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
 		slot_num.add_theme_constant_override("outline_size", 2)
 		panel.add_child(slot_num)
 
 		var cnt := Label.new()
-		cnt.position           = Vector2(0, SLOT_SIZE - 17)
-		cnt.size               = Vector2(SLOT_SIZE - 5, 14)
+		cnt.position           = Vector2(0, SLOT_SIZE - 19)
+		cnt.size               = Vector2(SLOT_SIZE - 5, 16)
 		cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		cnt.add_theme_font_size_override("font_size", 12)
+		if _font != null:
+			cnt.add_theme_font_override("font", _font)
+		cnt.add_theme_font_size_override("font_size", 16)
 		cnt.add_theme_color_override("font_color", Color.WHITE)
 		cnt.add_theme_color_override("font_outline_color", Color.BLACK)
 		cnt.add_theme_constant_override("outline_size", 3)
@@ -206,29 +236,34 @@ func _build_labels() -> void:
 	# Top-right column: depth, level/XP, quest tracker — framed for legibility.
 	var frame := PanelContainer.new()
 	frame.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	frame.position = Vector2(-272, 12)
-	var pst := StyleBoxFlat.new()
-	pst.bg_color = C_PANEL
-	pst.set_corner_radius_all(8)
-	pst.set_border_width_all(1)
-	pst.border_color = Color(1, 1, 1, 0.10)
-	pst.set_content_margin_all(8)
-	frame.add_theme_stylebox_override("panel", pst)
+	frame.position = Vector2(-282, 14)
+	frame.add_theme_stylebox_override("panel", _panel_style())
 	add_child(frame)
 
 	var tr := VBoxContainer.new()
-	tr.add_theme_constant_override("separation", 3)
-	tr.custom_minimum_size = Vector2(244, 0)
+	tr.add_theme_constant_override("separation", 4)
+	tr.custom_minimum_size = Vector2(248, 0)
 	frame.add_child(tr)
 
-	_depth_label = _stat_label("Prof: 0 blocos", 14, Color("#cfe9ff"))
+	_depth_label = _stat_label("Prof: 0 blocos", 19, Color("#cfe9ff"))
 	tr.add_child(_depth_label)
 
-	_level_label = _stat_label("Nível 1", 14, C_GOLD)
+	# A faint cyan rule separates the depth readout from progression below.
+	var rule := HSeparator.new()
+	var rule_st := StyleBoxFlat.new()
+	rule_st.bg_color = Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.18)
+	rule_st.content_margin_top = 1
+	rule_st.content_margin_bottom = 1
+	rule.add_theme_stylebox_override("separator", rule_st)
+	tr.add_child(rule)
+
+	_level_label = _stat_label("Nível 1", 19, C_GOLD)
+	# Pivot at center so the level-up pop scales without drifting.
+	_level_label.pivot_offset = Vector2(40, 12)
 	tr.add_child(_level_label)
 
 	_xp_bar = ProgressBar.new()
-	_xp_bar.custom_minimum_size = Vector2(244, 9)
+	_xp_bar.custom_minimum_size = Vector2(248, 9)
 	_xp_bar.min_value = 0
 	_xp_bar.max_value = 30
 	_xp_bar.value = 0
@@ -236,35 +271,56 @@ func _build_labels() -> void:
 	tr.add_child(_xp_bar)
 
 	_quest_label = Label.new()
-	_quest_label.add_theme_font_size_override("font_size", 12)
+	if _font != null:
+		_quest_label.add_theme_font_override("font", _font)
+	_quest_label.add_theme_font_size_override("font_size", 17)
 	_quest_label.add_theme_color_override("font_color", Color("#cfe9ff"))
 	_quest_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	_quest_label.add_theme_constant_override("outline_size", 3)
+	_quest_label.add_theme_constant_override("line_spacing", 0)
 	_quest_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_quest_label.custom_minimum_size = Vector2(244, 0)
+	_quest_label.custom_minimum_size = Vector2(248, 0)
 	_quest_label.text = ""
 	tr.add_child(_quest_label)
 
 	# FPS — discreet, bottom-left, out of the way of the stat panel.
 	_fps_label = Label.new()
 	_fps_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_fps_label.position = Vector2(10, -22)
-	_fps_label.add_theme_font_size_override("font_size", 11)
-	_fps_label.add_theme_color_override("font_color", Color(1, 1, 0.5, 0.55))
+	_fps_label.position = Vector2(10, -24)
+	if _font != null:
+		_fps_label.add_theme_font_override("font", _font)
+	_fps_label.add_theme_font_size_override("font_size", 15)
+	_fps_label.add_theme_color_override("font_color", Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.5))
 	_fps_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
 	_fps_label.add_theme_constant_override("outline_size", 2)
 	add_child(_fps_label)
 
+	# Toast: a framed, semi-opaque chip centered near the top — pops in on event.
+	_toast_panel = PanelContainer.new()
+	_toast_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_toast_panel.position = Vector2(-200, 86)
+	_toast_panel.custom_minimum_size = Vector2(400, 0)
+	var tst := StyleBoxFlat.new()
+	tst.bg_color = Color(0.04, 0.06, 0.10, 0.82)
+	tst.set_corner_radius_all(6)
+	tst.set_border_width_all(1)
+	tst.border_color = Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.45)
+	tst.set_content_margin_all(8)
+	tst.shadow_color = Color(0, 0, 0, 0.5)
+	tst.shadow_size  = 8
+	_toast_panel.add_theme_stylebox_override("panel", tst)
+	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast_panel.modulate.a = 0.0
+	add_child(_toast_panel)
+
 	_toast_label = Label.new()
-	_toast_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_toast_label.position = Vector2(-160, 92)
-	_toast_label.size = Vector2(320, 26)
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_toast_label.add_theme_font_size_override("font_size", 15)
+	if _font != null:
+		_toast_label.add_theme_font_override("font", _font)
+	_toast_label.add_theme_font_size_override("font_size", 21)
 	_toast_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_toast_label.add_theme_constant_override("outline_size", 5)
-	_toast_label.modulate.a = 0.0
-	add_child(_toast_label)
+	_toast_panel.add_child(_toast_label)
 
 	# Boss bar (top-center, hidden until a boss spawns)
 	_boss_box = VBoxContainer.new()
@@ -275,7 +331,7 @@ func _build_labels() -> void:
 	_boss_box.visible = false
 	add_child(_boss_box)
 
-	_boss_name = _stat_label("", 15, Color("#ff8a78"))
+	_boss_name = _stat_label("", 20, Color("#ff8a78"))
 	_boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_boss_box.add_child(_boss_name)
 
@@ -377,11 +433,13 @@ func _on_buffs_changed(active: Array) -> void:
 		p.add_theme_stylebox_override("panel", style)
 		var lbl := Label.new()
 		lbl.text = "%ds" % int(ceil(b["time_left"]))
-		lbl.add_theme_font_size_override("font_size", 11)
+		if _font != null:
+			lbl.add_theme_font_override("font", _font)
+		lbl.add_theme_font_size_override("font_size", 15)
 		lbl.add_theme_color_override("font_color", Color.BLACK)
 		lbl.add_theme_color_override("font_outline_color", Color(1, 1, 1, 0.4))
 		lbl.add_theme_constant_override("outline_size", 1)
-		lbl.position = Vector2(5, 3)
+		lbl.position = Vector2(5, 2)
 		# A subtle warning blink when the buff is about to expire.
 		if float(b.get("time_left", 99.0)) <= 3.0:
 			p.modulate.a = 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.012)
@@ -421,10 +479,11 @@ func _on_depth_changed(depth_blocks: int) -> void:
 func _on_toast(text: String, color: Color) -> void:
 	_toast_label.text = text
 	_toast_label.add_theme_color_override("font_color", color)
-	_toast_label.modulate.a = 1.0
-	# A small pop-in so toasts feel alive.
-	_toast_label.scale = Vector2(0.85, 0.85)
-	create_tween().tween_property(_toast_label, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_toast_panel.modulate.a = 1.0
+	# A small pop-in (scale from the panel center) so toasts feel alive.
+	_toast_panel.pivot_offset = _toast_panel.size * 0.5
+	_toast_panel.scale = Vector2(0.85, 0.85)
+	create_tween().tween_property(_toast_panel, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_toast_timer = 2.0
 
 
@@ -435,7 +494,7 @@ func _process(delta: float) -> void:
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
 		if _toast_timer < 0.6:
-			_toast_label.modulate.a = _toast_timer / 0.6
+			_toast_panel.modulate.a = _toast_timer / 0.6
 
 	# Low-health vignette pulse.
 	if _low_active:
@@ -466,21 +525,21 @@ func _refresh_hotbar() -> void:
 
 func _style_slot(panel: Panel, selected: bool, item_id: String) -> void:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.10, 0.11, 0.13, 0.82)
+	style.bg_color = Color(0.05, 0.07, 0.11, 0.82)
 	style.set_corner_radius_all(5)
 	if selected:
-		# Bright gold frame + warm fill so the active slot pops at a glance.
-		style.bg_color = Color(0.26, 0.22, 0.08, 0.92)
-		style.set_border_width_all(3)
-		style.border_color = C_GOLD
-		style.shadow_color = Color(1.0, 0.9, 0.3, 0.45)
-		style.shadow_size  = 6
+		# Bright cyan Core-9 frame + lit fill so the active slot pops at a glance.
+		style.bg_color = Color(0.08, 0.18, 0.24, 0.92)
+		style.set_border_width_all(2)
+		style.border_color = C_ACCENT
+		style.shadow_color = Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.5)
+		style.shadow_size  = 7
 	else:
 		style.set_border_width_all(1)
 		# Tint the border faintly by item rarity so the bar reads as a loadout.
 		if item_id != "":
 			style.border_color = Items.rarity_color(item_id).lerp(Color(1, 1, 1, 0.25), 0.35)
-			style.border_color.a = 0.45
+			style.border_color.a = 0.5
 		else:
-			style.border_color = Color(1, 1, 1, 0.16)
+			style.border_color = Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.18)
 	panel.add_theme_stylebox_override("panel", style)

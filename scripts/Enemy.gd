@@ -188,10 +188,14 @@ func _die() -> void:
 	queue_free()
 
 
+## Cyan Aetherium-infection accent — the corruption's signature glow. HDR so it blooms.
+const AETHER := Color(0.25, 2.2, 2.7)
+const RUST   := Color(0.34, 0.18, 0.11)   # oxidised fused metal
+
 func _draw() -> void:
 	var c := _color if _flash <= 0.0 else Color(2.0, 2.0, 2.2)   # bright flash, tame bloom
-	var dark := c.darkened(0.35)
-	var lite := c.lightened(0.35)
+	var dark := c.darkened(0.45)
+	var lite := c.lightened(0.4)
 	var face := Vector2(signf(velocity.x) if absf(velocity.x) > 1.0 else 1.0, 0.15)
 
 	match kind:
@@ -225,85 +229,207 @@ func _draw_slime(c: Color, dark: Color, lite: Color, face: Vector2) -> void:
 	var bw := w * 0.62 * squash
 	var bh := h * 0.55 / squash
 	var cy := h * 0.5 - bh   # rest on the ground
-	Art.ellipse(self, Vector2(0, cy), bw, bh, c)
-	Art.ellipse(self, Vector2(0, cy + bh * 0.4), bw * 0.95, bh * 0.55, dark)        # belly shade
-	Art.ellipse(self, Vector2(-bw * 0.25, cy - bh * 0.35), bw * 0.3, bh * 0.25, Color(1, 1, 1, 0.5))  # gloss
-	Art.glow_eye(self, Vector2(-bw * 0.28, cy - bh * 0.1), 1.6, Color(2.6, 0.5, 0.5))
-	Art.glow_eye(self, Vector2(bw * 0.28, cy - bh * 0.1), 1.6, Color(2.6, 0.5, 0.5))
-	draw_arc(Vector2(0, cy + bh * 0.25), bw * 0.3, 0.2, PI - 0.2, 8, Color(0.1, 0.1, 0.12), 1.0)  # smile
+	# Aetherium leak puddling beneath the body
+	Art.ellipse(self, Vector2(0, h * 0.5 - 1.0), bw * 1.05, bh * 0.3, Color(AETHER.r, AETHER.g, AETHER.b, 0.16))
+	Art.ellipse(self, Vector2(0, cy), bw, bh, dark)                                 # silhouette base
+	Art.ellipse(self, Vector2(0, cy - bh * 0.12), bw * 0.94, bh * 0.84, c)          # lit dome
+	Art.ellipse(self, Vector2(0, cy + bh * 0.45), bw * 0.96, bh * 0.5, dark)        # belly shade
+	# Embedded rusted scrap shards suspended in the ooze
+	Art.ellipse(self, Vector2(bw * 0.42, cy + bh * 0.1), 1.4, 1.0, RUST)
+	Art.ellipse(self, Vector2(-bw * 0.1, cy + bh * 0.35), 1.2, 1.0, RUST)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(bw * 0.05, cy + bh * 0.2), Vector2(bw * 0.22, cy - bh * 0.05),
+		Vector2(bw * 0.3, cy + bh * 0.3)]), RUST.lightened(0.15))
+	# Glistening Aetherium core glowing through the translucent membrane
+	Art.glow_eye(self, Vector2(0, cy + bh * 0.05), 1.6, AETHER)
+	Art.ellipse(self, Vector2(-bw * 0.28, cy - bh * 0.45), bw * 0.32, bh * 0.22, Color(1, 1, 1, 0.5))  # gloss
+	Art.glow_eye(self, Vector2(-bw * 0.3, cy - bh * 0.15), 1.5, Color(2.8, 0.45, 0.4))
+	Art.glow_eye(self, Vector2(bw * 0.3, cy - bh * 0.15), 1.5, Color(2.8, 0.45, 0.4))
+	draw_arc(Vector2(0, cy + bh * 0.22), bw * 0.32, 0.25, PI - 0.25, 9, Color(0.05, 0.04, 0.06), 1.4)  # jagged maw
 
 
 func _draw_bat(c: Color, dark: Color, lite: Color) -> void:
 	var flap := sin(_anim * 16.0) * h * 0.5
-	Art.wing(self, Vector2(-w * 0.2, 0), Vector2(-w * 0.95, -flap), 4, dark)
-	Art.wing(self, Vector2(w * 0.2, 0), Vector2(w * 0.95, -flap), 4, dark)
-	Art.ellipse(self, Vector2.ZERO, w * 0.34, h * 0.42, c)
-	# ears
-	draw_colored_polygon(PackedVector2Array([Vector2(-w * 0.2, -h * 0.3), Vector2(-w * 0.32, -h * 0.6), Vector2(-w * 0.05, -h * 0.35)]), c)
-	draw_colored_polygon(PackedVector2Array([Vector2(w * 0.2, -h * 0.3), Vector2(w * 0.32, -h * 0.6), Vector2(w * 0.05, -h * 0.35)]), c)
-	Art.glow_eye(self, Vector2(-w * 0.14, -h * 0.05), 1.3, Color(2.8, 0.4, 0.4))
-	Art.glow_eye(self, Vector2(w * 0.14, -h * 0.05), 1.3, Color(2.8, 0.4, 0.4))
+	for sx in [-1.0, 1.0]:
+		var tip := Vector2(sx * w * 0.95, -flap)
+		var elbow := Vector2(sx * w * 0.5, -flap * 0.45 - 1.0)
+		var shoulder := Vector2(sx * w * 0.2, 0)
+		# membrane: dark webbing behind the strut bones
+		draw_colored_polygon(PackedVector2Array([
+			shoulder, elbow, tip, Vector2(sx * w * 0.45, h * 0.28), Vector2(sx * w * 0.18, h * 0.1)]),
+			dark.darkened(0.2))
+		Art.limb(self, shoulder, elbow, 1.4, c)              # upper wing bone
+		Art.limb(self, elbow, tip, 1.1, c)                   # forearm bone
+		Art.limb(self, elbow, Vector2(sx * w * 0.55, h * 0.25), 1.0, dark)   # finger strut
+		# Aetherium veins glowing along the membrane
+		Art.limb(self, shoulder, tip, 0.6, Color(AETHER.r, AETHER.g, AETHER.b, 0.7))
+	Art.ellipse(self, Vector2(0, 0.5), w * 0.36, h * 0.46, dark)   # body silhouette
+	Art.ellipse(self, Vector2(0, -0.5), w * 0.3, h * 0.4, c)       # lit body
+	Art.ellipse(self, Vector2(-w * 0.12, -h * 0.2), w * 0.12, h * 0.14, lite)   # back highlight
+	# ears with cyan-tipped infection
+	draw_colored_polygon(PackedVector2Array([Vector2(-w * 0.2, -h * 0.3), Vector2(-w * 0.34, -h * 0.66), Vector2(-w * 0.05, -h * 0.36)]), c)
+	draw_colored_polygon(PackedVector2Array([Vector2(w * 0.2, -h * 0.3), Vector2(w * 0.34, -h * 0.66), Vector2(w * 0.05, -h * 0.36)]), c)
+	Art.ellipse(self, Vector2(-w * 0.3, -h * 0.6), 0.9, 0.9, AETHER)
+	Art.ellipse(self, Vector2(w * 0.3, -h * 0.6), 0.9, 0.9, AETHER)
+	# fangs
+	draw_colored_polygon(PackedVector2Array([Vector2(-w * 0.1, h * 0.28), Vector2(-w * 0.16, h * 0.46), Vector2(-w * 0.02, h * 0.3)]), lite)
+	draw_colored_polygon(PackedVector2Array([Vector2(w * 0.1, h * 0.28), Vector2(w * 0.16, h * 0.46), Vector2(w * 0.02, h * 0.3)]), lite)
+	Art.glow_eye(self, Vector2(-w * 0.14, -h * 0.05), 1.3, Color(2.9, 0.35, 0.35))
+	Art.glow_eye(self, Vector2(w * 0.14, -h * 0.05), 1.3, Color(2.9, 0.35, 0.35))
 
 
 func _draw_spider(c: Color, dark: Color, lite: Color, face: Vector2) -> void:
 	for sx in [-1.0, 1.0]:
 		for li in range(3):
 			var ly := -h * 0.18 + li * h * 0.22
-			var knee := Vector2(sx * w * 0.45, ly - 2.0 + sin(_anim * 10.0 + li) * 1.5)
-			var foot := Vector2(sx * w * 0.7, ly + 3.0)
-			Art.limb(self, Vector2(sx * w * 0.2, ly), knee, 1.4, dark)
-			Art.limb(self, knee, foot, 1.2, dark)
-	Art.ellipse(self, Vector2(0, h * 0.05), w * 0.42, h * 0.4, c)          # abdomen
-	# crystal spikes
-	for dx in [-0.2, 0.0, 0.2]:
+			var knee := Vector2(sx * w * 0.48, ly - 2.5 + sin(_anim * 10.0 + li) * 1.5)
+			var foot := Vector2(sx * w * 0.74, ly + 3.5)
+			Art.limb(self, Vector2(sx * w * 0.18, ly), knee, 1.6, dark)    # femur
+			Art.limb(self, knee, foot, 1.1, dark.darkened(0.2))            # tarsus
+			Art.ellipse(self, knee, 1.0, 1.0, AETHER)                      # glowing joint
+			draw_colored_polygon(PackedVector2Array([                       # crystal foot-spike
+				foot, foot + Vector2(sx * 1.0, 2.5), foot + Vector2(sx * 2.0, 0.5)]), lite)
+	Art.ellipse(self, Vector2(0, h * 0.08), w * 0.44, h * 0.42, dark)     # abdomen base
+	Art.ellipse(self, Vector2(0, h * 0.02), w * 0.36, h * 0.34, c)        # carapace
+	Art.ellipse(self, Vector2(-w * 0.12, h * 0.0), w * 0.12, h * 0.1, lite)   # carapace sheen
+	# faceted Aetherium crystal cluster bursting from the back
+	for dx: float in [-0.22, 0.0, 0.22]:
+		var bx := dx * float(w)
 		draw_colored_polygon(PackedVector2Array([
-			Vector2(dx * w, -h * 0.2), Vector2(dx * w - 1.5, -h * 0.4), Vector2(dx * w + 1.5, -h * 0.4)]), lite)
-	Art.ellipse(self, Vector2(0, -h * 0.18), w * 0.26, h * 0.2, dark)      # head
-	Art.glow_eye(self, Vector2(-2, -h * 0.18), 1.0, Color(2.4, 0.7, 2.9))
-	Art.glow_eye(self, Vector2(2, -h * 0.18), 1.0, Color(2.4, 0.7, 2.9))
+			Vector2(bx - 1.6, -h * 0.18), Vector2(bx + 1.6, -h * 0.18),
+			Vector2(bx, -h * 0.46)]), AETHER)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(bx, -h * 0.18), Vector2(bx + 1.6, -h * 0.18),
+			Vector2(bx, -h * 0.46)]), AETHER.darkened(0.4))   # facet shade
+	Art.ellipse(self, Vector2(0, -h * 0.2), w * 0.28, h * 0.22, dark)     # cephalothorax / head
+	# fangs / chelicerae
+	draw_colored_polygon(PackedVector2Array([Vector2(-2.0, -h * 0.08), Vector2(-3.0, h * 0.06), Vector2(-0.5, -h * 0.06)]), dark.darkened(0.3))
+	draw_colored_polygon(PackedVector2Array([Vector2(2.0, -h * 0.08), Vector2(3.0, h * 0.06), Vector2(0.5, -h * 0.06)]), dark.darkened(0.3))
+	# four-eye cluster
+	Art.glow_eye(self, Vector2(-2.4, -h * 0.2), 1.0, Color(2.4, 0.7, 2.9))
+	Art.glow_eye(self, Vector2(2.4, -h * 0.2), 1.0, Color(2.4, 0.7, 2.9))
+	Art.glow_eye(self, Vector2(-1.0, -h * 0.27), 0.7, Color(2.0, 0.6, 2.6))
+	Art.glow_eye(self, Vector2(1.0, -h * 0.27), 0.7, Color(2.0, 0.6, 2.6))
 
 
 func _draw_demon(c: Color, dark: Color, lite: Color, face: Vector2) -> void:
 	var pulse := 0.85 + 0.15 * sin(_anim * 9.0)
-	Art.ellipse(self, Vector2.ZERO, w * 0.6 * pulse, h * 0.6 * pulse, Color(c.r * 1.5, c.g * 0.6, 0.1, 0.3))  # fire aura
-	Art.wing(self, Vector2(-w * 0.2, -2), Vector2(-w * 0.8, -h * 0.4 + sin(_anim * 8.0) * 3.0), 3, dark)
-	Art.wing(self, Vector2(w * 0.2, -2), Vector2(w * 0.8, -h * 0.4 + sin(_anim * 8.0) * 3.0), 3, dark)
-	Art.ellipse(self, Vector2.ZERO, w * 0.42, h * 0.45, c)
-	# horns
-	draw_colored_polygon(PackedVector2Array([Vector2(-w * 0.25, -h * 0.35), Vector2(-w * 0.4, -h * 0.65), Vector2(-w * 0.1, -h * 0.4)]), dark)
-	draw_colored_polygon(PackedVector2Array([Vector2(w * 0.25, -h * 0.35), Vector2(w * 0.4, -h * 0.65), Vector2(w * 0.1, -h * 0.4)]), dark)
-	Art.glow_eye(self, Vector2(-3, -2), 1.6, Color(3.4, 1.5, 0.2))
-	Art.glow_eye(self, Vector2(3, -2), 1.6, Color(3.4, 1.5, 0.2))
+	# layered fire aura — HDR so it blooms
+	Art.ellipse(self, Vector2(0, 1), w * 0.68 * pulse, h * 0.66 * pulse, Color(2.4, 0.6, 0.1, 0.18))
+	Art.ellipse(self, Vector2(0, -1), w * 0.5 * pulse, h * 0.5 * pulse, Color(3.0, 1.0, 0.2, 0.22))
+	# flame tongues licking off the top
+	for ti in range(3):
+		var fx := (ti - 1) * w * 0.28
+		var fl := h * (0.5 + 0.25 * sin(_anim * 12.0 + ti * 2.0))
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(fx - 1.5, -h * 0.35), Vector2(fx + 1.5, -h * 0.35),
+			Vector2(fx, -fl)]), Color(3.2, 1.1, 0.2, 0.7))
+	Art.wing(self, Vector2(-w * 0.2, -2), Vector2(-w * 0.85, -h * 0.45 + sin(_anim * 8.0) * 3.0), 3, dark)
+	Art.wing(self, Vector2(w * 0.2, -2), Vector2(w * 0.85, -h * 0.45 + sin(_anim * 8.0) * 3.0), 3, dark)
+	Art.ellipse(self, Vector2(0, 0.5), w * 0.46, h * 0.48, dark)      # charred body silhouette
+	Art.ellipse(self, Vector2(0, 0), w * 0.4, h * 0.42, c)            # body
+	# cracked molten-core fissures glowing through the hide
+	Art.limb(self, Vector2(-w * 0.15, -h * 0.15), Vector2(w * 0.05, h * 0.2), 0.7, Color(3.4, 1.2, 0.2))
+	Art.limb(self, Vector2(w * 0.18, -h * 0.05), Vector2(w * 0.02, h * 0.25), 0.6, Color(3.4, 1.0, 0.15))
+	Art.ellipse(self, Vector2(0, h * 0.05), w * 0.16, h * 0.16, Color(3.6, 1.4, 0.3))   # heart-core
+	# jagged horns
+	draw_colored_polygon(PackedVector2Array([Vector2(-w * 0.25, -h * 0.35), Vector2(-w * 0.46, -h * 0.7), Vector2(-w * 0.34, -h * 0.5), Vector2(-w * 0.08, -h * 0.4)]), dark)
+	draw_colored_polygon(PackedVector2Array([Vector2(w * 0.25, -h * 0.35), Vector2(w * 0.46, -h * 0.7), Vector2(w * 0.34, -h * 0.5), Vector2(w * 0.08, -h * 0.4)]), dark)
+	# snarling fanged maw
+	draw_colored_polygon(PackedVector2Array([Vector2(-w * 0.16, h * 0.12), Vector2(w * 0.16, h * 0.12), Vector2(0, h * 0.3)]), Color(0.06, 0.02, 0.02))
+	draw_colored_polygon(PackedVector2Array([Vector2(-w * 0.1, h * 0.12), Vector2(-w * 0.06, h * 0.24), Vector2(-w * 0.02, h * 0.12)]), lite)
+	draw_colored_polygon(PackedVector2Array([Vector2(w * 0.1, h * 0.12), Vector2(w * 0.06, h * 0.24), Vector2(w * 0.02, h * 0.12)]), lite)
+	Art.glow_eye(self, Vector2(-3, -2), 1.6, Color(3.6, 1.5, 0.2))
+	Art.glow_eye(self, Vector2(3, -2), 1.6, Color(3.6, 1.5, 0.2))
 
 
 func _draw_sentinel(c: Color, dark: Color, lite: Color, face: Vector2) -> void:
 	var bob := sin(_anim * 6.0) * 1.0
-	# legs
-	Art.limb(self, Vector2(-w * 0.25, h * 0.1), Vector2(-w * 0.3, h * 0.5), 3.0, dark)
-	Art.limb(self, Vector2(w * 0.25, h * 0.1), Vector2(w * 0.3, h * 0.5), 3.0, dark)
-	Art.round_rect(self, Rect2(-w * 0.45, -h * 0.4 + bob, w * 0.9, h * 0.65), 3.0, c)  # chassis
-	Art.round_rect(self, Rect2(-w * 0.45, -h * 0.4 + bob, w * 0.9, h * 0.2), 3.0, lite)  # top plate
-	# shoulder bolts
-	Art.ellipse(self, Vector2(-w * 0.4, -h * 0.2 + bob), 2.0, 2.0, dark)
-	Art.ellipse(self, Vector2(w * 0.4, -h * 0.2 + bob), 2.0, 2.0, dark)
-	# single scanning eye
-	Art.glow_eye(self, Vector2(face.x * w * 0.12, -h * 0.1 + bob), 2.2, Color(3.0, 0.3, 0.3))
+	# hydraulic piston legs with rusted feet
+	for sx in [-1.0, 1.0]:
+		var hip := Vector2(sx * w * 0.26, h * 0.08 + bob)
+		var foot := Vector2(sx * w * 0.32, h * 0.5)
+		Art.limb(self, hip, foot, 3.2, dark)
+		Art.limb(self, hip, foot, 1.4, lite)                          # piston shaft sheen
+		Art.round_rect(self, Rect2(sx * w * 0.32 - 3.0, h * 0.46, 6.0, 4.0), 1.0, RUST)   # foot pad
+	# bulky welded chassis
+	Art.round_rect(self, Rect2(-w * 0.46, -h * 0.42 + bob, w * 0.92, h * 0.68), 3.0, dark)   # base hull
+	Art.round_rect(self, Rect2(-w * 0.42, -h * 0.4 + bob, w * 0.84, h * 0.62), 2.5, c)        # armor
+	Art.round_rect(self, Rect2(-w * 0.42, -h * 0.4 + bob, w * 0.84, h * 0.18), 2.5, lite)     # lit top plate
+	# rusted patch / battle damage
+	Art.ellipse(self, Vector2(w * 0.22, h * 0.05 + bob), w * 0.16, h * 0.12, RUST)
+	Art.ellipse(self, Vector2(-w * 0.28, -h * 0.12 + bob), 1.6, 2.0, RUST.lightened(0.1))
+	# plate seam + rivets
+	draw_line(Vector2(-w * 0.42, -h * 0.05 + bob), Vector2(w * 0.42, -h * 0.05 + bob), dark.darkened(0.3), 1.0)
+	for rx in [-0.34, -0.12, 0.12, 0.34]:
+		Art.ellipse(self, Vector2(rx * w, -h * 0.28 + bob), 1.0, 1.0, lite)        # top rivets
+		Art.ellipse(self, Vector2(rx * w, h * 0.12 + bob), 1.0, 1.0, dark.darkened(0.3))  # lower rivets
+	# heavy shoulder bolts
+	Art.ellipse(self, Vector2(-w * 0.42, -h * 0.22 + bob), 2.4, 2.4, dark.darkened(0.2))
+	Art.ellipse(self, Vector2(w * 0.42, -h * 0.22 + bob), 2.4, 2.4, dark.darkened(0.2))
+	Art.ellipse(self, Vector2(-w * 0.42, -h * 0.22 + bob), 1.0, 1.0, lite)
+	Art.ellipse(self, Vector2(w * 0.42, -h * 0.22 + bob), 1.0, 1.0, lite)
+	# Aetherium power conduit pulsing on the chest
+	Art.limb(self, Vector2(0, -h * 0.32 + bob), Vector2(0, -h * 0.02 + bob), 0.8, Color(AETHER.r, AETHER.g, AETHER.b, 0.6))
+	# recessed scanner slit + sweeping eye
+	draw_rect(Rect2(-w * 0.3, -h * 0.14 + bob, w * 0.6, 4.0), Color(0.04, 0.04, 0.05))
+	Art.glow_eye(self, Vector2(face.x * w * 0.18 * (0.4 + 0.6 * sin(_anim * 3.0)), -h * 0.1 + bob), 2.2, Color(3.2, 0.3, 0.3))
 
 
 func _draw_humanoid(c: Color, dark: Color, lite: Color, face: Vector2, eye_col: Color, robot: bool) -> void:
 	var step := sin(_anim * 9.0) * 2.0
-	# legs
-	Art.limb(self, Vector2(-w * 0.18, h * 0.12), Vector2(-w * 0.18 + step, h * 0.5), 2.6, dark)
-	Art.limb(self, Vector2(w * 0.18, h * 0.12), Vector2(w * 0.18 - step, h * 0.5), 2.6, dark)
-	# reaching arm (zombie) / arm
-	Art.limb(self, Vector2(0, -h * 0.05), Vector2(face.x * w * 0.55, -h * 0.05 - (0.0 if robot else 2.0)), 2.2, c)
-	# torso
-	Art.round_rect(self, Rect2(-w * 0.32, -h * 0.18, w * 0.64, h * 0.36), 2.5, c)
-	# head
+	# legs (with a darker silhouette pass behind for depth)
+	Art.limb(self, Vector2(-w * 0.18, h * 0.12), Vector2(-w * 0.18 + step, h * 0.5), 3.0, dark.darkened(0.25))
+	Art.limb(self, Vector2(w * 0.18, h * 0.12), Vector2(w * 0.18 - step, h * 0.5), 3.0, dark.darkened(0.25))
+	Art.limb(self, Vector2(-w * 0.18, h * 0.12), Vector2(-w * 0.18 + step, h * 0.5), 2.2, dark)
+	Art.limb(self, Vector2(w * 0.18, h * 0.12), Vector2(w * 0.18 - step, h * 0.5), 2.2, dark)
+	# reaching arm — zombie lunges with claws, robots hold a steadier arm
+	var hand := Vector2(face.x * w * 0.55, -h * 0.05 - (0.0 if robot else 2.0))
+	Art.limb(self, Vector2(0, -h * 0.05), hand, 2.4, dark)
+	Art.limb(self, Vector2(0, -h * 0.05), hand, 1.6, c)
+	# torso silhouette + body
+	Art.round_rect(self, Rect2(-w * 0.34, -h * 0.2, w * 0.68, h * 0.4), 2.5, dark)
+	Art.round_rect(self, Rect2(-w * 0.3, -h * 0.18, w * 0.6, h * 0.36), 2.5, c)
+
 	if robot:
-		Art.round_rect(self, Rect2(-w * 0.28, -h * 0.5, w * 0.56, h * 0.3), 2.5, lite)
-		draw_rect(Rect2(-w * 0.22, -h * 0.4, w * 0.44, 2.5), eye_col)   # visor bar
+		# armored shoulder pauldrons
+		Art.round_rect(self, Rect2(-w * 0.4, -h * 0.18, w * 0.16, h * 0.12), 1.5, lite)
+		Art.round_rect(self, Rect2(w * 0.24, -h * 0.18, w * 0.16, h * 0.12), 1.5, lite)
+		# chest panel seams + glowing power core
+		draw_line(Vector2(0, -h * 0.16), Vector2(0, h * 0.16), dark.darkened(0.4), 1.0)
+		draw_line(Vector2(-w * 0.28, -h * 0.02), Vector2(w * 0.28, -h * 0.02), dark.darkened(0.4), 1.0)
+		Art.glow_eye(self, Vector2(0, -h * 0.02), 1.2, eye_col)
+		# exposed infection wires snaking down the side
+		Art.limb(self, Vector2(w * 0.28, -h * 0.12), Vector2(w * 0.2, h * 0.16), 0.7, Color(eye_col.r, eye_col.g, eye_col.b, 0.7))
+		# blocky head + visor with brow ridge for menace
+		Art.round_rect(self, Rect2(-w * 0.3, -h * 0.5, w * 0.6, h * 0.32), 2.0, dark)
+		Art.round_rect(self, Rect2(-w * 0.27, -h * 0.48, w * 0.54, h * 0.28), 2.0, lite)
+		draw_colored_polygon(PackedVector2Array([   # angled brow shadow
+			Vector2(-w * 0.27, -h * 0.42), Vector2(w * 0.27, -h * 0.42),
+			Vector2(w * 0.2, -h * 0.36), Vector2(-w * 0.2, -h * 0.36)]), dark.darkened(0.3))
+		draw_rect(Rect2(-w * 0.22, -h * 0.4, w * 0.44, 2.5), eye_col)       # visor bar
+		Art.ellipse(self, Vector2(face.x * w * 0.1, -h * 0.39), 1.0, 1.0, Color(1, 1, 1, 0.95))  # scanning glint
+		# caster (ranged) channels energy in its raised hand
+		if ranged:
+			Art.glow_eye(self, hand, 1.8, eye_col)
+			Art.ellipse(self, hand, 2.6, 2.6, Color(eye_col.r, eye_col.g, eye_col.b, 0.25))
 	else:
-		Art.ellipse(self, Vector2(0, -h * 0.35), w * 0.3, h * 0.17, lite)
-		Art.glow_eye(self, Vector2(-w * 0.12, -h * 0.36), 1.2, eye_col)
-		Art.glow_eye(self, Vector2(w * 0.12, -h * 0.36), 1.2, eye_col)
+		# ZOMBIE — corrupted rotting flesh
+		# torn chest revealing cyan-infected ribs
+		for ri in range(3):
+			var ry := -h * 0.08 + ri * h * 0.08
+			draw_line(Vector2(-w * 0.16, ry), Vector2(w * 0.16, ry), dark.darkened(0.35), 1.0)
+		Art.ellipse(self, Vector2(0, h * 0.02), w * 0.08, h * 0.06, AETHER)   # exposed infected wound
+		Art.ellipse(self, Vector2(w * 0.18, h * 0.1), 1.4, 1.6, dark.darkened(0.4))   # rot blotch
+		# clawed reaching hand
+		draw_colored_polygon(PackedVector2Array([hand, hand + Vector2(face.x * 2.0, -1.5), hand + Vector2(face.x * 3.0, 0.5)]), lite)
+		# hunched, lolling head
+		Art.ellipse(self, Vector2(face.x * w * 0.05, -h * 0.36), w * 0.3, h * 0.18, dark)
+		Art.ellipse(self, Vector2(face.x * w * 0.05, -h * 0.37), w * 0.26, h * 0.15, lite)
+		# sunken socket shadows behind the glow
+		Art.ellipse(self, Vector2(face.x * w * 0.05 - w * 0.1, -h * 0.36), 1.6, 1.4, Color(0.05, 0.06, 0.04))
+		Art.ellipse(self, Vector2(face.x * w * 0.05 + w * 0.1, -h * 0.36), 1.6, 1.4, Color(0.05, 0.06, 0.04))
+		Art.glow_eye(self, Vector2(face.x * w * 0.05 - w * 0.1, -h * 0.36), 1.1, eye_col)
+		Art.glow_eye(self, Vector2(face.x * w * 0.05 + w * 0.1, -h * 0.36), 1.1, eye_col)
+		# gaping jaw
+		draw_arc(Vector2(face.x * w * 0.05, -h * 0.28), w * 0.12, 0.1, PI - 0.1, 8, Color(0.05, 0.05, 0.04), 1.4)

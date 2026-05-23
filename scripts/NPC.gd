@@ -418,63 +418,146 @@ class NPCManager extends Node2D:
 		add_child(npc)
 		return npc
 
-	## Computes the full block list for a small side-view hut at block-x `cx`:
-	## plank walls + roof + floor, a torch (light source), a workbench (furniture)
-	## and a chest, so it passes validation. The right wall now carries a real
-	## 2-tall DOOR (the two cells just above the floor) instead of solid planks, so
-	## the player and NPCs walk in/out without mining — the door manager auto-opens
-	## it by proximity and re-seals it otherwise. Also returns the interior cells
-	## that must be cleared to AIR so terrain/trees can never leave gaps or block a
-	## room, plus the door cells so the manager can track + toggle them.
-	## Returns { "blocks": ..., "interior": ..., "doors": Array[Vector2i] }.
-	## A CLOSED door counts as enclosure, so is_valid_house() still passes.
+	## Computes the full block list for a proper little side-view cottage at block-x
+	## `cx`: a SOLID plank floor, two solid plank walls, a fully-solid plank ceiling
+	## row, a believable stepped/pitched plank-and-wood ROOF sitting on that ceiling,
+	## a real 2-tall DOORWAY (closed, solid DOOR cells set into one wall, NOT bare
+	## planks) and a FURNISHED interior — a torch for light plus a couple of solid
+	## furnishings (workbench / chest / furnace / anvil / alchemy table / campfire)
+	## standing ON the floor, never floating. Size, roof shape and which furniture
+	## go in are all derived deterministically from `cx` (via `_hut_variant`) so the
+	## huts read as individual, lived-in buildings instead of identical clones — yet
+	## every variant is built to still satisfy is_valid_house() (enclosed, ≥ light +
+	## furniture, ≥ HOUSE_MIN_INTERIOR open tiles).
+	##
+	## Also returns the interior cells that must be cleared to AIR first (so terrain
+	## or trees can never leave gaps / block the room) and the door cells so the door
+	## manager can track + toggle them. A CLOSED door counts as enclosure, so the
+	## room stays valid even mid-swing while a door is briefly auto-opened.
+	## Returns { "blocks": Array of [Vector2i, id], "interior": Array[Vector2i],
+	##           "doors": Array[Vector2i] }.
 	func _hut_layout(cx: int) -> Dictionary:
 		var s := generator.get_surface_row(cx)
-		var left := cx - 3
-		var right := cx + 3
-		var top := s - 5
+		var v := _hut_variant(cx)
+		var half_w : int = v["half_w"]          # interior half-width (2 or 3)
+		var ih : int = v["height"]              # interior height in tiles (4 or 5)
+		var door_right : bool = v["door_right"] # which wall holds the doorway
+
+		var left : int = cx - half_w - 1        # left wall column
+		var right : int = cx + half_w + 1       # right wall column
+		var floor_y : int = s                   # solid floor row
+		var ceil_y : int = s - ih - 1           # solid ceiling row (roof rests on it)
+		var door_x : int = right if door_right else left
+
 		var blocks : Array = []
 		var interior : Array = []
-		# Door occupies the two wall cells directly above the floor on the right wall.
-		var doors : Array = [Vector2i(right, s - 1), Vector2i(right, s - 2)]
-		for y in range(s - 1, top, -1):
-			# Left wall is solid planks; the right wall is solid planks EXCEPT the two
-			# door cells, which get a (closed, solid) DOOR so the room stays sealed.
-			blocks.append([Vector2i(left, y), Blocks.PLANK])
-			if Vector2i(right, y) in doors:
-				blocks.append([Vector2i(right, y), Blocks.DOOR_CLOSED])
-			else:
-				blocks.append([Vector2i(right, y), Blocks.PLANK])
+		# Doorway = the two wall cells directly above the floor on the chosen wall.
+		var doors : Array = [Vector2i(door_x, floor_y - 1), Vector2i(door_x, floor_y - 2)]
+
+		# ── Solid shell: floor, ceiling, and the two side walls ─────────────────────
 		for x in range(left, right + 1):
-			blocks.append([Vector2i(x, top), Blocks.PLANK])       # roof
-			blocks.append([Vector2i(x, s),   Blocks.PLANK])       # floor
-		# ── Cosmetic roof variety (purely decorative blocks placed ABOVE the roof
-		# line; outside the flood-filled interior, so is_valid_house is unaffected).
-		# Deterministic per plot so a hut always looks the same across reloads.
-		var style: int = abs(cx * 2654435761) % 3
-		match style:
-			0:   # peaked roof: a stepped wooden gable rising to a centre ridge
-				blocks.append([Vector2i(cx - 1, top - 1), Blocks.WOOD])
-				blocks.append([Vector2i(cx,     top - 1), Blocks.WOOD])
-				blocks.append([Vector2i(cx + 1, top - 1), Blocks.WOOD])
-				blocks.append([Vector2i(cx,     top - 2), Blocks.WOOD])
-			1:   # flat roof with corner accents + a rooftop lantern
-				blocks.append([Vector2i(left,  top - 1), Blocks.WOOD])
-				blocks.append([Vector2i(right, top - 1), Blocks.WOOD])
-				blocks.append([Vector2i(cx,    top - 1), Blocks.TORCH_BLOCK])
-			2:   # eaves: wooden trim overhanging both sides
-				blocks.append([Vector2i(left - 1,  top), Blocks.WOOD])
-				blocks.append([Vector2i(right + 1, top), Blocks.WOOD])
-				blocks.append([Vector2i(cx, top - 1), Blocks.WOOD])
-		blocks.append([Vector2i(cx - 1, s - 1), Blocks.TORCH_BLOCK])
-		blocks.append([Vector2i(cx,     s - 1), Blocks.WORKBENCH])
-		blocks.append([Vector2i(cx + 1, s - 1), Blocks.CHEST])
-		# Interior = open cells between the walls and below the roof (excludes the
-		# floor/furniture row's wall slots). These are cleared to AIR first.
-		for y in range(top + 1, s):
+			blocks.append([Vector2i(x, floor_y), Blocks.PLANK])   # solid floor
+			blocks.append([Vector2i(x, ceil_y),  Blocks.PLANK])   # solid ceiling
+		# Walls run from just under the ceiling down to just above the floor. The two
+		# door cells on the chosen wall get a (closed, solid) DOOR; the rest is plank.
+		for y in range(ceil_y + 1, floor_y):
+			for wx in [left, right]:
+				var cell := Vector2i(wx, y)
+				if cell in doors:
+					blocks.append([cell, Blocks.DOOR_CLOSED])
+				else:
+					blocks.append([cell, Blocks.PLANK])
+
+		# ── Believable roof, resting ON the solid ceiling row (decor only — it sits
+		# OUTSIDE the flood-filled interior, so is_valid_house() is unaffected). The
+		# stepped/pitched shapes give silhouette variety between huts. ───────────────
+		_add_roof(blocks, cx, left, right, ceil_y, v["roof"])
+
+		# ── Interior furnishings, standing ON the floor row (floor_y - 1). Always a
+		# torch (light); plus solid furniture from the variant's loadout so the room
+		# is both lit AND furnished. Placed left→right starting at the inner wall. ───
+		var fy : int = floor_y - 1
+		var slots : Array = []
+		for x in range(left + 1, right):          # every inner floor cell, L→R
+			slots.append(x)
+		var loadout : Array = v["furniture"]      # ids to drop onto the floor
+		# Reserve the cell beside the doorway so the path in/out stays clear.
+		var blocked_x : int = (right - 1) if door_right else (left + 1)
+		var fi : int = 0
+		for x in slots:
+			if x == blocked_x:
+				continue
+			if fi >= loadout.size():
+				break
+			blocks.append([Vector2i(x, fy), loadout[fi]])
+			fi += 1
+
+		# ── Interior = the open box between the walls, below the ceiling, down to and
+		# INCLUDING the floor-furniture row. Cleared to AIR before blocks are placed.
+		for y in range(ceil_y + 1, floor_y):
 			for x in range(left + 1, right):
 				interior.append(Vector2i(x, y))
 		return { "blocks": blocks, "interior": interior, "doors": doors }
+
+	## Deterministic per-plot recipe so a hut always looks identical across reloads
+	## yet differs from its neighbours. Picks footprint, roof shape, doorway side and
+	## an interior furniture loadout — always including at least one solid furniture
+	## block so is_valid_house() keeps passing, with a torch added separately as the
+	## guaranteed light source. Hashed from `cx` (mixed with the world seed if the
+	## generator exposes one) so the whole town isn't a row of clones.
+	func _hut_variant(cx: int) -> Dictionary:
+		var seed_mix : int = 0
+		if generator != null and "_seed" in generator:
+			seed_mix = int(generator._seed)
+		var h : int = abs((cx * 2654435761) ^ (seed_mix * 40503))
+		var roof : int = h % 3
+		var half_w : int = 2 + ((h >> 3) % 2)        # 2 or 3 → 5- or 7-wide room
+		var height : int = 4 + ((h >> 5) % 2)        # 4 or 5 tiles tall inside
+		var door_right : bool = ((h >> 7) & 1) == 1
+		# A few hand-tuned furniture loadouts; the leading block is always a chest or
+		# crafting station (solid furniture), so validation is guaranteed. A torch is
+		# placed by _hut_layout regardless — these are the EXTRA furnishings.
+		var menus : Array = [
+			[Blocks.TORCH_BLOCK, Blocks.WORKBENCH, Blocks.CHEST],
+			[Blocks.TORCH_BLOCK, Blocks.FURNACE,   Blocks.CHEST],
+			[Blocks.TORCH_BLOCK, Blocks.WORKBENCH, Blocks.ANVIL],
+			[Blocks.TORCH_BLOCK, Blocks.CHEST,     Blocks.ALCHEMY_TABLE],
+			[Blocks.TORCH_BLOCK, Blocks.CAMPFIRE,  Blocks.WORKBENCH],
+		]
+		var furniture : Array = menus[(h >> 9) % menus.size()]
+		return {
+			"half_w": half_w, "height": height, "door_right": door_right,
+			"roof": roof, "furniture": furniture,
+		}
+
+	## Lays a decorative plank/wood roof on top of the solid ceiling row at `ceil_y`
+	## spanning walls [left, right] centred on `cx`. Every cell here is purely
+	## cosmetic and sits ABOVE the sealed interior, so it never affects validation.
+	## Three silhouettes keep the skyline varied:
+	##   0 — stepped gable rising to a central ridge, with a little chimney,
+	##   1 — pitched plank eaves overhanging both walls, topped by a wood ridge,
+	##   2 — flat parapet with corner posts and a rooftop lantern (torch).
+	func _add_roof(blocks: Array, cx: int, left: int, right: int, ceil_y: int, roof: int) -> void:
+		match roof:
+			0:   # stepped gable → centre ridge + chimney
+				blocks.append([Vector2i(left,  ceil_y - 1), Blocks.PLANK])
+				blocks.append([Vector2i(right, ceil_y - 1), Blocks.PLANK])
+				for x in range(left + 1, right):
+					blocks.append([Vector2i(x, ceil_y - 1), Blocks.WOOD])
+				blocks.append([Vector2i(cx, ceil_y - 2), Blocks.WOOD])
+				blocks.append([Vector2i(cx, ceil_y - 3), Blocks.PLANK])   # chimney stack
+			1:   # pitched plank eaves + wood ridge beam
+				blocks.append([Vector2i(left - 1,  ceil_y),     Blocks.PLANK])
+				blocks.append([Vector2i(right + 1, ceil_y),     Blocks.PLANK])
+				blocks.append([Vector2i(left,      ceil_y - 1), Blocks.WOOD])
+				blocks.append([Vector2i(right,     ceil_y - 1), Blocks.WOOD])
+				for x in range(left + 1, right):
+					blocks.append([Vector2i(x, ceil_y - 1), Blocks.PLANK])
+				blocks.append([Vector2i(cx, ceil_y - 2), Blocks.WOOD])
+			_:   # flat parapet + corner posts + rooftop lantern
+				blocks.append([Vector2i(left,  ceil_y - 1), Blocks.WOOD])
+				blocks.append([Vector2i(right, ceil_y - 1), Blocks.WOOD])
+				blocks.append([Vector2i(cx,    ceil_y - 1), Blocks.TORCH_BLOCK])
 
 	## Builds a hut INSTANTLY (used for the first starter huts at world start, and
 	## for each queued plot when its build tick fires).
