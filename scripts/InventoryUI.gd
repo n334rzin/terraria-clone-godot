@@ -1,0 +1,505 @@
+## InventoryUI.gd
+## Toggle with E. Shows the full backpack grid + a crafting list filtered by the
+## workstations near the player. Click a recipe to craft it.
+
+class_name InventoryUI
+extends CanvasLayer
+
+var _inventory   : Inventory
+var _player      : Player
+var _drop_manager
+var _equipment   : Equipment
+
+var _root        : Control
+var _backpack_grid : GridContainer
+var _equip_row   : HBoxContainer
+var _craft_list  : VBoxContainer
+var _station_label : Label
+var _search_field : LineEdit
+var _craft_filter : String = ""
+
+# Rich hover tooltip (built once, shown over the hovered item).
+var _tip_panel   : PanelContainer
+var _tip_box     : VBoxContainer
+
+const COLS := 8
+
+
+func setup(inv: Inventory, plyr: Player, dm, eq: Equipment) -> void:
+	_inventory    = inv
+	_player       = plyr
+	_drop_manager = dm
+	_equipment    = eq
+
+
+func _ready() -> void:
+	layer = 15
+	_build()
+	_root.visible = false
+	Events.inventory_changed.connect(func():
+		if _root.visible: _refresh())
+	Events.equipment_changed.connect(func():
+		if _root.visible: _refresh())
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("inventory"):
+		_toggle()
+
+
+func _toggle() -> void:
+	_root.visible = not _root.visible
+	if _root.visible:
+		_refresh()
+
+
+# ── Build ──────────────────────────────────────────────────────────────────────
+
+func _build() -> void:
+	_root = Control.new()
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_root)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0, 0, 0, 0.45)
+	_root.add_child(dim)
+
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.custom_minimum_size = Vector2(740, 470)
+	panel.position = Vector2(-370, -235)
+	# Opaque, framed background so the busy game world doesn't bleed through.
+	var pst := StyleBoxFlat.new()
+	pst.bg_color = Color(0.07, 0.08, 0.12, 0.985)
+	pst.set_corner_radius_all(14)
+	pst.set_border_width_all(2)
+	pst.border_color = Color(0.4, 0.55, 0.85, 0.55)
+	pst.set_content_margin_all(18)
+	pst.shadow_color = Color(0, 0, 0, 0.5)
+	pst.shadow_size = 10
+	panel.add_theme_stylebox_override("panel", pst)
+	_root.add_child(panel)
+
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 18)
+	panel.add_child(hbox)
+
+	# ── Left: backpack ─────────────────────────────────────────────────────────
+	var left := VBoxContainer.new()
+	left.custom_minimum_size = Vector2(380, 0)
+	hbox.add_child(left)
+
+	var inv_title := Label.new()
+	inv_title.text = "INVENTÁRIO"
+	inv_title.add_theme_font_size_override("font_size", 18)
+	inv_title.add_theme_color_override("font_color", Color("#ffe566"))
+	left.add_child(inv_title)
+
+	# Equipped gear row
+	var equip_title := Label.new()
+	equip_title.text = "Equipado (clique p/ remover):"
+	equip_title.add_theme_font_size_override("font_size", 11)
+	equip_title.add_theme_color_override("font_color", Color("#aaccff"))
+	left.add_child(equip_title)
+
+	_equip_row = HBoxContainer.new()
+	_equip_row.add_theme_constant_override("separation", 3)
+	left.add_child(_equip_row)
+
+	var sep := HSeparator.new()
+	left.add_child(sep)
+
+	_backpack_grid = GridContainer.new()
+	_backpack_grid.columns = COLS
+	_backpack_grid.add_theme_constant_override("h_separation", 3)
+	_backpack_grid.add_theme_constant_override("v_separation", 3)
+	left.add_child(_backpack_grid)
+
+	var hint := Label.new()
+	hint.text = "Clique: equipar/usar • Q usa o selecionado • números/scroll trocam slot"
+	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.5))
+	left.add_child(hint)
+
+	# ── Right: crafting ─────────────────────────────────────────────────────────
+	var right := VBoxContainer.new()
+	right.custom_minimum_size = Vector2(300, 0)
+	hbox.add_child(right)
+
+	var craft_title := Label.new()
+	craft_title.text = "FABRICAÇÃO"
+	craft_title.add_theme_font_size_override("font_size", 18)
+	craft_title.add_theme_color_override("font_color", Color("#88ccff"))
+	right.add_child(craft_title)
+
+	_station_label = Label.new()
+	_station_label.add_theme_font_size_override("font_size", 11)
+	_station_label.add_theme_color_override("font_color", Color("#aaccaa"))
+	right.add_child(_station_label)
+
+	# Search / filter field — type to narrow the recipe list by name.
+	_search_field = LineEdit.new()
+	_search_field.placeholder_text = "Buscar receita..."
+	_search_field.clear_button_enabled = true
+	_search_field.custom_minimum_size = Vector2(300, 30)
+	_search_field.text_changed.connect(func(t: String):
+		_craft_filter = t.strip_edges().to_lower()
+		_refresh_crafting())
+	right.add_child(_search_field)
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(300, 380)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right.add_child(scroll)
+
+	_craft_list = VBoxContainer.new()
+	_craft_list.add_theme_constant_override("separation", 3)
+	_craft_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_craft_list)
+
+	_build_tooltip()
+
+
+# ── Rich hover tooltip ───────────────────────────────────────────────────────
+
+func _build_tooltip() -> void:
+	_tip_panel = PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.05, 0.06, 0.09, 0.97)
+	st.set_corner_radius_all(8)
+	st.set_border_width_all(2)
+	st.border_color = Color(0.45, 0.55, 0.8, 0.7)
+	st.set_content_margin_all(10)
+	st.shadow_color = Color(0, 0, 0, 0.6)
+	st.shadow_size = 8
+	_tip_panel.add_theme_stylebox_override("panel", st)
+	_tip_panel.custom_minimum_size = Vector2(190, 0)
+	_tip_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tip_panel.visible = false
+	_tip_panel.z_index = 100
+	# Add to root last so it draws above the grids.
+	_root.add_child(_tip_panel)
+
+	_tip_box = VBoxContainer.new()
+	_tip_box.add_theme_constant_override("separation", 2)
+	_tip_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tip_panel.add_child(_tip_box)
+
+
+func _tip_line(text: String, size: int, color: Color, italic: bool = false) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(180, 0)
+	return l
+
+
+## Human-readable type label for the tooltip header.
+func _type_text(d: Dictionary) -> String:
+	match d.get("type", ""):
+		Items.TYPE_TOOL:
+			return "Ferramenta" if d.get("tool_kind", "") != "axe" else "Machado"
+		Items.TYPE_WEAPON:
+			if d.get("magic", false): return "Arma Mágica"
+			if d.get("ranged", false): return "Arma à Distância"
+			return "Arma Corpo a Corpo"
+		Items.TYPE_BLOCK:    return "Bloco"
+		Items.TYPE_LIGHT:    return "Iluminação"
+		Items.TYPE_CONSUMABLE: return "Consumível"
+		Items.TYPE_AMMO:     return "Munição"
+		Items.TYPE_MATERIAL: return "Material"
+		Items.TYPE_SPECIAL:
+			if d.has("slot"): return "Armadura" if d.get("slot", "") != "accessory" else "Acessório"
+			return "Especial"
+	return "Item"
+
+
+func _build_tooltip_for(item_id: String) -> void:
+	for c in _tip_box.get_children():
+		c.queue_free()
+	var d := Items.get_item(item_id)
+	if d.is_empty():
+		return
+
+	# Name in rarity color.
+	_tip_box.add_child(_tip_line(Items.item_name(item_id), 16, Items.rarity_color(item_id)))
+	# Type subtitle.
+	_tip_box.add_child(_tip_line(_type_text(d), 11, Color("#9fb3cc")))
+
+	# Stats — only those present.
+	var stats: Array[String] = []
+	if d.has("damage"):     stats.append("Dano: %d" % int(d["damage"]))
+	if d.has("knockback"):  stats.append("Recuo: %d" % int(d["knockback"]))
+	if d.has("attack_speed"): stats.append("Vel. ataque: %.2fs" % float(d["attack_speed"]))
+	if d.has("mana_cost"):  stats.append("Custo de mana: %d" % int(d["mana_cost"]))
+	if d.has("mine_speed"): stats.append("Veloc. mineração: %.1fx" % float(d["mine_speed"]))
+	if d.has("defense"):    stats.append("Defesa: %d" % int(d["defense"]))
+	if d.has("heal"):       stats.append("Cura: %d HP" % int(d["heal"]))
+	if d.has("maxhp_bonus"): stats.append("+%d vida máx." % int(d["maxhp_bonus"]))
+	if d.has("mine_bonus"): stats.append("+%d%% mineração" % int(round(float(d["mine_bonus"]) * 100.0)))
+	if d.has("move_bonus"): stats.append("+%d%% velocidade" % int(round(float(d["move_bonus"]) * 100.0)))
+	if d.has("crit_bonus"): stats.append("+%d%% crítico" % int(round(float(d["crit_bonus"]) * 100.0)))
+	if d.get("ammo_kind", "") != "" and d.has("proj_bonus") and int(d["proj_bonus"]) > 0:
+		stats.append("+%d dano de projétil" % int(d["proj_bonus"]))
+	for s in stats:
+		_tip_box.add_child(_tip_line(s, 13, Color("#d6e4ff")))
+
+	# Sell value (if any).
+	var sv := Items.sell_value(item_id)
+	if sv > 0:
+		_tip_box.add_child(_tip_line("Vende por: %d moedas" % sv, 11, Color("#ffe080")))
+
+	# Lore, italicised feel via a softer purple.
+	if d.has("lore"):
+		var sep := HSeparator.new()
+		sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_tip_box.add_child(sep)
+		_tip_box.add_child(_tip_line(str(d["lore"]), 12, Color("#c2a8e6")))
+
+
+func _show_tooltip(item_id: String, at: Vector2) -> void:
+	if item_id == "":
+		_tip_panel.visible = false
+		return
+	_build_tooltip_for(item_id)
+	_tip_panel.visible = true
+	# Position near the cursor, clamped to stay on-screen.
+	_tip_panel.reset_size()
+	var vp := _root.size
+	var sz := _tip_panel.get_combined_minimum_size()
+	var pos := at + Vector2(18, 12)
+	pos.x = clampf(pos.x, 0.0, maxf(0.0, vp.x - sz.x - 4.0))
+	pos.y = clampf(pos.y, 0.0, maxf(0.0, vp.y - sz.y - 4.0))
+	_tip_panel.position = pos
+
+
+func _hide_tooltip() -> void:
+	if _tip_panel:
+		_tip_panel.visible = false
+
+
+# ── Refresh ────────────────────────────────────────────────────────────────────
+
+func _refresh() -> void:
+	_refresh_equip()
+	_refresh_backpack()
+	_refresh_crafting()
+
+
+func _refresh_equip() -> void:
+	for c in _equip_row.get_children():
+		c.queue_free()
+	for slot_key in Equipment.SLOTS:
+		var id: String = _equipment.worn.get(slot_key, "")
+		var btn := _make_icon_button(id, slot_key.left(3).to_upper())
+		if id != "":
+			btn.pressed.connect(_equipment.unequip.bind(slot_key))
+		_equip_row.add_child(btn)
+
+
+func _refresh_backpack() -> void:
+	for c in _backpack_grid.get_children():
+		c.queue_free()
+	for i in range(Inventory.TOTAL_SIZE):
+		var slot := _inventory.get_slot(i)
+		var btn := _make_icon_button(slot["id"], "", int(slot["count"]))
+		if slot["id"] != "":
+			btn.pressed.connect(_on_slot_click.bind(slot["id"]))
+		_backpack_grid.add_child(btn)
+
+
+## A 42×42 button showing an item icon (+ count / placeholder text).
+func _make_icon_button(item_id: String, placeholder: String, count: int = 0) -> Button:
+	var btn := Button.new()
+	btn.custom_minimum_size = Vector2(42, 42)
+	btn.focus_mode = Control.FOCUS_NONE
+	if item_id != "":
+		btn.icon = Items.get_icon(item_id)
+		btn.expand_icon = true
+		# Rarity-tinted slot border so the grid reads as a loadout at a glance.
+		_tint_slot_border(btn, Items.rarity_color(item_id))
+		# Rich custom tooltip on hover (+ subtle ui blip).
+		btn.mouse_entered.connect(func():
+			AudioManager.play_sfx("ui")
+			_show_tooltip(item_id, btn.global_position + Vector2(btn.size.x, 0)))
+		btn.mouse_exited.connect(_hide_tooltip)
+		if count > 1:
+			btn.text = str(count)
+			btn.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			btn.add_theme_font_size_override("font_size", 10)
+	elif placeholder != "":
+		btn.text = placeholder
+		btn.add_theme_font_size_override("font_size", 9)
+		btn.add_theme_color_override("font_color", Color(1, 1, 1, 0.3))
+	return btn
+
+
+func _on_slot_click(item_id: String) -> void:
+	var d := Items.get_item(item_id)
+	# --- ADDED: progression --- permanent crystals; only remove if upgrade applied.
+	if item_id == "life_crystal":
+		if _player.apply_life_crystal():
+			_inventory.remove_item(item_id, 1)
+		return
+	if item_id == "mana_crystal":
+		if _player.apply_mana_crystal():
+			_inventory.remove_item(item_id, 1)
+		return
+	if d.has("slot"):
+		_equipment.equip(item_id)
+	elif d.get("type", "") == Items.TYPE_CONSUMABLE:
+		if d.has("heal") and _player.hp < _player.effective_max_hp():
+			_player.heal(int(d["heal"]))
+			_inventory.remove_item(item_id, 1)
+		elif d.has("buff_id") and _player.buffs:
+			_player.buffs.apply(d["buff_id"])
+			_inventory.remove_item(item_id, 1)
+
+
+# Friendly Portuguese names for crafting station groups.
+const STATION_LABELS := {
+	"":         "À mão",
+	"workbench":"Bancada de Trabalho",
+	"furnace":  "Fornalha",
+	"anvil":    "Bigorna",
+	"alchemy":  "Mesa de Alquimia",
+}
+
+
+func _tint_slot_border(btn: Button, col: Color) -> void:
+	# Rarity-coded slot skin: a tinted backdrop + a bold colored border so the
+	# whole grid reads as a loadout and each item's tier pops at a glance.
+	# The backdrop is a dark wash of the rarity hue (keeps the icon legible);
+	# the border is the full-saturation rarity color at a strong alpha.
+	var s := StyleBoxFlat.new()
+	# Dark, slightly rarity-tinted backdrop (mix toward the rarity hue).
+	var bgc := Color(0.10, 0.11, 0.14).lerp(col, 0.16)
+	bgc.a = 0.92
+	s.bg_color = bgc
+	s.set_corner_radius_all(5)
+	s.set_border_width_all(2)
+	var b := col
+	b.a = 0.95
+	s.border_color = b
+	# Subtle drop so brighter rarities visually lift off the panel.
+	s.shadow_color = Color(col.r, col.g, col.b, 0.30)
+	s.shadow_size = 2
+	btn.add_theme_stylebox_override("normal", s)
+	# Hover: brighten the backdrop and thicken the border for clear feedback.
+	var h := s.duplicate() as StyleBoxFlat
+	h.bg_color = Color(0.18, 0.20, 0.26).lerp(col, 0.22)
+	h.set_border_width_all(3)
+	h.shadow_size = 4
+	btn.add_theme_stylebox_override("hover", h)
+	btn.add_theme_stylebox_override("pressed", h)
+
+
+func _refresh_crafting() -> void:
+	for c in _craft_list.get_children():
+		c.queue_free()
+
+	var stations := _player.nearby_stations() if _player else {}
+	var names := ["Mãos"]
+	for st in stations:
+		names.append(st.capitalize())
+	_station_label.text = "Estações: " + ", ".join(names)
+
+	# Group craftable recipes by their station so the list reads as a crafting book.
+	var groups : Dictionary = {}   # station -> Array[recipe_id]
+	for recipe_id in Items.RECIPES:
+		var recipe: Dictionary = Items.RECIPES[recipe_id]
+		var station: String = recipe.get("station", "")
+		if station != "" and not stations.has(station):
+			continue
+		# Apply the name search filter.
+		if _craft_filter != "" and not Items.item_name(recipe_id).to_lower().contains(_craft_filter):
+			continue
+		if not groups.has(station):
+			groups[station] = []
+		groups[station].append(recipe_id)
+
+	var any := false
+	# Stable order: hand recipes first, then nearby stations in encounter order.
+	var order : Array = [""]
+	for st in stations:
+		order.append(st)
+	for station in order:
+		if not groups.has(station):
+			continue
+		any = true
+		_craft_list.add_child(_group_header(STATION_LABELS.get(station, station.capitalize())))
+		for recipe_id in groups[station]:
+			_craft_list.add_child(_make_recipe_row(recipe_id, Items.RECIPES[recipe_id]))
+
+	if not any:
+		var note := Label.new()
+		note.text = "Nada para fabricar aqui." if _craft_filter == "" else "Nenhuma receita corresponde."
+		note.add_theme_font_size_override("font_size", 12)
+		note.add_theme_color_override("font_color", Color(1, 1, 1, 0.45))
+		_craft_list.add_child(note)
+
+
+func _group_header(text: String) -> Label:
+	var l := Label.new()
+	l.text = text.to_upper()
+	l.add_theme_font_size_override("font_size", 12)
+	l.add_theme_color_override("font_color", Color("#88ccff"))
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
+	l.add_theme_constant_override("outline_size", 2)
+	return l
+
+
+func _make_recipe_row(recipe_id: String, recipe: Dictionary) -> Button:
+	var materials: Dictionary = recipe.get("materials", {})
+	var can := _inventory.has_materials(materials)
+
+	# Build a have/need string per material so shortfalls are obvious.
+	var mat_parts := []
+	for mid in materials:
+		var need := int(materials[mid])
+		var have := _inventory.count_item(mid)
+		var mark := "" if have >= need else " ✗"
+		mat_parts.append("%s %d/%d%s" % [Items.item_name(mid), have, need, mark])
+	var yield_n := int(recipe.get("yield", 1))
+	var suffix := (" (x%d)" % yield_n) if yield_n > 1 else ""
+
+	var btn := Button.new()
+	btn.text = "%s%s\n   %s" % [Items.item_name(recipe_id), suffix, ", ".join(mat_parts)]
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	btn.custom_minimum_size = Vector2(0, 46)
+	btn.icon = Items.get_icon(recipe_id)
+	btn.add_theme_font_size_override("font_size", 12)
+	btn.disabled = not can
+	# Result name in its rarity color when craftable; greyed-red when unaffordable.
+	btn.add_theme_color_override("font_color", Items.rarity_color(recipe_id) if can else Color("#aa6f6f"))
+	btn.pressed.connect(_on_craft.bind(recipe_id))
+	# Rich tooltip describing the crafted result.
+	btn.mouse_entered.connect(func():
+		_show_tooltip(recipe_id, btn.global_position + Vector2(-200, 0)))
+	btn.mouse_exited.connect(_hide_tooltip)
+	return btn
+
+
+func _on_craft(recipe_id: String) -> void:
+	var recipe: Dictionary = Items.RECIPES.get(recipe_id, {})
+	var materials: Dictionary = recipe.get("materials", {})
+	if not _inventory.has_materials(materials):
+		return
+	# Re-check station (player may have moved)
+	var station: String = recipe.get("station", "")
+	if station != "" and not _player.nearby_stations().has(station):
+		Events.toast.emit("Estação necessária: " + station, Color("#ffaa44"))
+		return
+
+	_inventory.consume_materials(materials)
+	var yield_n := int(recipe.get("yield", 1))
+	var leftover := _inventory.add_item(recipe_id, yield_n)
+	if leftover > 0 and _drop_manager != null:
+		_drop_manager.spawn(recipe_id, leftover, _player.global_position)
+	AudioManager.play_sfx("craft")   # --- ADDED: UX polish wave (audio hook) ---
+	Events.toast.emit("Fabricado: " + Items.item_name(recipe_id), Color("#88ff88"))
+	_refresh()

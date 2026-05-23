@@ -1,0 +1,561 @@
+## Boss.gd
+## Multi-phase bosses with distinct, TELEGRAPHED attack patterns. Each boss
+## changes behaviour at 66% and 33% HP (faster, new attacks, more projectiles).
+## Big attacks have a visible wind-up "tell" so fights stay readable and fair.
+##
+## Summoned by the player from a special item (see Player.SUMMON) or by the QA
+## tour via EnemyManager.spawn_boss(id).
+##
+## boss_id: "probe" | "golem" | "eye" | "flesh_wall"
+##   probe       — recon drone: telegraphed dash + laser fan, gains a spread burst.
+##   golem       — brass automaton: ground-slam shockwave + ember spray.
+##   eye         — flying eye: ring-bullet bursts, summons bats, dive attack.
+##   flesh_wall  — endgame wall in the underworld; on death enables HARDMODE.
+
+class_name Boss
+extends CharacterBody2D
+
+const GRAVITY := 700.0
+
+var boss_id  : String = "probe"
+var boss_name: String = "Sentinela Probe"
+var hp       : int = 400
+var max_hp   : int = 400
+var damage   : int = 14
+var speed    : float = 70.0
+var _color   : Color = Color("#88ccff")
+var radius   : float = 26.0
+var flies    : bool  = true     # most bosses hover; flesh_wall is a grounded slab
+
+var _player
+var _mgr               # EnemyManager
+var _flash   : float = 0.0
+var _hit_cd  : float = 0.0
+
+# Phase tracking (1 = full hp, 2 = <66%, 3 = <33%).
+var _phase   : int = 1
+var _phase2  : bool = false   # kept for the eye's existing maw artwork toggle
+
+# Generic attack scheduler: each boss runs its own _attack_<id>() routine.
+var _atk_cd   : float = 2.0    # time until next attack chosen
+var _windup   : float = 0.0    # >0 while telegraphing; fires when it hits 0
+var _windup_t : float = 0.0    # total wind-up duration (for telegraph drawing)
+var _pending  : String = ""    # which attack fires when _windup elapses
+var _telecol  : Color = Color(1, 0.3, 0.2)   # telegraph colour for current attack
+
+# Movement helpers
+var _dash_v   : Vector2 = Vector2.ZERO
+var _dash_t   : float = 0.0
+var _minion_cd: float = 4.0
+var _slam_cd  : float = 0.0    # golem slam recovery
+var _dead     : bool = false
+
+
+func setup(mgr, id: String, pos: Vector2) -> void:
+	_mgr = mgr
+	boss_id = id
+	global_position = pos
+	_configure()
+
+
+func _configure() -> void:
+	match boss_id:
+		"golem":
+			boss_name = "Golem de Latão"
+			hp = 800; damage = 22; speed = 58.0; radius = 34.0
+			_color = Color("#ccaa44"); flies = false
+		"eye":
+			boss_name = "Olho do Invocador"
+			hp = 1200; damage = 26; speed = 92.0; radius = 30.0
+			_color = Color("#ff2244"); flies = true
+		"flesh_wall":
+			boss_name = "Devorador de Mundos"
+			hp = 2400; damage = 30; speed = 46.0; radius = 46.0
+			_color = Color("#c0394b"); flies = true
+		_:
+			boss_name = "Sentinela Probe"
+			hp = 400; damage = 14; speed = 72.0; radius = 26.0
+			_color = Color("#88ccff"); flies = true
+	max_hp = hp
+
+
+func _ready() -> void:
+	add_to_group("enemies")
+	add_to_group("bosses")
+	var shape := CircleShape2D.new()
+	shape.radius = radius
+	var col := CollisionShape2D.new()
+	col.shape = shape
+	add_child(col)
+	Events.boss_spawned.emit(boss_name, max_hp)
+	Events.boss_health.emit(hp, max_hp)
+
+
+func _physics_process(dt: float) -> void:
+	_flash  = max(0.0, _flash - dt)
+	_hit_cd = max(0.0, _hit_cd - dt)
+	if _player == null and _mgr:
+		_player = _mgr.player
+	if _player == null or _player.is_dead:
+		queue_redraw()
+		return
+
+	_update_phase()
+	_move(dt)
+	_contact_damage()
+	_run_attacks(dt)
+	queue_redraw()
+
+
+# ── Phases ──────────────────────────────────────────────────────────────────
+
+## Phase up at 66% / 33%. Each escalation is announced and bumps speed.
+func _update_phase() -> void:
+	var frac := float(hp) / float(max_hp)
+	var want := 1
+	if frac < 0.33:
+		want = 3
+	elif frac < 0.66:
+		want = 2
+	if want > _phase:
+		_phase = want
+		_phase2 = _phase >= 2
+		speed *= 1.18
+		_atk_cd = minf(_atk_cd, 0.8)   # press the attack on escalation
+		var msg := "%s entra em fúria!" % boss_name
+		if _phase == 3:
+			msg = "%s — forma final!" % boss_name
+		Events.toast.emit(msg, _color.lightened(0.2))
+		Events.camera_shake.emit(6.0)
+
+
+# ── Movement ──────────────────────────────────────────────────────────────────
+
+func _move(dt: float) -> void:
+	# Active dash overrides steering.
+	if _dash_t > 0.0:
+		_dash_t -= dt
+		velocity = _dash_v
+		move_and_slide()
+		return
+
+	var to: Vector2 = _player.global_position - global_position
+	match boss_id:
+		"golem":
+			# Grounded chaser: walk toward player, hop over walls, obey gravity.
+			velocity.y += GRAVITY * dt
+			velocity.x = signf(to.x) * speed
+			if is_on_floor() and (is_on_wall() or to.y < -16.0):
+				velocity.y = -300.0
+		"flesh_wall":
+			# Slowly advances toward the player like a moving wall; slight bob.
+			velocity = to.normalized() * speed
+		"eye":
+			# Hover, but keep a little distance so it reads (orbit-ish approach).
+			var dist := to.length()
+			var desired: float = 70.0 if _phase < 3 else 40.0
+			if dist > desired + 24.0:
+				velocity = to.normalized() * speed
+			elif dist < desired - 24.0:
+				velocity = -to.normalized() * speed * 0.6
+			else:
+				velocity = to.normalized() * speed * 0.25
+		_: # probe
+			velocity = to.normalized() * speed
+	move_and_slide()
+
+
+# ── Attack scheduler ────────────────────────────────────────────────────────
+
+func _run_attacks(dt: float) -> void:
+	_minion_cd = max(0.0, _minion_cd - dt)
+	_slam_cd   = max(0.0, _slam_cd - dt)
+
+	# Resolve a telegraphed attack when its wind-up elapses.
+	if _windup > 0.0:
+		_windup -= dt
+		if _windup <= 0.0:
+			_fire_pending()
+		return
+
+	_atk_cd -= dt
+	if _atk_cd > 0.0:
+		return
+	_choose_attack()
+
+
+## Picks the next attack for this boss/phase and starts its telegraph.
+func _choose_attack() -> void:
+	match boss_id:
+		"golem":      _choose_golem()
+		"eye":        _choose_eye()
+		"flesh_wall": _choose_flesh()
+		_:            _choose_probe()
+
+
+func _begin_windup(which: String, dur: float, col: Color) -> void:
+	_pending  = which
+	_windup   = dur
+	_windup_t = dur
+	_telecol  = col
+
+
+func _fire_pending() -> void:
+	var which := _pending
+	_pending  = ""
+	match which:
+		"probe_dash":   _do_probe_dash()
+		"probe_fan":    _do_probe_fan()
+		"probe_spread": _do_probe_spread()
+		"golem_slam":   _do_golem_slam()
+		"golem_embers": _do_golem_embers()
+		"eye_ring":     _do_eye_ring()
+		"eye_dive":     _do_eye_dive()
+		"flesh_spew":   _do_flesh_spew()
+		"flesh_lasers": _do_flesh_lasers()
+	# Cadence between attacks shortens with phase.
+	var base := 2.6 - 0.5 * float(_phase - 1)
+	_atk_cd = randf_range(base, base + 1.4)
+
+
+# ── Attack choice per boss ────────────────────────────────────────────────────
+
+func _choose_probe() -> void:
+	var r := randf()
+	if _phase >= 2 and r < 0.34:
+		_begin_windup("probe_spread", 0.7, Color(0.5, 0.9, 1.0))
+	elif r < 0.6:
+		_begin_windup("probe_dash", 0.55, Color(1.0, 0.5, 0.2))
+	else:
+		_begin_windup("probe_fan", 0.6, Color(0.4, 0.9, 1.0))
+
+
+func _choose_golem() -> void:
+	# Slam only when grounded & close; otherwise spit embers.
+	if is_on_floor() and global_position.distance_to(_player.global_position) < 140.0 and _slam_cd <= 0.0:
+		_begin_windup("golem_slam", 0.85, Color(1.0, 0.55, 0.15))
+	else:
+		_begin_windup("golem_embers", 0.6, Color(1.0, 0.45, 0.1))
+
+
+func _choose_eye() -> void:
+	var r := randf()
+	if _phase >= 2 and r < 0.4:
+		_begin_windup("eye_dive", 0.6, Color(1.0, 0.25, 0.35))
+	else:
+		_begin_windup("eye_ring", 0.65, Color(1.0, 0.3, 0.4))
+	# Eye keeps summoning minions in phase 2+ (capped).
+	if _phase >= 2 and _minion_cd <= 0.0:
+		_minion_cd = 5.5
+		_summon_minion("bat")
+
+
+func _choose_flesh() -> void:
+	var r := randf()
+	if _phase >= 2 and r < 0.45:
+		_begin_windup("flesh_lasers", 0.75, Color(1.0, 0.3, 0.35))
+	else:
+		_begin_windup("flesh_spew", 0.6, Color(0.9, 0.2, 0.3))
+	# Spawns "imp" minions as it advances.
+	if _minion_cd <= 0.0:
+		_minion_cd = 6.0 - float(_phase)
+		_summon_minion("fire_demon")
+
+
+# ── Attack implementations ─────────────────────────────────────────────────────
+
+func _do_probe_dash() -> void:
+	var dir: Vector2 = (_player.global_position - global_position).normalized()
+	_dash_v = dir * (speed * 4.2)
+	_dash_t = 0.32
+	Events.camera_shake.emit(3.0)
+
+
+func _do_probe_fan() -> void:
+	var base: float = (_player.global_position - global_position).angle()
+	var n := 3 if _phase < 3 else 5
+	_shoot_fan(base, n, deg_to_rad(14.0), 240.0, damage, Color(0.5, 0.95, 1.0))
+
+
+func _do_probe_spread() -> void:
+	# 360° light burst — punishes hugging the drone.
+	_shoot_ring(10, 200.0, int(damage * 0.7), Color(0.6, 0.95, 1.0))
+
+
+func _do_golem_slam() -> void:
+	# Big telegraphed AoE shockwave around the golem; only hurts if grounded near.
+	Events.camera_shake.emit(9.0)
+	_slam_cd = 3.0
+	var p: Vector2 = _player.global_position
+	if p.distance_to(global_position) < radius + 72.0 and p.y > global_position.y - 24.0:
+		_player.take_damage(int(damage * 1.5))
+		var kdir := signf(p.x - global_position.x)
+		_player.apply_knockback(Vector2(kdir * 240.0, -260.0))
+	# Outward ember ring rides the shockwave.
+	_shoot_ring(8 if _phase < 3 else 12, 170.0, int(damage * 0.6), Color(1.0, 0.55, 0.15))
+
+
+func _do_golem_embers() -> void:
+	var base: float = (_player.global_position - global_position).angle()
+	_shoot_fan(base, 3 if _phase < 2 else 4, deg_to_rad(10.0), 230.0, int(damage * 0.7), Color(1.0, 0.5, 0.12))
+
+
+func _do_eye_ring() -> void:
+	var count := 8 + 2 * _phase
+	_shoot_ring(count, 190.0 + 20.0 * _phase, int(damage * 0.55), Color(1.0, 0.35, 0.45))
+
+
+func _do_eye_dive() -> void:
+	var dir: Vector2 = (_player.global_position - global_position).normalized()
+	_dash_v = dir * (speed * 3.4)
+	_dash_t = 0.4
+	Events.camera_shake.emit(4.0)
+
+
+func _do_flesh_spew() -> void:
+	# Wide arc of bloody projectiles toward the player.
+	var base: float = (_player.global_position - global_position).angle()
+	var n := 5 + 2 * _phase
+	_shoot_fan(base, n, deg_to_rad(12.0), 210.0, int(damage * 0.6), Color(0.95, 0.2, 0.3))
+
+
+func _do_flesh_lasers() -> void:
+	# Cross/ring of fast beams; dense in the final phase.
+	_shoot_ring(12 + 4 * _phase, 280.0, int(damage * 0.55), Color(1.0, 0.4, 0.4))
+
+
+# ── Projectile helpers ─────────────────────────────────────────────────────────
+
+func _spawn_proj(dir: Vector2, spd: float, dmg: int, col: Color) -> void:
+	var cm = _mgr.chunk_manager if _mgr else null
+	var proj := Projectile.new()
+	proj.setup(global_position, dir * spd, dmg, cm, col, true)
+	get_parent().add_child(proj)
+
+
+## Fan of `count` shots centred on `base` angle, spread `step` radians apart.
+func _shoot_fan(base: float, count: int, step: float, spd: float, dmg: int, col: Color) -> void:
+	var start := base - step * float(count - 1) * 0.5
+	for i in range(count):
+		var a := start + step * float(i)
+		_spawn_proj(Vector2(cos(a), sin(a)), spd, dmg, col)
+	Events.hit_fx.emit(global_position, col)
+
+
+## Even ring of `count` shots in all directions.
+func _shoot_ring(count: int, spd: float, dmg: int, col: Color) -> void:
+	for i in range(count):
+		var a := TAU * float(i) / float(count)
+		_spawn_proj(Vector2(cos(a), sin(a)), spd, dmg, col)
+	Events.hit_fx.emit(global_position, col)
+
+
+func _summon_minion(kind: String) -> void:
+	if _mgr == null:
+		return
+	if _mgr._enemy_count() >= EnemyManager.MAX_ENEMIES + 3:
+		return
+	_mgr._spawn(kind, floori(global_position.x / Blocks.BLOCK_SIZE),
+		floori(global_position.y / Blocks.BLOCK_SIZE) - 2)
+
+
+# ── Contact / damage ───────────────────────────────────────────────────────────
+
+func _contact_damage() -> void:
+	if _hit_cd > 0.0:
+		return
+	if global_position.distance_to(_player.global_position) < radius + 12.0:
+		_player.take_damage(damage)
+		_hit_cd = 0.8
+		var kdir := signf(_player.global_position.x - global_position.x)
+		_player.apply_knockback(Vector2(kdir * 220.0, -150.0))
+
+
+func take_damage(amount: int, _from_pos: Vector2 = Vector2.ZERO, crit: bool = false) -> void:
+	if _dead:
+		return
+	hp -= amount
+	_flash = 0.10
+	Events.hit_fx.emit(global_position, _color)
+	Events.damage_number.emit(global_position + Vector2(0, -28), amount,
+		Color("#ff8a3d") if crit else Color("#ffe066"))
+	Events.boss_health.emit(maxi(0, hp), max_hp)
+	if hp <= 0:
+		_die()
+
+
+func _die() -> void:
+	_dead = true
+	if _mgr and _mgr.drop_manager:
+		for d in Items.roll_drops(boss_id):
+			_mgr.drop_manager.spawn(d[0], d[1], global_position)
+	Progression.record_boss_killed()
+	Events.boss_defeated.emit(boss_id)
+	Events.toast.emit(boss_name + " derrotado!", Color("#ffe566"))
+	# The endgame flesh-wall flips the world into hardmode.
+	if boss_id == "flesh_wall":
+		Progression.enter_hardmode()
+		Events.toast.emit("O mundo desperta... MODO DIFÍCIL ativado!", Color("#ff5577"))
+		Events.camera_shake.emit(12.0)
+	queue_free()
+
+
+# ── Drawing ───────────────────────────────────────────────────────────────────
+
+func _draw() -> void:
+	var look := Vector2.RIGHT
+	if _player:
+		look = (_player.global_position - global_position).normalized()
+	match boss_id:
+		"golem":      _draw_golem(look)
+		"eye":        _draw_eye(look)
+		"flesh_wall": _draw_flesh(look)
+		_:            _draw_probe(look)
+	# White hit-flash overlay
+	if _flash > 0.0:
+		draw_circle(Vector2.ZERO, radius * 1.05, Color(1, 1, 1, 0.65))
+	_draw_telegraph()
+
+
+## Draws the wind-up tell for the pending attack so the player can react.
+func _draw_telegraph() -> void:
+	if _windup <= 0.0 or _windup_t <= 0.0:
+		return
+	var prog := 1.0 - _windup / _windup_t            # 0→1 as it charges
+	var pulse := 0.35 + 0.4 * sin(Time.get_ticks_msec() * 0.025)
+	match _pending:
+		"probe_dash", "eye_dive":
+			# Charge arrow toward the player showing the incoming dash line.
+			if _player:
+				var dir: Vector2 = (_player.global_position - global_position).normalized()
+				var tip: Vector2 = dir * (radius + 80.0 * prog)
+				draw_line(Vector2.ZERO, tip, Color(_telecol.r, _telecol.g, _telecol.b, pulse), 3.0)
+				draw_circle(tip, 4.0, _telecol)
+		"golem_slam":
+			# Expanding ground ring warns of the slam radius.
+			draw_arc(Vector2.ZERO, (radius + 72.0) * prog, 0, TAU, 40,
+				Color(_telecol.r, _telecol.g, _telecol.b, pulse), 3.0)
+		_:
+			# Generic "charging" halo for ring/fan attacks.
+			draw_arc(Vector2.ZERO, radius * 1.3, 0, TAU * prog, 40,
+				Color(_telecol.r, _telecol.g, _telecol.b, pulse), 3.0)
+
+
+# ── Boss artwork ────────────────────────────────────────────────────────────
+
+## Sentinel Probe — a hovering reconnaissance drone with a scanning lens.
+func _draw_probe(look: Vector2) -> void:
+	var r := radius
+	var hull := Color("#9fb6c8")
+	var dark := Color("#586577")
+	draw_circle(Vector2.ZERO, r * 1.6, Color(_color.r, _color.g, _color.b, 0.12))   # aura
+	# saucer hull
+	Art.ellipse(self, Vector2(0, 2), r, r * 0.62, hull)
+	Art.ellipse(self, Vector2(0, r * 0.30), r * 0.9, r * 0.34, dark)
+	# dome
+	Art.ellipse(self, Vector2(0, -r * 0.30), r * 0.55, r * 0.45, hull.lightened(0.1))
+	# side fins
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-r, 0), Vector2(-r * 1.4, -r * 0.25), Vector2(-r * 1.4, r * 0.15)]), dark)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(r, 0), Vector2(r * 1.4, -r * 0.25), Vector2(r * 1.4, r * 0.15)]), dark)
+	# scanning lens that tracks the player (glows)
+	var lens := Vector2(0, -r * 0.26)
+	Art.glow_eye(self, lens, r * 0.30, _color)
+	draw_circle(lens + look * r * 0.12, r * 0.12, Color("#0a1420"))
+	# antenna
+	draw_line(Vector2(0, -r * 0.72), Vector2(0, -r * 1.1), hull, 2.0)
+	draw_circle(Vector2(0, -r * 1.1), 3.0, _color)
+
+
+## Brass Golem — a bulky riveted automaton with a glowing furnace core.
+func _draw_golem(look: Vector2) -> void:
+	var r := radius
+	var brass := Color("#caa14a")
+	var dark := Color("#6e561f")
+	var core := Color("#ff7a18")
+	# Core glows brighter as it loses HP / nears a slam.
+	if _phase >= 2:
+		core = Color("#ff5a10")
+	draw_circle(Vector2.ZERO, r * 1.5, Color(core.r, core.g, core.b, 0.10))   # heat aura
+	# torso (rounded block)
+	Art.round_rect(self, Rect2(-r * 0.85, -r * 0.8, r * 1.7, r * 1.7), r * 0.28, brass)
+	# shoulder plates
+	Art.round_rect(self, Rect2(-r * 1.05, -r * 0.7, r * 0.5, r * 0.7), 4.0, dark)
+	Art.round_rect(self, Rect2(r * 0.55, -r * 0.7, r * 0.5, r * 0.7), 4.0, dark)
+	# head
+	Art.round_rect(self, Rect2(-r * 0.42, -r * 1.15, r * 0.84, r * 0.55), 5.0, brass.lightened(0.08))
+	# glowing eyes (track player slightly)
+	var ex := look.x * r * 0.06
+	Art.glow_eye(self, Vector2(-r * 0.18 + ex, -r * 0.88), r * 0.10, core)
+	Art.glow_eye(self, Vector2(r * 0.18 + ex, -r * 0.88), r * 0.10, core)
+	# furnace core
+	Art.glow_eye(self, Vector2(0, r * 0.05), r * (0.26 + 0.05 * float(_phase - 1)), core)
+	# rivets
+	for rv in [Vector2(-r * 0.6, -r * 0.5), Vector2(r * 0.6, -r * 0.5),
+			Vector2(-r * 0.6, r * 0.55), Vector2(r * 0.6, r * 0.55)]:
+		draw_circle(rv, 2.2, dark)
+
+
+## Eye of the Core — a great mechanical eye; opens a toothed maw in phase 2.
+func _draw_eye(look: Vector2) -> void:
+	var r := radius
+	draw_circle(Vector2.ZERO, r * 1.7, Color(_color.r, _color.g, _color.b, 0.14))   # menace aura
+	# metallic socket ring
+	draw_circle(Vector2.ZERO, r * 1.12, Color("#3a2230"))
+	# sclera
+	draw_circle(Vector2.ZERO, r, Color("#f3e9e0"))
+	# veins
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99
+	for _i in range(7):
+		var a := rng.randf() * TAU
+		var p0 := Vector2(cos(a), sin(a)) * r * 0.55
+		var p1 := Vector2(cos(a), sin(a)) * r * 0.98
+		draw_line(p0, p1, Color(0.7, 0.15, 0.2, 0.5), 1.5)
+	# iris + pupil tracking the player
+	var ipos := look * r * 0.34
+	draw_circle(ipos, r * 0.48, _color.darkened(0.1))
+	draw_circle(ipos, r * 0.30, Color("#1a0008"))
+	draw_circle(ipos - look * r * 0.1 - Vector2(r * 0.08, r * 0.10), r * 0.10, Color(1, 1, 1, 0.85))
+	# phase-2 toothed maw under the eye
+	if _phase2:
+		var maw := Rect2(-r * 0.7, r * 0.7, r * 1.4, r * 0.5)
+		draw_rect(maw, Color("#220008"))
+		for ti in range(6):
+			var tx := maw.position.x + maw.size.x * (float(ti) + 0.5) / 6.0
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(tx - 3, maw.position.y), Vector2(tx + 3, maw.position.y),
+				Vector2(tx, maw.position.y + 8)]), Color("#f3e9e0"))
+
+
+## Devourer of Worlds — a monstrous mouth of flesh, the endgame wall boss.
+func _draw_flesh(look: Vector2) -> void:
+	var r := radius
+	var flesh := Color("#b03040")
+	var dark := Color("#6e1822")
+	var lite := Color("#d8556a")
+	var eye_col := Color(2.6, 0.4, 0.5)   # HDR → blooms
+	draw_circle(Vector2.ZERO, r * 1.8, Color(_color.r, _color.g, _color.b, 0.12))  # gore aura
+	# Bulky body
+	Art.ellipse(self, Vector2(0, 4), r, r * 0.92, flesh)
+	Art.ellipse(self, Vector2(0, r * 0.45), r * 0.92, r * 0.42, dark)   # belly shade
+	# Pulsing maw
+	var open := 0.55 + 0.18 * sin(Time.get_ticks_msec() * 0.006)
+	var maw := Rect2(-r * 0.78, -r * 0.1, r * 1.56, r * open)
+	draw_rect(maw, Color("#1a0306"))
+	# Teeth ring around the maw
+	for ti in range(9):
+		var tx := maw.position.x + maw.size.x * (float(ti) + 0.5) / 9.0
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(tx - 3, maw.position.y), Vector2(tx + 3, maw.position.y),
+			Vector2(tx, maw.position.y + 9)]), lite)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(tx - 3, maw.position.y + maw.size.y), Vector2(tx + 3, maw.position.y + maw.size.y),
+			Vector2(tx, maw.position.y + maw.size.y - 9)]), lite)
+	# Several glowing eyes (more open as phases progress)
+	var eyes := 2 + _phase
+	for ei in range(eyes):
+		var a := PI + (float(ei) + 0.5) / float(eyes) * PI
+		var ep := Vector2(cos(a), sin(a)) * r * 0.66 - Vector2(0, r * 0.35)
+		Art.glow_eye(self, ep, r * 0.12, eye_col)

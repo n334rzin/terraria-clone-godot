@@ -1,0 +1,147 @@
+## Blocks.gd — Autoload singleton
+## Central registry for all block types: IDs, colors, physics, mining data.
+##
+## Each DATA entry carries everything the world/mining systems need:
+##   name      — display name
+##   color     — base tint (textures add detail on top)
+##   hardness  — base "hits"; mine time = hardness / (tool_speed * 5)   (-1 = unbreakable)
+##   solid     — blocks movement + gets a collision polygon
+##   light     — light emission level (0–15), used later by Light2D glow
+##   min_tier  — minimum pickaxe tier required (see TIER_*)
+##   tool      — preferred tool: "pickaxe" | "axe" | "any"
+##   drop      — item id dropped when broken ("" = nothing)
+##   emissive  — true if the tile should glow (torch, lava, hellstone)
+extends Node
+
+# ── Block ID constants ────────────────────────────────────────────────────────
+const AIR            = 0
+const DIRT           = 1
+const GRASS          = 2
+const STONE          = 3
+const SAND           = 4
+const WOOD           = 5
+const LEAVES         = 6
+const COPPER_ORE     = 7
+const IRON_ORE       = 8
+const GOLD_ORE       = 9
+const COAL           = 10
+const DEEPSTONE      = 11
+const HELLSTONE      = 12
+const BEDROCK        = 13
+const WATER          = 14
+const TORCH_BLOCK    = 15
+const CHEST          = 16
+const PLANK          = 17
+const OBSIDIAN       = 18
+const ASH            = 19
+const WORKBENCH      = 20
+const FURNACE        = 21
+const ANVIL          = 22
+const ALCHEMY_TABLE  = 23
+const LAVA           = 24
+const LIFE_CRYSTAL   = 25   # --- ADDED: progression ---
+# --- ADDED: World & Exploration wave ---
+const SILVER_ORE     = 26   # ore tier between iron and gold
+const POT            = 27   # breakable pot → rolls loot table instead of dropping itself
+# --- ADDED: Combat & Classes wave ---
+const CAMPFIRE       = 28   # placeable warm light; grants a "cozy fire" regen buff when near
+# --- ADDED: Bosses & Hardmode wave ---
+# Two hardmode-only ore tiers above silver/gold. They only generate after the
+# flesh-wall boss enables hardmode (WorldGenerator gates on Progression.hardmode).
+const MITHRIL_ORE    = 29   # tier above gold; needs a gold pickaxe (tier 3)
+const ADAMANTITE_ORE = 30   # top tier; needs a mithril pickaxe (tier 4)
+# --- ADDED: Doors wave ---
+# A door is one tile with two states. CLOSED is a solid wooden door that seals a
+# room (counts as enclosure for is_valid_house). When the player or an NPC steps
+# within ~1.5 tiles the door manager swaps the cell to DOOR_OPEN, a NON-solid
+# open doorframe you can walk straight through; it closes again once nobody is
+# near. Huts use a door instead of a sealed plank wall so no mining is needed.
+const DOOR_CLOSED    = 31   # solid; passable only by mining (auto-opens near actors)
+const DOOR_OPEN      = 32   # non-solid open doorway frame; walk straight through
+
+const BLOCK_SIZE := 16  # pixels per block tile
+
+# ── Pickaxe tiers (mirror Items.PICK_TIER) ────────────────────────────────────
+const TIER_STARTER := 0
+const TIER_COPPER  := 1
+const TIER_IRON    := 2
+const TIER_GOLD    := 3
+# --- ADDED: Bosses & Hardmode wave --- hardmode pickaxe tiers
+const TIER_MITHRIL    := 4   # mithril pickaxe; can mine mithril + adamantite
+const TIER_ADAMANTITE := 5
+
+# ── Block definitions ─────────────────────────────────────────────────────────
+const DATA: Dictionary = {
+	AIR:           { "name": "Air",            "color": Color(0,0,0,0),          "hardness": 0,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "",             "emissive": false },
+	DIRT:          { "name": "Terra",          "color": Color("#7a5230"),         "hardness": 3,  "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "dirt",         "emissive": false },
+	GRASS:         { "name": "Grama",          "color": Color("#4a8f2a"),         "hardness": 3,  "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "dirt",         "emissive": false },
+	STONE:         { "name": "Pedra",          "color": Color("#6e6e6e"),         "hardness": 8,  "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "stone",        "emissive": false },
+	SAND:          { "name": "Areia",          "color": Color("#c8b560"),         "hardness": 2,  "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "sand",         "emissive": false },
+	WOOD:          { "name": "Madeira",        "color": Color("#6e4a22"),         "hardness": 6,  "solid": true,  "light": 0, "min_tier": 0, "tool": "axe",     "drop": "wood",         "emissive": false },
+	LEAVES:        { "name": "Folhas",         "color": Color("#3a7a2a"),         "hardness": 1,  "solid": false, "light": 0, "min_tier": 0, "tool": "axe",     "drop": "leaves",       "emissive": false },
+	COPPER_ORE:    { "name": "Minério de Cobre","color": Color("#c47030"),        "hardness": 8,  "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "copper_ore",   "emissive": false },
+	IRON_ORE:      { "name": "Minério de Ferro","color": Color("#a07850"),        "hardness": 14, "solid": true,  "light": 0, "min_tier": 1, "tool": "pickaxe", "drop": "iron_ore",     "emissive": false },
+	GOLD_ORE:      { "name": "Minério de Ouro", "color": Color("#d4a800"),        "hardness": 18, "solid": true,  "light": 0, "min_tier": 2, "tool": "pickaxe", "drop": "gold_ore",     "emissive": false },
+	COAL:          { "name": "Carvão",         "color": Color("#3a3a3a"),         "hardness": 10, "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "coal_ore",     "emissive": false },
+	DEEPSTONE:     { "name": "Pedra Profunda", "color": Color("#404050"),         "hardness": 12, "solid": true,  "light": 0, "min_tier": 1, "tool": "pickaxe", "drop": "stone",        "emissive": false },
+	HELLSTONE:     { "name": "Pedra Infernal", "color": Color("#cc3300"),         "hardness": 22, "solid": true,  "light": 6, "min_tier": 3, "tool": "pickaxe", "drop": "hellstone",    "emissive": true  },
+	BEDROCK:       { "name": "Rocha-Mãe",      "color": Color("#202020"),         "hardness": -1, "solid": true,  "light": 0, "min_tier": 0, "tool": "any",     "drop": "",             "emissive": false },
+	WATER:         { "name": "Água",           "color": Color(0.2,0.4,0.9,0.55), "hardness": 0,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "",             "emissive": false },
+	TORCH_BLOCK:   { "name": "Tocha",          "color": Color("#ffaa22"),         "hardness": 1,  "solid": false, "light": 12,"min_tier": 0, "tool": "any",     "drop": "torch",        "emissive": true  },
+	CHEST:         { "name": "Baú",            "color": Color("#c89040"),         "hardness": 3,  "solid": true,  "light": 0, "min_tier": 0, "tool": "axe",     "drop": "chest",        "emissive": false },
+	PLANK:         { "name": "Tábua",          "color": Color("#a07840"),         "hardness": 4,  "solid": true,  "light": 0, "min_tier": 0, "tool": "axe",     "drop": "plank",        "emissive": false },
+	OBSIDIAN:      { "name": "Obsidiana",      "color": Color("#1a0a2e"),         "hardness": 25, "solid": true,  "light": 0, "min_tier": 3, "tool": "pickaxe", "drop": "obsidian",     "emissive": false },
+	ASH:           { "name": "Cinzas",         "color": Color("#4a3a3a"),         "hardness": 5,  "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "ash",          "emissive": false },
+	WORKBENCH:     { "name": "Bancada",        "color": Color("#a06030"),         "hardness": 8,  "solid": true,  "light": 0, "min_tier": 0, "tool": "axe",     "drop": "workbench",    "emissive": false },
+	FURNACE:       { "name": "Fornalha",       "color": Color("#666666"),         "hardness": 10, "solid": true,  "light": 4, "min_tier": 0, "tool": "pickaxe", "drop": "furnace",      "emissive": true  },
+	ANVIL:         { "name": "Bigorna",        "color": Color("#444458"),         "hardness": 12, "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "anvil",        "emissive": false },
+	ALCHEMY_TABLE: { "name": "Mesa de Alquimia","color": Color("#9955dd"),        "hardness": 10, "solid": true,  "light": 5, "min_tier": 0, "tool": "axe",     "drop": "alchemy_table","emissive": true  },
+	LAVA:          { "name": "Lava",           "color": Color("#ff5500",0.85),   "hardness": 0,  "solid": false, "light": 10,"min_tier": 0, "tool": "any",     "drop": "",             "emissive": true  },
+	# --- ADDED: progression ---
+	LIFE_CRYSTAL:  { "name": "Cristal de Vida","color": Color("#ff3a6a"),         "hardness": 8,  "solid": true,  "light": 8, "min_tier": 0, "tool": "pickaxe", "drop": "life_crystal", "emissive": true  },
+	# --- ADDED: World & Exploration wave ---
+	# Silver ore: tier between iron (14) and gold (18); needs an iron pickaxe (tier 2) to mine.
+	SILVER_ORE:    { "name": "Minério de Prata","color": Color("#c4c8d0"),        "hardness": 16, "solid": true,  "light": 0, "min_tier": 2, "tool": "pickaxe", "drop": "silver_ore",   "emissive": false },
+	# Pot: fragile; breaks in 1 hit. Its "drop" is handled specially (loot roll) in Player._do_mine.
+	POT:           { "name": "Pote",           "color": Color("#b8884a"),         "hardness": 1,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "",             "emissive": false },
+	# --- ADDED: Combat & Classes wave ---
+	# Campfire: non-solid warm light source. Emissive → Lighting auto-spawns a glow.
+	# Player detects nearby campfires and refreshes a cozy-fire regen buff.
+	CAMPFIRE:      { "name": "Fogueira",       "color": Color("#ff7722"),         "hardness": 3,  "solid": false, "light": 9, "min_tier": 0, "tool": "any",     "drop": "campfire",     "emissive": true  },
+	# --- ADDED: Bosses & Hardmode wave ---
+	# Hardmode ores (above gold). Mithril needs a gold pickaxe (tier 3); adamantite
+	# needs a mithril pickaxe (tier 4). Faintly emissive so they pop in caves.
+	MITHRIL_ORE:    { "name": "Minério de Mithril",    "color": Color("#3fe0c0"), "hardness": 24, "solid": true, "light": 2, "min_tier": 3, "tool": "pickaxe", "drop": "mithril_ore",    "emissive": true },
+	ADAMANTITE_ORE: { "name": "Minério de Adamantita", "color": Color("#ff5a8a"), "hardness": 30, "solid": true, "light": 3, "min_tier": 4, "tool": "pickaxe", "drop": "adamantite_ore", "emissive": true },
+	# --- ADDED: Doors wave ---
+	# Wooden door. CLOSED is solid (seals a room); OPEN is non-solid so actors pass.
+	# No drop: there is no registered "door" item, and the door's purpose is the
+	# auto-open mechanic on huts, not a player-carried block. Mining one just clears
+	# it (and the door manager then stops tracking that cell).
+	DOOR_CLOSED:   { "name": "Porta",          "color": Color("#7a5526"),         "hardness": 4,  "solid": true,  "light": 0, "min_tier": 0, "tool": "axe",     "drop": "",             "emissive": false },
+	DOOR_OPEN:     { "name": "Porta (Aberta)", "color": Color("#7a5526"),         "hardness": 4,  "solid": false, "light": 0, "min_tier": 0, "tool": "axe",     "drop": "",             "emissive": false },
+}
+
+# Blocks that don't block light
+const TRANSPARENT := [AIR, WATER, LEAVES, TORCH_BLOCK, LAVA, CAMPFIRE, DOOR_OPEN]
+
+
+func _field(id: int, key: String, fallback):
+	if DATA.has(id):
+		return DATA[id].get(key, fallback)
+	return fallback
+
+
+func block_name(id: int) -> String:      return _field(id, "name", "Unknown")
+func get_color(id: int) -> Color:         return _field(id, "color", Color.MAGENTA)
+func get_hardness(id: int) -> int:        return _field(id, "hardness", 1)
+func is_solid(id: int) -> bool:           return _field(id, "solid", false)
+func get_light_emission(id: int) -> int:  return _field(id, "light", 0)
+func get_min_tier(id: int) -> int:        return _field(id, "min_tier", 0)
+func get_tool(id: int) -> String:         return _field(id, "tool", "any")
+func get_drop(id: int) -> String:         return _field(id, "drop", "")
+func is_emissive(id: int) -> bool:        return _field(id, "emissive", false)
+
+
+func is_breakable(id: int) -> bool:
+	return get_hardness(id) > 0

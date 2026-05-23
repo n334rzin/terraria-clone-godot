@@ -1,0 +1,486 @@
+## HUD.gd
+## In-game heads-up display: HP / mana / XP bars, item hotbar (real icons +
+## counts), depth indicator, FPS, buff/cooldown chips, boss bar and transient
+## toast messages. Driven by the Inventory + Events bus.
+## Polished pass: styled gradient bars, framed stat panel, animated bar fills,
+## clearer selected-slot highlight, and a low-health screen vignette/pulse.
+
+class_name HUD
+extends CanvasLayer
+
+const SLOT_COUNT := Inventory.HOTBAR_SIZE
+const SLOT_SIZE  := 46
+const SLOT_GAP   := 4
+const BAR_WIDTH  := 208
+
+# Palette
+const C_HP_HI   := Color("#ff5a5a")
+const C_HP_LO   := Color("#a01818")
+const C_MANA_HI := Color("#5aa6ff")
+const C_MANA_LO := Color("#2452b8")
+const C_XP_HI   := Color("#ffe566")
+const C_XP_LO   := Color("#c79a18")
+const C_PANEL   := Color(0.06, 0.07, 0.10, 0.62)
+const C_GOLD    := Color("#ffe566")
+
+var _inventory : Inventory
+
+var _hp_bar      : ProgressBar
+var _hp_label    : Label
+var _mana_bar    : ProgressBar   # --- ADDED: progression ---
+var _mana_label  : Label
+var _depth_label : Label
+var _fps_label   : Label
+var _toast_label : Label
+var _toast_timer : float = 0.0
+var _buffs_box   : HBoxContainer
+var _quest_label : Label
+var _level_label : Label
+var _xp_bar      : ProgressBar
+var _boss_box    : VBoxContainer
+var _boss_bar    : ProgressBar
+var _boss_name   : Label
+
+var _hotbar       : HBoxContainer
+var _slot_panels  : Array = []   # Panel
+var _slot_icons   : Array = []   # TextureRect
+var _slot_counts  : Array = []   # Label
+
+# Low-health vignette (red pulse when critically wounded)
+var _low_vig      : TextureRect
+var _low_active   : bool = false
+var _low_t        : float = 0.0
+
+# Smoothed bar display values (tween toward the real value for juicy fills)
+var _hp_shown   : float = -1.0
+var _mana_shown : float = -1.0
+
+
+func _ready() -> void:
+	layer = 10
+	_build_low_vignette()
+	_build_stat_panel()
+	_build_hotbar()
+	_build_labels()
+	_connect_events()
+	_refresh_hotbar()
+
+
+func set_inventory(inv: Inventory) -> void:
+	_inventory = inv
+	if is_inside_tree():
+		_refresh_hotbar()
+
+
+# ── Style helpers ────────────────────────────────────────────────────────────
+
+## A rounded, vertically-shaded fill stylebox (gives bars a gel/gradient feel).
+func _bar_fill(hi: Color, lo: Color) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = hi
+	s.set_corner_radius_all(4)
+	# Faux gradient: a darker bottom border reads as shading at small sizes.
+	s.border_width_bottom = 2
+	s.border_color = lo
+	return s
+
+
+func _bar_bg() -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = Color(0.0, 0.0, 0.0, 0.55)
+	s.set_corner_radius_all(4)
+	s.set_border_width_all(1)
+	s.border_color = Color(1, 1, 1, 0.12)
+	return s
+
+
+func _style_bar(bar: ProgressBar, hi: Color, lo: Color) -> void:
+	bar.show_percentage = false
+	bar.add_theme_stylebox_override("background", _bar_bg())
+	bar.add_theme_stylebox_override("fill", _bar_fill(hi, lo))
+
+
+func _stat_label(text: String, size: int, color: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	l.add_theme_constant_override("outline_size", 4)
+	return l
+
+
+# ── Build ──────────────────────────────────────────────────────────────────────
+
+func _build_stat_panel() -> void:
+	# A framed, semi-opaque panel groups the vital bars in the top-left corner.
+	var frame := PanelContainer.new()
+	frame.position = Vector2(12, 12)
+	var pst := StyleBoxFlat.new()
+	pst.bg_color = C_PANEL
+	pst.set_corner_radius_all(8)
+	pst.set_border_width_all(1)
+	pst.border_color = Color(1, 1, 1, 0.10)
+	pst.set_content_margin_all(8)
+	frame.add_theme_stylebox_override("panel", pst)
+	add_child(frame)
+
+	var container := VBoxContainer.new()
+	container.add_theme_constant_override("separation", 2)
+	frame.add_child(container)
+
+	_hp_label = _stat_label("HP  100 / 100", 14, Color("#ffd7d7"))
+	container.add_child(_hp_label)
+
+	_hp_bar = ProgressBar.new()
+	_hp_bar.custom_minimum_size = Vector2(BAR_WIDTH, 16)
+	_hp_bar.min_value = 0.0
+	_hp_bar.max_value = 100.0
+	_hp_bar.value     = 100.0
+	_style_bar(_hp_bar, C_HP_HI, C_HP_LO)
+	container.add_child(_hp_bar)
+
+	# --- ADDED: progression --- mana bar just under the HP bar.
+	_mana_label = _stat_label("MP  20 / 20", 11, Color("#bcd6ff"))
+	container.add_child(_mana_label)
+
+	_mana_bar = ProgressBar.new()
+	_mana_bar.custom_minimum_size = Vector2(BAR_WIDTH, 11)
+	_mana_bar.min_value = 0.0
+	_mana_bar.max_value = float(Player.MAX_MANA_START)
+	_mana_bar.value     = float(Player.MAX_MANA_START)
+	_style_bar(_mana_bar, C_MANA_HI, C_MANA_LO)
+	container.add_child(_mana_bar)
+
+	_buffs_box = HBoxContainer.new()
+	_buffs_box.add_theme_constant_override("separation", 4)
+	container.add_child(_buffs_box)
+
+
+func _build_hotbar() -> void:
+	_hotbar = HBoxContainer.new()
+	_hotbar.add_theme_constant_override("separation", SLOT_GAP)
+	_hotbar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	# Center horizontally, sit near the bottom
+	_hotbar.position = Vector2(-(SLOT_COUNT * (SLOT_SIZE + SLOT_GAP)) * 0.5, -SLOT_SIZE - 14)
+	add_child(_hotbar)
+
+	for i in range(SLOT_COUNT):
+		var panel := Panel.new()
+		panel.custom_minimum_size = Vector2(SLOT_SIZE, SLOT_SIZE)
+
+		var icon := TextureRect.new()
+		icon.position           = Vector2(6, 6)
+		icon.size               = Vector2(SLOT_SIZE - 12, SLOT_SIZE - 12)
+		icon.expand_mode        = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode       = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.texture_filter     = CanvasItem.TEXTURE_FILTER_NEAREST
+		panel.add_child(icon)
+
+		var slot_num := Label.new()
+		slot_num.text = str((i + 1) % 10)
+		slot_num.position = Vector2(4, 1)
+		slot_num.add_theme_font_size_override("font_size", 10)
+		slot_num.add_theme_color_override("font_color", Color(1, 1, 1, 0.5))
+		slot_num.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+		slot_num.add_theme_constant_override("outline_size", 2)
+		panel.add_child(slot_num)
+
+		var cnt := Label.new()
+		cnt.position           = Vector2(0, SLOT_SIZE - 17)
+		cnt.size               = Vector2(SLOT_SIZE - 5, 14)
+		cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		cnt.add_theme_font_size_override("font_size", 12)
+		cnt.add_theme_color_override("font_color", Color.WHITE)
+		cnt.add_theme_color_override("font_outline_color", Color.BLACK)
+		cnt.add_theme_constant_override("outline_size", 3)
+		panel.add_child(cnt)
+
+		_hotbar.add_child(panel)
+		_slot_panels.append(panel)
+		_slot_icons.append(icon)
+		_slot_counts.append(cnt)
+
+
+func _build_labels() -> void:
+	# Top-right column: depth, level/XP, quest tracker — framed for legibility.
+	var frame := PanelContainer.new()
+	frame.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	frame.position = Vector2(-272, 12)
+	var pst := StyleBoxFlat.new()
+	pst.bg_color = C_PANEL
+	pst.set_corner_radius_all(8)
+	pst.set_border_width_all(1)
+	pst.border_color = Color(1, 1, 1, 0.10)
+	pst.set_content_margin_all(8)
+	frame.add_theme_stylebox_override("panel", pst)
+	add_child(frame)
+
+	var tr := VBoxContainer.new()
+	tr.add_theme_constant_override("separation", 3)
+	tr.custom_minimum_size = Vector2(244, 0)
+	frame.add_child(tr)
+
+	_depth_label = _stat_label("Prof: 0 blocos", 14, Color("#cfe9ff"))
+	tr.add_child(_depth_label)
+
+	_level_label = _stat_label("Nível 1", 14, C_GOLD)
+	tr.add_child(_level_label)
+
+	_xp_bar = ProgressBar.new()
+	_xp_bar.custom_minimum_size = Vector2(244, 9)
+	_xp_bar.min_value = 0
+	_xp_bar.max_value = 30
+	_xp_bar.value = 0
+	_style_bar(_xp_bar, C_XP_HI, C_XP_LO)
+	tr.add_child(_xp_bar)
+
+	_quest_label = Label.new()
+	_quest_label.add_theme_font_size_override("font_size", 12)
+	_quest_label.add_theme_color_override("font_color", Color("#cfe9ff"))
+	_quest_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_quest_label.add_theme_constant_override("outline_size", 3)
+	_quest_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_quest_label.custom_minimum_size = Vector2(244, 0)
+	_quest_label.text = ""
+	tr.add_child(_quest_label)
+
+	# FPS — discreet, bottom-left, out of the way of the stat panel.
+	_fps_label = Label.new()
+	_fps_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_fps_label.position = Vector2(10, -22)
+	_fps_label.add_theme_font_size_override("font_size", 11)
+	_fps_label.add_theme_color_override("font_color", Color(1, 1, 0.5, 0.55))
+	_fps_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	_fps_label.add_theme_constant_override("outline_size", 2)
+	add_child(_fps_label)
+
+	_toast_label = Label.new()
+	_toast_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_toast_label.position = Vector2(-160, 92)
+	_toast_label.size = Vector2(320, 26)
+	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_toast_label.add_theme_font_size_override("font_size", 15)
+	_toast_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_toast_label.add_theme_constant_override("outline_size", 5)
+	_toast_label.modulate.a = 0.0
+	add_child(_toast_label)
+
+	# Boss bar (top-center, hidden until a boss spawns)
+	_boss_box = VBoxContainer.new()
+	_boss_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_boss_box.position = Vector2(-220, 14)
+	_boss_box.custom_minimum_size = Vector2(440, 0)
+	_boss_box.add_theme_constant_override("separation", 2)
+	_boss_box.visible = false
+	add_child(_boss_box)
+
+	_boss_name = _stat_label("", 15, Color("#ff8a78"))
+	_boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_boss_box.add_child(_boss_name)
+
+	_boss_bar = ProgressBar.new()
+	_boss_bar.custom_minimum_size = Vector2(440, 15)
+	_style_bar(_boss_bar, Color("#ff5544"), Color("#7a1410"))
+	_boss_box.add_child(_boss_bar)
+
+
+func _build_low_vignette() -> void:
+	# Red radial vignette layered above the world; pulses when HP is critical.
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.6, 0.0, 0.0, 0.0))
+	grad.add_point(0.55, Color(0.6, 0.0, 0.0, 0.0))
+	grad.set_color(1, Color(0.7, 0.0, 0.0, 0.85))
+	var gt := GradientTexture2D.new()
+	gt.gradient  = grad
+	gt.fill      = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to   = Vector2(1.0, 1.0)
+	gt.width  = 256
+	gt.height = 256
+	_low_vig = TextureRect.new()
+	_low_vig.texture      = gt
+	_low_vig.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_low_vig.stretch_mode = TextureRect.STRETCH_SCALE
+	_low_vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_low_vig.modulate.a   = 0.0
+	add_child(_low_vig)
+
+
+# ── Events ────────────────────────────────────────────────────────────────────
+
+func _connect_events() -> void:
+	Events.player_hp_changed.connect(_on_hp_changed)
+	Events.mana_changed.connect(_on_mana_changed)   # --- ADDED: progression ---
+	Events.player_depth_changed.connect(_on_depth_changed)
+	Events.inventory_changed.connect(_refresh_hotbar)
+	Events.selected_slot_changed.connect(func(_i): _refresh_hotbar())
+	if not Events.toast.is_connected(_on_toast):
+		Events.toast.connect(_on_toast)
+	Events.buffs_changed.connect(_on_buffs_changed)
+	Events.xp_changed.connect(_on_xp_changed)
+	Events.quest_updated.connect(_on_quest_updated)
+	Events.boss_spawned.connect(_on_boss_spawned)
+	Events.boss_health.connect(_on_boss_health)
+	Events.boss_defeated.connect(func(_id): _boss_box.visible = false)
+	Events.level_up.connect(_on_level_up)
+
+
+func _on_boss_spawned(boss_name: String, max_hp: int) -> void:
+	_boss_box.visible = true
+	_boss_box.modulate.a = 0.0
+	_boss_name.text   = boss_name
+	_boss_bar.max_value = max_hp
+	_boss_bar.value     = max_hp
+	create_tween().tween_property(_boss_box, "modulate:a", 1.0, 0.4)
+
+
+func _on_boss_health(current: int, maximum: int) -> void:
+	_boss_bar.max_value = maximum
+	create_tween().tween_property(_boss_bar, "value", float(current), 0.25)
+
+
+func _on_xp_changed(current: int, needed: int, level: int) -> void:
+	_level_label.text = "Nível %d" % level
+	_xp_bar.max_value = needed
+	create_tween().tween_property(_xp_bar, "value", float(current), 0.3)
+
+
+func _on_level_up(_level: int) -> void:
+	# A quick gold flash on the level label to celebrate the level-up.
+	var t := create_tween()
+	t.tween_property(_level_label, "scale", Vector2(1.35, 1.35), 0.12)
+	t.tween_property(_level_label, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _on_quest_updated(q: Dictionary) -> void:
+	if q.get("done", false) and q.get("id", "") == "":
+		_quest_label.text = "✓ " + q.get("title", "")
+		return
+	var progress := ""
+	if q.get("target", 0) > 0:
+		progress = "  (%d/%d)" % [q["progress"], q["target"]]
+	_quest_label.text = "★ %s%s\n%s" % [q.get("title", ""), progress, q.get("desc", "")]
+
+
+func _on_buffs_changed(active: Array) -> void:
+	for c in _buffs_box.get_children():
+		c.queue_free()
+	for b in active:
+		var p := Panel.new()
+		p.custom_minimum_size = Vector2(38, 22)
+		var style := StyleBoxFlat.new()
+		style.bg_color = b["color"]
+		style.set_corner_radius_all(4)
+		style.set_border_width_all(1)
+		style.border_color = Color(1, 1, 1, 0.35)
+		p.add_theme_stylebox_override("panel", style)
+		var lbl := Label.new()
+		lbl.text = "%ds" % int(ceil(b["time_left"]))
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", Color.BLACK)
+		lbl.add_theme_color_override("font_outline_color", Color(1, 1, 1, 0.4))
+		lbl.add_theme_constant_override("outline_size", 1)
+		lbl.position = Vector2(5, 3)
+		# A subtle warning blink when the buff is about to expire.
+		if float(b.get("time_left", 99.0)) <= 3.0:
+			p.modulate.a = 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.012)
+		p.add_child(lbl)
+		_buffs_box.add_child(p)
+
+
+func _on_hp_changed(current: int, maximum: int) -> void:
+	_hp_bar.max_value = maximum
+	if _hp_shown < 0.0:
+		_hp_shown = float(current)
+		_hp_bar.value = float(current)
+	else:
+		create_tween().tween_property(_hp_bar, "value", float(current), 0.22)
+		_hp_shown = float(current)
+	_hp_label.text = "HP  %d / %d" % [current, maximum]
+	# Arm the low-health vignette below 30%.
+	_low_active = maximum > 0 and float(current) / float(maximum) <= 0.30 and current > 0
+
+
+# --- ADDED: progression ---
+func _on_mana_changed(current: int, maximum: int) -> void:
+	_mana_bar.max_value = maximum
+	if _mana_shown < 0.0:
+		_mana_shown = float(current)
+		_mana_bar.value = float(current)
+	else:
+		create_tween().tween_property(_mana_bar, "value", float(current), 0.18)
+		_mana_shown = float(current)
+	_mana_label.text = "MP  %d / %d" % [current, maximum]
+
+
+func _on_depth_changed(depth_blocks: int) -> void:
+	_depth_label.text = "Prof: %d blocos" % depth_blocks
+
+
+func _on_toast(text: String, color: Color) -> void:
+	_toast_label.text = text
+	_toast_label.add_theme_color_override("font_color", color)
+	_toast_label.modulate.a = 1.0
+	# A small pop-in so toasts feel alive.
+	_toast_label.scale = Vector2(0.85, 0.85)
+	create_tween().tween_property(_toast_label, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_toast_timer = 2.0
+
+
+# ── Per-frame ─────────────────────────────────────────────────────────────────
+
+func _process(delta: float) -> void:
+	_fps_label.text = "FPS: %d" % Engine.get_frames_per_second()
+	if _toast_timer > 0.0:
+		_toast_timer -= delta
+		if _toast_timer < 0.6:
+			_toast_label.modulate.a = _toast_timer / 0.6
+
+	# Low-health vignette pulse.
+	if _low_active:
+		_low_t += delta
+		var pulse: float = 0.45 + 0.35 * (0.5 - 0.5 * cos(_low_t * 6.0))
+		_low_vig.modulate.a = move_toward(_low_vig.modulate.a, pulse, delta * 4.0)
+	else:
+		_low_vig.modulate.a = move_toward(_low_vig.modulate.a, 0.0, delta * 3.0)
+
+
+# ── Hotbar rendering ──────────────────────────────────────────────────────────
+
+func _refresh_hotbar() -> void:
+	if _inventory == null:
+		return
+	for i in range(SLOT_COUNT):
+		var slot := _inventory.get_slot(i)
+		var icon : TextureRect = _slot_icons[i]
+		var cnt  : Label       = _slot_counts[i]
+		if slot["id"] == "":
+			icon.texture = null
+			cnt.text     = ""
+		else:
+			icon.texture = Items.get_icon(slot["id"])
+			cnt.text     = str(slot["count"]) if slot["count"] > 1 else ""
+		_style_slot(_slot_panels[i], i == _inventory.selected, slot["id"])
+
+
+func _style_slot(panel: Panel, selected: bool, item_id: String) -> void:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.10, 0.11, 0.13, 0.82)
+	style.set_corner_radius_all(5)
+	if selected:
+		# Bright gold frame + warm fill so the active slot pops at a glance.
+		style.bg_color = Color(0.26, 0.22, 0.08, 0.92)
+		style.set_border_width_all(3)
+		style.border_color = C_GOLD
+		style.shadow_color = Color(1.0, 0.9, 0.3, 0.45)
+		style.shadow_size  = 6
+	else:
+		style.set_border_width_all(1)
+		# Tint the border faintly by item rarity so the bar reads as a loadout.
+		if item_id != "":
+			style.border_color = Items.rarity_color(item_id).lerp(Color(1, 1, 1, 0.25), 0.35)
+			style.border_color.a = 0.45
+		else:
+			style.border_color = Color(1, 1, 1, 0.16)
+	panel.add_theme_stylebox_override("panel", style)

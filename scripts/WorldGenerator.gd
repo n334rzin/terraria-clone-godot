@@ -1,0 +1,466 @@
+## WorldGenerator.gd
+## Procedural 2-D world generation using FastNoiseLite.
+## Generates one chunk (16×16 blocks) at a time on demand.
+##
+## World layout (block rows from top):
+##   0  – SKY_TOP    : pure air
+##   surface_row     : grass/dirt surface (noise-offset per column)
+##   surface+1..+4   : dirt
+##   surface+5..deep : stone (with ore veins)
+##   world_height-5  : deepstone / hellstone
+##   world_height-1  : bedrock row
+##
+## Ore depth rules (approx block rows below surface):
+##   coal      :  8 – 40
+##   copper    : 12 – 60
+##   iron      : 20 – 80
+##   gold      : 35 – 120
+##   hellstone : bottom 20 rows only
+
+class_name WorldGenerator
+extends RefCounted
+
+# ── World dimensions ──────────────────────────────────────────────────────────
+const WORLD_WIDTH  := 1024   # blocks
+const WORLD_HEIGHT := 512    # blocks
+const CHUNK_SIZE   := 16     # blocks per chunk side
+const SURFACE_ROW  := 80     # average surface row (0 = top)
+
+# ── Biomes ────────────────────────────────────────────────────────────────────
+const BIOME_PLAINS := 0
+const BIOME_DESERT := 1
+const BIOME_FOREST := 2
+
+# ── Noise objects ─────────────────────────────────────────────────────────────
+var _terrain_noise  : FastNoiseLite
+var _cave_noise     : FastNoiseLite
+var _ore_noise      : FastNoiseLite
+var _biome_noise    : FastNoiseLite
+var _liquid_noise   : FastNoiseLite   # --- ADDED: World & Exploration wave (liquids) ---
+
+var _seed : int = 0
+
+
+func _init(seed_value: int) -> void:
+	_seed = seed_value
+	_setup_noise()
+
+
+func _setup_noise() -> void:
+	# Terrain surface height variation
+	_terrain_noise = FastNoiseLite.new()
+	_terrain_noise.seed           = _seed
+	_terrain_noise.noise_type     = FastNoiseLite.TYPE_PERLIN
+	_terrain_noise.frequency      = 0.004
+	_terrain_noise.fractal_octaves = 4
+
+	# Cave generation (3-D Perlin threshold)
+	_cave_noise = FastNoiseLite.new()
+	_cave_noise.seed           = _seed + 1
+	_cave_noise.noise_type     = FastNoiseLite.TYPE_PERLIN
+	_cave_noise.frequency      = 0.018
+	_cave_noise.fractal_octaves = 3
+
+	# Ore cluster variation
+	_ore_noise = FastNoiseLite.new()
+	_ore_noise.seed           = _seed + 2
+	_ore_noise.noise_type     = FastNoiseLite.TYPE_VALUE
+	_ore_noise.frequency      = 0.05
+
+	# Biome distribution (very low frequency = wide bands)
+	_biome_noise = FastNoiseLite.new()
+	_biome_noise.seed       = _seed + 3
+	_biome_noise.noise_type = FastNoiseLite.TYPE_PERLIN
+	_biome_noise.frequency  = 0.0016
+
+	# --- ADDED: World & Exploration wave --- liquid pocket placement (deterministic per seed)
+	_liquid_noise = FastNoiseLite.new()
+	_liquid_noise.seed       = _seed + 4
+	_liquid_noise.noise_type = FastNoiseLite.TYPE_PERLIN
+	_liquid_noise.frequency  = 0.06
+
+
+## Biome at a column: PLAINS / DESERT / FOREST.
+func biome_at(bx: int) -> int:
+	var n := _biome_noise.get_noise_1d(float(bx))
+	if n < -0.28:
+		return BIOME_DESERT
+	if n > 0.30:
+		return BIOME_FOREST
+	return BIOME_PLAINS
+
+
+## Public surface-row accessor (used by the lighting system).
+func get_surface_row(bx: int) -> int:
+	return _surface_row_at(bx)
+
+
+## Returns a PackedByteArray of size CHUNK_SIZE*CHUNK_SIZE with block IDs.
+## chunk_pos is in chunk coordinates (not block coordinates).
+func generate_chunk(chunk_pos: Vector2i) -> PackedByteArray:
+	var data := PackedByteArray()
+	data.resize(CHUNK_SIZE * CHUNK_SIZE)
+
+	var base_bx := chunk_pos.x * CHUNK_SIZE
+	var base_by := chunk_pos.y * CHUNK_SIZE
+
+	for local_y in range(CHUNK_SIZE):
+		for local_x in range(CHUNK_SIZE):
+			var bx := base_bx + local_x
+			var by := base_by + local_y
+			var idx := local_y * CHUNK_SIZE + local_x
+			data[idx] = _get_block(bx, by)
+
+	return data
+
+
+# ── Per-block logic ───────────────────────────────────────────────────────────
+
+func _surface_row_at(bx: int) -> int:
+	var n := _terrain_noise.get_noise_1d(float(bx))   # –1..1
+	return SURFACE_ROW + int(n * 20.0)
+
+
+func _get_block(bx: int, by: int) -> int:
+	# World bounds
+	if bx < 0 or bx >= WORLD_WIDTH:
+		return Blocks.AIR
+	if by < 0:
+		return Blocks.AIR
+	if by >= WORLD_HEIGHT:
+		return Blocks.BEDROCK
+
+	# Absolute bottom row → bedrock
+	if by >= WORLD_HEIGHT - 1:
+		return Blocks.BEDROCK
+
+	var surface := _surface_row_at(bx)
+	var depth   := by - surface   # <0 = above, 0 = surface, >0 = below
+
+	# ── Above surface ─────────────────────────────────────────────────────────
+	if depth < 0:
+		return Blocks.AIR
+
+	# ── Surface / near-surface ────────────────────────────────────────────────
+	var biome := biome_at(bx)
+
+	if depth == 0:
+		return Blocks.SAND if biome == BIOME_DESERT else Blocks.GRASS
+
+	if depth <= 4:
+		# Carve caves near surface only rarely
+		if _is_cave(bx, by, 0.72):
+			return Blocks.AIR
+		if biome == BIOME_DESERT:
+			return Blocks.SAND if depth <= 3 else Blocks.STONE
+		return Blocks.DIRT
+
+	# ── Stone layer ───────────────────────────────────────────────────────────
+	# Deep stone / hellstone near bottom
+	var from_bottom := WORLD_HEIGHT - 1 - by
+	if from_bottom <= 5:
+		return Blocks.BEDROCK
+	if from_bottom <= 20:
+		return _hellstone_or_deepstone(bx, by)
+
+	# Cave carving
+	if _is_cave(bx, by, 0.65):
+		return Blocks.AIR
+
+	# Ore veins
+	var ore := _ore_at(bx, by, depth)
+	if ore != Blocks.AIR:
+		return ore
+
+	# Default stone (deepstone at depth > 160)
+	if depth > 160:
+		return Blocks.DEEPSTONE
+	return Blocks.STONE
+
+
+func _is_cave(bx: int, by: int, threshold: float) -> bool:
+	var n := _cave_noise.get_noise_2d(float(bx), float(by))
+	return n > threshold
+
+
+func _hellstone_or_deepstone(bx: int, by: int) -> int:
+	var n := _ore_noise.get_noise_2d(float(bx), float(by))
+	return Blocks.HELLSTONE if n > 0.2 else Blocks.DEEPSTONE
+
+
+func _ore_at(bx: int, by: int, depth: int) -> int:
+	var n := _ore_noise.get_noise_2d(float(bx), float(by))
+
+	# Each ore has a noise threshold and depth range
+	if depth >= 8  and depth <= 40  and n > 0.55:  return Blocks.COAL
+	if depth >= 12 and depth <= 60  and n > 0.60:  return Blocks.COPPER_ORE
+	if depth >= 20 and depth <= 80  and n > 0.62:  return Blocks.IRON_ORE
+	# --- ADDED: World & Exploration wave --- silver sits between iron and gold (depth 28-100)
+	if depth >= 28 and depth <= 100 and n > 0.635: return Blocks.SILVER_ORE
+	if depth >= 35 and depth <= 120 and n > 0.65:  return Blocks.GOLD_ORE
+	# --- ADDED: Bosses & Hardmode wave ---
+	# Hardmode ores only generate in chunks created AFTER the flesh-wall enables
+	# hardmode. Pre-hardmode worlds/saves never see these (defaults false). A
+	# second noise sample (offset) decorrelates them from the normal ore bands so
+	# they form their own veins deep underground.
+	if Progression.hardmode:
+		var hn := _ore_noise.get_noise_2d(float(bx) + 1000.0, float(by) - 1000.0)
+		if depth >= 60  and depth <= 200 and hn > 0.58: return Blocks.MITHRIL_ORE
+		if depth >= 110               and hn > 0.62: return Blocks.ADAMANTITE_ORE
+	return Blocks.AIR
+
+
+## Finds a safe spawn column near the world centre.
+## Returns block coordinates Vector2i(bx, by) where the player should stand.
+func find_spawn() -> Vector2i:
+	var cx := WORLD_WIDTH / 2
+	for offset in range(0, 60):
+		for dx: int in [offset, -offset]:
+			var bx: int = cx + dx
+			var surf := _surface_row_at(bx)
+			# Check 3 blocks of head-room above surface
+			if surf > 3:
+				return Vector2i(bx, surf - 1)
+	return Vector2i(cx, SURFACE_ROW - 1)
+
+
+## Places trees in a chunk after terrain generation (mutates data array).
+func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
+	var base_bx := chunk_pos.x * CHUNK_SIZE
+	var base_by := chunk_pos.y * CHUNK_SIZE
+
+	# Use deterministic pseudo-random based on chunk position
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(chunk_pos) ^ _seed
+
+	for local_x in range(1, CHUNK_SIZE - 1):
+		var bx    := base_bx + local_x
+		var surf  := _surface_row_at(bx)
+		var local_surf := surf - base_by
+
+		# Surface must be inside this chunk
+		if local_surf < 0 or local_surf >= CHUNK_SIZE:
+			continue
+
+		# Grass block below?
+		if data[local_surf * CHUNK_SIZE + local_x] != Blocks.GRASS:
+			continue
+
+		# Tree density depends on biome (desert has none)
+		var tree_chance := 0.12
+		match biome_at(bx):
+			BIOME_FOREST: tree_chance = 0.42
+			BIOME_DESERT: tree_chance = 0.0
+		if rng.randf() > tree_chance:
+			continue
+
+		# Tree trunk height 3-5
+		var trunk_h := rng.randi_range(3, 5)
+		for dy in range(1, trunk_h + 1):
+			var wy := local_surf - dy
+			if wy >= 0:
+				data[wy * CHUNK_SIZE + local_x] = Blocks.WOOD
+
+		# Canopy (3×3 leaves at top)
+		var canopy_y := local_surf - trunk_h - 1
+		for ldy in range(-1, 2):
+			for ldx in range(-1, 2):
+				var lx := local_x + ldx
+				var ly := canopy_y + ldy
+				if lx >= 0 and lx < CHUNK_SIZE and ly >= 0 and ly < CHUNK_SIZE:
+					if data[ly * CHUNK_SIZE + lx] == Blocks.AIR:
+						data[ly * CHUNK_SIZE + lx] = Blocks.LEAVES
+
+
+# --- ADDED: World & Exploration wave ────────────────────────────────────────
+## Places water pools and lava lakes as STATIC tiles, then runs the classic
+## Terraria obsidian post-pass where the two touch.  Rather than relying on rare
+## pre-existing caves (which left liquids virtually never spawning), this carves
+## DEDICATED bowl-shaped pockets driven by deterministic per-chunk noise/RNG and
+## fills the lower part bottom-up so pools have visible depth.  A fraction of
+## lava lakes get a thin water cap so the contact converts to obsidian.
+func place_liquids(chunk_pos: Vector2i, data: PackedByteArray) -> void:
+	# Two depth bands, measured below the average surface row:
+	#   water : shallow-to-mid underground   (depth 14 .. 150 below surface)
+	#   lava  : deep underground / hell layer (depth 150+ and not in bedrock)
+	var lava_band_top := SURFACE_ROW + 150
+	var deepest_open  := WORLD_HEIGHT - 22   # keep lakes out of the bedrock floor
+
+	# One candidate pool per ~grid cell; the cell is keyed on absolute block
+	# coords so neighbouring chunks agree on the same pool deterministically.
+	# We sample a coarse grid of potential pool centres and carve any whose
+	# centre noise clears the bar, then stamp the part of that pool overlapping
+	# this chunk.  Pool centres live on an 18-block lattice.
+	var base_bx := chunk_pos.x * CHUNK_SIZE
+	var base_by := chunk_pos.y * CHUNK_SIZE
+	const LATTICE := 18
+
+	# Range of lattice cells whose pools could overlap this chunk (radius ≤ 9).
+	var gx0 := int(floor(float(base_bx - 9) / LATTICE))
+	var gx1 := int(floor(float(base_bx + CHUNK_SIZE - 1 + 9) / LATTICE))
+	var gy0 := int(floor(float(base_by - 9) / LATTICE))
+	var gy1 := int(floor(float(base_by + CHUNK_SIZE - 1 + 9) / LATTICE))
+
+	for gy in range(gy0, gy1 + 1):
+		for gx in range(gx0, gx1 + 1):
+			_stamp_pool(gx, gy, LATTICE, base_bx, base_by, lava_band_top, deepest_open, data)
+
+	_obsidian_pass(data)
+
+
+## Carves and fills one lattice-cell pool, writing only the tiles that fall
+## inside the chunk whose origin is (base_bx, base_by).  Deterministic per cell.
+func _stamp_pool(gx: int, gy: int, lattice: int, base_bx: int, base_by: int,
+		lava_band_top: int, deepest_open: int, data: PackedByteArray) -> void:
+	# Per-cell RNG (independent of chunk so the pool is identical from any chunk).
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (hash(Vector2i(gx, gy)) * 2654435761) ^ (_seed * 40503)
+
+	# Jitter the centre within the cell so pools don't sit on a rigid grid.
+	var cx := gx * lattice + rng.randi_range(2, lattice - 3)
+	var cy := gy * lattice + rng.randi_range(2, lattice - 3)
+
+	# Depth gate: pools only underground (avoid surface/sky and bedrock).
+	var surf_c := _surface_row_at(cx)
+	if cy < surf_c + 14:
+		return
+	if cy > deepest_open:
+		return
+
+	var is_lava := cy >= lava_band_top
+	# Spawn probability tuned per band (noise + RNG keeps it deterministic but
+	# organic).  Water is more common than lava.
+	var pool_noise := _liquid_noise.get_noise_2d(float(cx) * 0.5, float(cy) * 0.5)
+	var spawn_chance := 0.04 if is_lava else 0.13
+	if pool_noise < 0.0:
+		spawn_chance *= 0.5
+	if rng.randf() > spawn_chance:
+		return
+
+	# Bowl dimensions.  Half-width a bit larger than half-height → wide shallow
+	# pools.  Liquid fills from the bottom up to ~fill_frac of the bowl height.
+	var rx := rng.randi_range(3, 7)
+	var ry := rng.randi_range(2, 4)
+	var fill_frac := rng.randf_range(0.45, 0.8)
+	var liquid: int = Blocks.LAVA if is_lava else Blocks.WATER
+
+	# Occasionally cap a lava lake with a thin water layer so the contact tiles
+	# convert to obsidian in _obsidian_pass (worldgen obsidian, classic style).
+	var water_cap := is_lava and rng.randf() < 0.22
+
+	var top    := cy - ry            # bowl rim row (open air above liquid)
+	var bottom := cy + ry            # bowl floor row
+	var fill_top := bottom - int(round(float(bottom - top) * fill_frac))
+
+	for wy in range(top, bottom + 1):
+		var ly := wy - base_by
+		if ly < 0 or ly >= CHUNK_SIZE:
+			continue
+		# Elliptical horizontal extent for this row (narrower toward the floor).
+		var dy := float(wy - cy) / float(ry)
+		var span := 1.0 - dy * dy
+		if span <= 0.0:
+			continue
+		var half := int(round(sqrt(span) * float(rx)))
+		for wx in range(cx - half, cx + half + 1):
+			var lx := wx - base_bx
+			if lx < 0 or lx >= CHUNK_SIZE:
+				continue
+			# Never carve above the local surface (no open-sky scars).
+			if wy <= _surface_row_at(wx) + 2:
+				continue
+			if wy >= WORLD_HEIGHT - 6:
+				continue                     # protect the bedrock band
+			var idx := ly * CHUNK_SIZE + lx
+			if wy >= fill_top:
+				data[idx] = liquid           # filled lower portion
+			else:
+				data[idx] = Blocks.AIR       # carved air headroom above liquid
+
+	# Stamp a thin water cap one row above the lava surface to seed obsidian.
+	if water_cap:
+		var cap_y := fill_top - 1
+		var ly2 := cap_y - base_by
+		if ly2 >= 0 and ly2 < CHUNK_SIZE and cap_y > _surface_row_at(cx) + 2:
+			var dy2 := float(cap_y - cy) / float(ry)
+			var span2 := 1.0 - dy2 * dy2
+			if span2 > 0.0:
+				var half2 := int(round(sqrt(span2) * float(rx)))
+				for wx in range(cx - half2, cx + half2 + 1):
+					var lx2 := wx - base_bx
+					if lx2 >= 0 and lx2 < CHUNK_SIZE:
+						data[ly2 * CHUNK_SIZE + lx2] = Blocks.WATER
+
+
+## Where a water tile is orthogonally adjacent to a lava tile, convert both
+## contact tiles to obsidian (classic Terraria interaction). Local-only check.
+func _obsidian_pass(data: PackedByteArray) -> void:
+	var to_obsidian := {}
+	for local_y in range(CHUNK_SIZE):
+		for local_x in range(CHUNK_SIZE):
+			if data[local_y * CHUNK_SIZE + local_x] != Blocks.WATER:
+				continue
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var nx := local_x + d.x
+				var ny := local_y + d.y
+				if nx < 0 or nx >= CHUNK_SIZE or ny < 0 or ny >= CHUNK_SIZE:
+					continue
+				if data[ny * CHUNK_SIZE + nx] == Blocks.LAVA:
+					to_obsidian[local_y * CHUNK_SIZE + local_x] = true
+					to_obsidian[ny * CHUNK_SIZE + nx] = true
+	for i in to_obsidian:
+		data[i] = Blocks.OBSIDIAN
+
+
+## Places breakable pots on underground floors.  Deterministic per chunk+seed.
+## Instead of throwing random darts that almost never hit a cave floor, we SCAN
+## every column for air-resting-on-solid floor positions (cave floors, the rims
+## of carved liquid pools, etc.) and place a few pots there.  If a chunk has no
+## such floor, we carve a tiny nook so the chunk still hosts the odd pot.
+func place_pots(chunk_pos: Vector2i, data: PackedByteArray) -> void:
+	var base_bx := chunk_pos.x * CHUNK_SIZE
+	var base_by := chunk_pos.y * CHUNK_SIZE
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (hash(chunk_pos) * 2246822519) ^ (_seed * 668265263)
+
+	# Gather every valid floor slot in this chunk (air with solid directly below,
+	# underground, not in the protected bedrock band).
+	var slots: Array[Vector2i] = []
+	for lx in range(CHUNK_SIZE):
+		for ly in range(CHUNK_SIZE - 1):
+			var bx := base_bx + lx
+			var by := base_by + ly
+			if by < _surface_row_at(bx) + 6:
+				continue                               # underground only
+			if by >= WORLD_HEIGHT - 6:
+				continue
+			var here: int = data[ly * CHUNK_SIZE + lx]
+			var below: int = data[(ly + 1) * CHUNK_SIZE + lx]
+			if here == Blocks.AIR and Blocks.is_solid(below):
+				slots.append(Vector2i(lx, ly))
+
+	if slots.is_empty():
+		# No natural floor — carve a small nook on a fraction of chunks so pots
+		# aren't strictly gated on cave density.
+		if rng.randf() > 0.35:
+			return
+		var lx := rng.randi_range(2, CHUNK_SIZE - 3)
+		var ly := rng.randi_range(2, CHUNK_SIZE - 3)
+		var bx := base_bx + lx
+		var by := base_by + ly
+		if by < _surface_row_at(bx) + 8 or by >= WORLD_HEIGHT - 6:
+			return
+		if not Blocks.is_solid(data[ly * CHUNK_SIZE + lx]):
+			return
+		data[ly * CHUNK_SIZE + lx] = Blocks.AIR        # nook the pot stands in
+		data[(ly - 1) * CHUNK_SIZE + lx] = Blocks.AIR  # headroom above
+		data[(ly + 1) * CHUNK_SIZE + lx] = Blocks.POT  # pot on the floor below
+		return
+
+	# Place 1-3 pots on distinct random floor slots.
+	var count: int = min(rng.randi_range(1, 3), slots.size())
+	for i in range(count):
+		var pick := rng.randi_range(0, slots.size() - 1)
+		var s: Vector2i = slots[pick]
+		slots.remove_at(pick)
+		data[s.y * CHUNK_SIZE + s.x] = Blocks.POT

@@ -1,0 +1,103 @@
+## OptionsPanel.gd
+## Reusable settings overlay (audio volumes + fullscreen). Instanced by the main
+## menu and the pause menu. Reads/writes the Settings autoload live.
+
+class_name OptionsPanel
+extends CanvasLayer
+
+signal closed
+
+
+func _ready() -> void:
+	layer = 25
+	process_mode = Node.PROCESS_MODE_ALWAYS   # responsive even while paused
+	_build()
+
+
+func _build() -> void:
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0, 0, 0, 0.78)
+	add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(380, 0)
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.07, 0.09, 0.15, 0.99)
+	st.set_corner_radius_all(14)
+	st.set_border_width_all(2)
+	st.border_color = Color(0.4, 0.6, 1.0, 0.5)
+	st.set_content_margin_all(20)
+	panel.add_theme_stylebox_override("panel", st)
+	center.add_child(panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 14)
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_child(vb)
+
+	var title := Label.new()
+	title.text = "OPÇÕES"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", Color("#ffe566"))
+	vb.add_child(title)
+
+	_add_slider(vb, "Volume Mestre", Settings.master_vol, Settings.set_master)
+	_add_slider(vb, "Música",        Settings.music_vol,  Settings.set_music)
+	_add_slider(vb, "Efeitos",       Settings.sfx_vol,    Settings.set_sfx)
+
+	var fs := CheckButton.new()
+	fs.text = "Tela cheia"
+	fs.button_pressed = Settings.fullscreen
+	fs.toggled.connect(func(on): Settings.set_fullscreen(on))
+	vb.add_child(fs)
+
+	var back := Button.new()
+	back.text = "VOLTAR"
+	back.custom_minimum_size = Vector2(220, 44)
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	back.add_theme_font_size_override("font_size", 17)
+	var nrm := StyleBoxFlat.new()
+	nrm.bg_color = Color(0.10, 0.12, 0.20, 0.90)
+	nrm.set_corner_radius_all(6)
+	nrm.set_border_width_all(1)
+	nrm.border_color = Color(0.4, 0.6, 1.0, 0.4)
+	var hov := nrm.duplicate() as StyleBoxFlat
+	hov.bg_color = Color(0.18, 0.26, 0.46, 0.97)
+	hov.set_border_width_all(2)
+	hov.border_color = Color("#88bbff")
+	back.add_theme_stylebox_override("normal", nrm)
+	back.add_theme_stylebox_override("hover", hov)
+	back.add_theme_stylebox_override("pressed", hov)
+	back.add_theme_stylebox_override("focus", hov)
+	back.pressed.connect(func(): closed.emit(); queue_free())
+	vb.add_child(back)
+
+
+func _add_slider(parent: VBoxContainer, label_text: String, value: float, setter: Callable) -> void:
+	var row := VBoxContainer.new()
+	row.add_theme_constant_override("separation", 2)
+	var lbl := Label.new()
+	lbl.add_theme_font_size_override("font_size", 14)
+	lbl.add_theme_color_override("font_color", Color("#cfe0f0"))
+	row.add_child(lbl)
+
+	var slider := HSlider.new()
+	slider.min_value = 0.0
+	slider.max_value = 1.0
+	slider.step = 0.05
+	slider.value = value
+	slider.custom_minimum_size = Vector2(320, 18)
+	row.add_child(slider)
+
+	var refresh := func(v): lbl.text = "%s   %d%%" % [label_text, int(round(v * 100.0))]
+	refresh.call(value)
+	slider.value_changed.connect(func(v):
+		setter.call(v)
+		refresh.call(v))
+	parent.add_child(row)
