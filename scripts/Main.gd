@@ -24,7 +24,76 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "play":
 		_run_play(args)
 		return
+	if args.size() > 0 and args[0] == "qa":
+		_run_qa(args)
+		return
 	_show_menu()
+
+
+## QA tour — teleports through every major state (surface day/night, cave,
+## underworld, each boss) and saves a screenshot of each, so the assistant can
+## survey the whole game for bugs/ugliness. Run WITHOUT --headless: -- qa [seed]
+func _run_qa(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 777
+	_on_start_requested(seed_v)
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var vp := get_viewport()
+	var dir := "user://shots/qa"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs)
+	player.hp = 100000   # survive contact damage during the tour
+
+	Progression.play_time = 90.0
+	await _settle(70); _qa_save(vp, dir, "01_surface_day")
+
+	Progression.play_time = 0.0
+	await _settle(50); _qa_save(vp, dir, "02_surface_night")
+
+	Progression.play_time = 90.0
+	await _tp_carve(player, cm, gen.get_surface_row(px) + 70, px)
+	await _settle(55); player.hp = 100000; _qa_save(vp, dir, "03_cave")
+
+	await _tp_carve(player, cm, int(WorldGenerator.WORLD_HEIGHT * 0.84), px)
+	await _settle(55); player.hp = 100000; _qa_save(vp, dir, "04_underworld")
+
+	player.global_position = Vector2(px * bs + 8, (gen.get_surface_row(px) - 3) * bs)
+	await _settle(50)
+	for bid in ["probe", "golem", "eye"]:
+		for b in get_tree().get_nodes_in_group("bosses"):
+			b.queue_free()
+		await _settle(6)
+		player.hp = 100000
+		_world._enemies.spawn_boss(bid)
+		await _settle(50)
+		_qa_save(vp, dir, "05_boss_" + bid)
+
+	print("QA done abs=%s" % ProjectSettings.globalize_path(dir))
+	get_tree().quit()
+
+
+func _settle(frames: int) -> void:
+	for _i in range(frames):
+		await RenderingServer.frame_post_draw
+
+
+func _qa_save(vp: Viewport, dir: String, name: String) -> void:
+	vp.get_texture().get_image().save_png("%s/%s.png" % [dir, name])
+
+
+## Teleports the player to (px, by), then carves a small air pocket so the
+## camera frames the surroundings instead of solid rock.
+func _tp_carve(player, cm, by: int, px: int) -> void:
+	var bs := Blocks.BLOCK_SIZE
+	player.global_position = Vector2(px * bs + 8, by * bs)
+	await _settle(22)   # let chunks generate around the new spot
+	for dy in range(-2, 3):
+		for dx in range(-3, 4):
+			cm.set_block(px + dx, by + dy, Blocks.AIR)
+	player.global_position = Vector2(px * bs + 8, by * bs)
+	player.velocity = Vector2.ZERO
 
 
 ## Auto-plays a short scripted demo (walk / jump / mine / sword swing) while

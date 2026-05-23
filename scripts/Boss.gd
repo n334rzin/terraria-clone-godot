@@ -119,10 +119,12 @@ func _do_pulse() -> void:
 		_player.take_damage(int(damage * 1.4))
 
 
-func take_damage(amount: int, _from_pos: Vector2 = Vector2.ZERO) -> void:
+func take_damage(amount: int, _from_pos: Vector2 = Vector2.ZERO, crit: bool = false) -> void:
 	hp -= amount
 	_flash = 0.10
 	Events.hit_fx.emit(global_position, _color)
+	Events.damage_number.emit(global_position + Vector2(0, -28), amount,
+		Color("#ff8a3d") if crit else Color("#ffe066"))
 	Events.boss_health.emit(maxi(0, hp), max_hp)
 	if hp <= 0:
 		_die()

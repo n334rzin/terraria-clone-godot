@@ -15,9 +15,10 @@ extends Node2D
 const DAY_DURATION  := 180.0   # seconds for a full day+night
 const CAVE_DEPTH    := 40.0    # blocks below surface for full darkness
 
-const COL_DAY    := Color(1.00, 0.98, 0.92)
-const COL_NIGHT  := Color(0.36, 0.39, 0.52)   # playable moonlit night, not pitch black
-const COL_CAVE   := Color(0.09, 0.09, 0.14)   # caves stay dark — bring a torch
+const COL_DAY        := Color(1.00, 0.98, 0.92)
+const COL_NIGHT      := Color(0.36, 0.39, 0.52)   # playable moonlit night
+const COL_CAVE       := Color(0.17, 0.16, 0.22)   # dark, but terrain is faintly visible
+const COL_UNDERWORLD := Color(0.42, 0.17, 0.13)   # hellish red glow deep down
 const SKY_DAY    := Color("#4a7fc0")
 const SKY_NIGHT  := Color("#0a0a1e")
 
@@ -49,7 +50,7 @@ func _ready() -> void:
 	_player_light.texture       = _light_tex
 	_player_light.color         = Color(1.0, 0.93, 0.78)
 	_player_light.energy        = 0.5
-	_player_light.texture_scale = 1.6
+	_player_light.texture_scale = 3.6   # wide carry-light so caves are navigable
 	if _player:
 		_player.add_child(_player_light)
 
@@ -81,7 +82,11 @@ func _process(_dt: float) -> void:
 
 	# ── Ambient colour ──────────────────────────────────────────────────────────
 	var surface_col := COL_NIGHT.lerp(COL_DAY, day_light)
-	_modulate.color = surface_col.lerp(COL_CAVE, cave)
+	var ambient := surface_col.lerp(COL_CAVE, cave)
+	# Deep underworld glows faintly red instead of going pitch black.
+	var underworld_row := int(WorldGenerator.WORLD_HEIGHT * 0.82)
+	var deep := clampf(float(pby - underworld_row) / 24.0, 0.0, 1.0)
+	_modulate.color = ambient.lerp(COL_UNDERWORLD, deep)
 
 	# ── Sky ─────────────────────────────────────────────────────────────────────
 	if _sky:
@@ -89,7 +94,7 @@ func _process(_dt: float) -> void:
 
 	# ── Player carry-light: bright when dark or deep ────────────────────────────
 	var darkness := maxf(1.0 - day_light, cave)
-	_player_light.energy = lerpf(0.18, 0.95, darkness)
+	_player_light.energy = lerpf(0.30, 2.0, darkness)
 
 	# ── Sun: directional light that shades the normal-mapped tiles ───────────────
 	if _sun:

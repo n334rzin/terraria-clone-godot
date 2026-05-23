@@ -39,13 +39,13 @@ window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
-[gui]
-
-theme/custom_font="res://assets/fonts/VT323-Regular.ttf"
-
 [dotnet]
 
 project/assembly_name="TerraVoxel"
+
+[gui]
+
+theme/custom_font="res://assets/fonts/VT323-Regular.ttf"
 
 [input]
 
