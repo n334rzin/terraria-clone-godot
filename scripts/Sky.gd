@@ -102,6 +102,10 @@ func _draw_sky() -> void:
 			Color("#172234"), Color("#557aa0"))
 		_mountain_layer(size, cam_x, sky_vis, 0.19, horizon + size.y * 0.02, size.y * 0.120, 0.0090, 4.7,
 			Color("#0e1626"), Color("#3a5d7e"))
+		# Nearer hazy treeline hugging the horizon → woodland depth behind the play
+		# surface (rounded crowns, faster parallax than the hills).
+		_treeline_layer(size, cam_x, sky_vis, 0.26, horizon + size.y * 0.015, size.y * 0.075, 0.020,
+			Color("#15241a"), Color("#33563b"))
 
 	# ── Stars (night) ──────────────────────────────────────────────────────────
 	var star_a := clampf((1.0 - _day_light) * sky_vis, 0.0, 1.0)
@@ -183,6 +187,27 @@ func _mountain_layer(size: Vector2, cam_x: float, sky_vis: float, factor: float,
 		var sx := size.x * float(i) / n
 		var wx := (sx + cam_x * factor) * freq + phase
 		var hgt := sin(wx) * 0.6 + sin(wx * 2.3 + 1.7) * 0.28 + sin(wx * 0.5 + 0.4) * 0.5
+		pts.append(Vector2(sx, base_y - hgt * amp))
+	pts.append(Vector2(size.x, size.y))
+	_painter.draw_colored_polygon(pts, col)
+
+
+## A nearer hazy treeline: rounded crowns (stacked abs(sin) humps) filled down to
+## the screen bottom, mostly hidden behind the foreground terrain so only the
+## crowns poke above the horizon — a distant-forest depth cue.
+func _treeline_layer(size: Vector2, cam_x: float, sky_vis: float, factor: float,
+		base_y: float, amp: float, freq: float, night_col: Color, day_col: Color) -> void:
+	if base_y > size.y:
+		return
+	var col := night_col.lerp(day_col, _day_light)
+	col.a = sky_vis
+	var n := 92
+	var pts := PackedVector2Array()
+	pts.append(Vector2(0, size.y))
+	for i in range(n + 1):
+		var sx := size.x * float(i) / n
+		var wx := (sx + cam_x * factor) * freq
+		var hgt := absf(sin(wx)) * 0.7 + absf(sin(wx * 2.7 + 1.3)) * 0.3
 		pts.append(Vector2(sx, base_y - hgt * amp))
 	pts.append(Vector2(size.x, size.y))
 	_painter.draw_colored_polygon(pts, col)
