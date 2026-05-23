@@ -127,18 +127,32 @@ func _build_tileset() -> void:
 		_source_ids[block_id] = source_id
 
 		if Blocks.is_solid(block_id):
-			var td := src.get_tile_data(Vector2i.ZERO, 0)
-			if td != null:
-				td.add_collision_polygon(PHYSICS_LAYER)
-				td.set_collision_polygon_points(PHYSICS_LAYER, 0, _FULL_POLY)
+			for v in range(VARIANTS):
+				var td := src.get_tile_data(Vector2i(v, 0), 0)
+				if td != null:
+					td.add_collision_polygon(PHYSICS_LAYER)
+					td.set_collision_polygon_points(PHYSICS_LAYER, 0, _FULL_POLY)
 
+
+# Per-block texture variants. Each solid cell picks one by position hash, so
+# large expanses of the same material don't read as one repeated stamp.
+const VARIANTS := 4
 
 func _make_source_for_block(block_id: int) -> TileSetAtlasSource:
 	# CanvasTexture bundles a diffuse + normal map so the TileMap is lit with
-	# real per-pixel relief by Light2D / DirectionalLight2D.
+	# real per-pixel relief by Light2D / DirectionalLight2D. The atlas lays the
+	# variants out in a horizontal strip.
+	var S := Blocks.BLOCK_SIZE
+	var diffuse := Image.create(S * VARIANTS, S, false, Image.FORMAT_RGBA8)
+	var normal  := Image.create(S * VARIANTS, S, false, Image.FORMAT_RGBA8)
+	var region := Rect2i(0, 0, S, S)
+	for v in range(VARIANTS):
+		diffuse.blit_rect(_make_block_image(block_id, v), region, Vector2i(v * S, 0))
+		normal.blit_rect(_make_normal_image(block_id, v), region, Vector2i(v * S, 0))
+
 	var ct := CanvasTexture.new()
-	ct.diffuse_texture = ImageTexture.create_from_image(_make_block_image(block_id))
-	ct.normal_texture  = ImageTexture.create_from_image(_make_normal_image(block_id))
+	ct.diffuse_texture = ImageTexture.create_from_image(diffuse)
+	ct.normal_texture  = ImageTexture.create_from_image(normal)
 	ct.texture_filter  = CanvasItem.TEXTURE_FILTER_NEAREST
 	# Matte by default; only emissive blocks catch a faint highlight. Strong
 	# specular under coloured point-lights produced the noisy red/green sheen.
@@ -147,30 +161,29 @@ func _make_source_for_block(block_id: int) -> TileSetAtlasSource:
 
 	var src := TileSetAtlasSource.new()
 	src.texture             = ct
-	src.texture_region_size = Vector2i(Blocks.BLOCK_SIZE, Blocks.BLOCK_SIZE)
-	src.create_tile(Vector2i.ZERO)
+	src.texture_region_size = Vector2i(S, S)
+	for v in range(VARIANTS):
+		src.create_tile(Vector2i(v, 0))
 	return src
 
 
-## Builds a beveled normal map: tiles are slightly raised in the centre and
-## chamfered at the edges, so directional light reads them as 3-D blocks.
-func _make_normal_image(block_id: int) -> Image:
+## Builds an organic normal map from low-amplitude grain — NO edge chamfer.
+## The old per-tile edge bevel made directional light redraw a grid between
+## every block; we want same-material tiles to read as one continuous surface,
+## so relief comes only from subtle internal texture, not tile borders.
+func _make_normal_image(block_id: int, variant: int = 0) -> Image:
 	var S := Blocks.BLOCK_SIZE
 	var h := PackedFloat32Array()
 	h.resize(S * S)
 
-	# Clean, noise-free relief: flat face with a thin chamfer at the very border.
-	# (The old per-pixel random jitter read as muddy grain once lit.)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = block_id * 2749 + variant * 977 + 13
 	for y in range(S):
 		for x in range(S):
-			var height := 0.5
-			var edge := mini(mini(x, y), mini(S - 1 - x, S - 1 - y))
-			if edge <= 1:
-				height -= (1 - edge) * 0.10
-			h[y * S + x] = height
+			h[y * S + x] = 0.5 + rng.randf_range(-0.06, 0.06)
 
 	var img := Image.create(S, S, false, Image.FORMAT_RGBA8)
-	var strength := 1.1
+	var strength := 0.7
 	for y in range(S):
 		for x in range(S):
 			var l := h[y * S + maxi(0, x - 1)]
@@ -191,9 +204,11 @@ func _shade(c: Color, amt: float) -> Color:
 	return Color(clampf(c.r + amt, 0, 1), clampf(c.g + amt, 0, 1), clampf(c.b + amt, 0, 1), c.a)
 
 
-## Builds a detailed 16×16 texture for a block: base + grain noise + dark edges
-## + per-type overlays (grass top, wood grain, plank seams, ore speckles, glow).
-func _make_block_image(block_id: int) -> Image:
+## Builds a detailed 16×16 texture for a block. Tiles are SEAMLESS: there is no
+## per-edge border darkening, so identical neighbouring blocks read as one
+## continuous surface (the old all-edge border created an ugly black grid).
+## Depth/detail come from grain noise + per-type overlays (cracks, veins, grain).
+func _make_block_image(block_id: int, variant: int = 0) -> Image:
 	var S := Blocks.BLOCK_SIZE
 	var img := Image.create(S, S, false, Image.FORMAT_RGBA8)
 	var base := Blocks.get_color(block_id)
@@ -202,34 +217,57 @@ func _make_block_image(block_id: int) -> Image:
 		base = _STONE_GRAY
 
 	var rng := RandomNumberGenerator.new()
-	rng.seed = block_id * 9301 + 49297
+	rng.seed = block_id * 9301 + variant * 6151 + 49297
 
-	# Base fill: grain noise + darker borders
+	# Base fill: pure grain noise, no borders → seamless when tiled.
+	var grain := 0.05
+	match block_id:
+		Blocks.SAND:       grain = 0.07
+		Blocks.STONE, Blocks.DEEPSTONE: grain = 0.06
+		Blocks.OBSIDIAN:   grain = 0.04
 	for y in range(S):
 		for x in range(S):
-			var c := _shade(base, rng.randf_range(-0.06, 0.06))
-			if x == 0 or y == 0 or x == S - 1 or y == S - 1:
-				c = _shade(c, -0.12)
-			img.set_pixel(x, y, c)
+			img.set_pixel(x, y, _shade(base, rng.randf_range(-grain, grain)))
 
 	match block_id:
 		Blocks.GRASS:
-			var dirt := Color("#7a5230")
-			for y in range(5, S):
+			var dirt := Color("#6a4420")
+			for y in range(4, S):
 				for x in range(S):
 					img.set_pixel(x, y, _shade(dirt, rng.randf_range(-0.06, 0.06)))
-			# grass blades poking down
+			# bright grass crown on top + irregular blades poking into the dirt
 			for x in range(S):
-				if rng.randf() < 0.5:
-					img.set_pixel(x, 5, _shade(base, 0.05))
+				img.set_pixel(x, 0, _shade(base, 0.10))
+				img.set_pixel(x, 1, _shade(base, 0.04))
+				var bl := rng.randi_range(2, 5)
+				for y in range(2, bl):
+					img.set_pixel(x, y, _shade(base, rng.randf_range(-0.04, 0.06)))
+		Blocks.DIRT:
+			for _i in range(rng.randi_range(5, 8)):   # small pebbles
+				var px := rng.randi_range(1, S - 2)
+				var py := rng.randi_range(1, S - 2)
+				img.set_pixel(px, py, _shade(base, -0.12))
+		Blocks.STONE, Blocks.DEEPSTONE:
+			_draw_cracks(img, rng, _shade(base, -0.16), 3)
+			for _i in range(rng.randi_range(6, 10)):   # light flecks
+				img.set_pixel(rng.randi_range(0, S - 1), rng.randi_range(0, S - 1), _shade(base, 0.10))
 		Blocks.WOOD:
 			for gx in [3, 4, 10, 11]:
 				for y in range(S):
-					img.set_pixel(gx, y, _shade(base, -0.10))
+					img.set_pixel(gx, y, _shade(base, -0.12 + rng.randf_range(-0.03, 0.03)))
 		Blocks.PLANK:
 			for sy in [0, 5, 10, 15]:
 				for x in range(S):
-					img.set_pixel(x, mini(sy, S - 1), _shade(base, -0.14))
+					img.set_pixel(x, mini(sy, S - 1), _shade(base, -0.16))
+			for x in [7, 8]:                            # nail/seam hint
+				img.set_pixel(x, 2, _shade(base, -0.2))
+				img.set_pixel(x, 13, _shade(base, -0.2))
+		Blocks.OBSIDIAN:
+			for _i in range(rng.randi_range(3, 5)):     # glossy violet highlights
+				var hx := rng.randi_range(1, S - 2)
+				var hy := rng.randi_range(1, S - 3)
+				img.set_pixel(hx, hy, Color("#6a3aa0"))
+				img.set_pixel(hx, hy + 1, _shade(Color("#6a3aa0"), -0.1))
 		Blocks.LEAVES:
 			for y in range(S):
 				for x in range(S):
@@ -237,9 +275,9 @@ func _make_block_image(block_id: int) -> Image:
 					if r < 0.12:
 						img.set_pixel(x, y, Color(0, 0, 0, 0))   # gaps
 					elif r < 0.30:
-						img.set_pixel(x, y, _shade(base, 0.08))
+						img.set_pixel(x, y, _shade(base, 0.10))
 
-	# Ore speckles
+	# Ore speckles: vein blobs in the ore colour + a couple of bright glints.
 	if is_ore:
 		var ore_col := Blocks.get_color(block_id)
 		for _i in range(rng.randi_range(4, 6)):
@@ -252,15 +290,37 @@ func _make_block_image(block_id: int) -> Image:
 						continue
 					if (xx - bx) * (xx - bx) + (yy - by) * (yy - by) <= rad * rad:
 						img.set_pixel(xx, yy, _shade(ore_col, rng.randf_range(-0.05, 0.10)))
+		for _i in range(rng.randi_range(2, 3)):          # glints
+			img.set_pixel(rng.randi_range(1, S - 2), rng.randi_range(1, S - 2), _shade(ore_col, 0.35))
 
-	# Emissive blocks get a brighter centre so they read as glowing
+	# Emissive blocks glow from a hot core fading outward.
 	if Blocks.is_emissive(block_id):
-		var glow := _shade(base, 0.18)
-		for y in range(4, S - 4):
-			for x in range(4, S - 4):
-				img.set_pixel(x, y, glow)
+		var hot := _shade(base, 0.30)
+		var cx := S * 0.5
+		for y in range(S):
+			for x in range(S):
+				var d := Vector2(x - cx + 0.5, y - cx + 0.5).length() / (S * 0.6)
+				if d < 1.0:
+					img.set_pixel(x, y, img.get_pixel(x, y).lerp(hot, (1.0 - d) * 0.7))
+		# Hellstone gets bright cracks
+		if block_id == Blocks.HELLSTONE:
+			_draw_cracks(img, rng, Color("#ffcc44"), 2)
 
 	return img
+
+
+## Draws a few short jagged dark/bright strokes for cracks or veins.
+func _draw_cracks(img: Image, rng: RandomNumberGenerator, col: Color, count: int) -> void:
+	var S := Blocks.BLOCK_SIZE
+	for _i in range(count):
+		var x := rng.randi_range(1, S - 2)
+		var y := rng.randi_range(1, S - 2)
+		var steps := rng.randi_range(3, 6)
+		for _s in range(steps):
+			if x >= 0 and y >= 0 and x < S and y < S:
+				img.set_pixel(x, y, col)
+			x += rng.randi_range(-1, 1)
+			y += rng.randi_range(0, 1)
 
 
 # ── TileMap construction ──────────────────────────────────────────────────────
@@ -350,6 +410,7 @@ func _set_tile(bx: int, by: int, block_id: int) -> void:
 	if block_id == Blocks.AIR:
 		_tilemap.erase_cell(0, cell)
 	elif _source_ids.has(block_id):
-		_tilemap.set_cell(0, cell, _source_ids[block_id], Vector2i.ZERO)
+		var v: int = (abs(bx * 73856093) ^ abs(by * 19349663)) % VARIANTS
+		_tilemap.set_cell(0, cell, _source_ids[block_id], Vector2i(v, 0))
 	else:
 		_tilemap.erase_cell(0, cell)

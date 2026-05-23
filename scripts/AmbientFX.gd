@@ -20,8 +20,8 @@ func setup(player: Player, gen: WorldGenerator) -> void:
 
 
 func _ready() -> void:
-	_fireflies = _make_emitter(Color(1.0, 1.0, 0.5, 0.9), 24, Vector2(0, -6), 3.2, 3.0)
-	_embers    = _make_emitter(Color(1.0, 0.5, 0.2, 0.9), 30, Vector2(0, -40), 2.6, 2.4)
+	_fireflies = _make_emitter(Color(1.0, 1.0, 0.5, 0.9), 18, Vector2(0, -6), 3.2, 3.0)
+	_embers    = _make_emitter(Color(1.0, 0.45, 0.15, 0.8), 14, Vector2(0, -32), 2.8, 2.2)
 	add_child(_fireflies)
 	add_child(_embers)
 
@@ -53,5 +53,8 @@ func _process(_dt: float) -> void:
 	var pby := floori(_player.global_position.y / Blocks.BLOCK_SIZE)
 	var below := pby - _generator.get_surface_row(pbx)
 
+	# Embers belong to the deep underworld, not ordinary caves (where they just
+	# read as white static against the dark).
+	var underworld_row := int(WorldGenerator.WORLD_HEIGHT * 0.82)
 	_fireflies.emitting = day_light < 0.35 and below < 6
-	_embers.emitting    = below > 60
+	_embers.emitting    = pby > underworld_row

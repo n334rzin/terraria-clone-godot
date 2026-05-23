@@ -76,10 +76,13 @@ func to_data() -> Array:
 func from_data(data: Array) -> void:
 	stores.clear()
 	for entry in data:
+		if not (entry is Dictionary) or not entry.has("x") or not entry.has("y"):
+			continue
 		var pos := Vector2i(int(entry["x"]), int(entry["y"]))
 		var arr := _new_slots()
 		var items: Array = entry.get("slots", [])
 		for i in range(mini(items.size(), SLOTS)):
-			arr[i]["id"]    = items[i].get("id", "")
-			arr[i]["count"] = int(items[i].get("count", 0))
+			if items[i] is Dictionary:
+				arr[i]["id"]    = items[i].get("id", "")
+				arr[i]["count"] = int(items[i].get("count", 0))
 		stores[pos] = arr

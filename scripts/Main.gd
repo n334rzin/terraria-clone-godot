@@ -89,8 +89,10 @@ func _tp_carve(player, cm, by: int, px: int) -> void:
 	var bs := Blocks.BLOCK_SIZE
 	player.global_position = Vector2(px * bs + 8, by * bs)
 	await _settle(22)   # let chunks generate around the new spot
-	for dy in range(-2, 3):
-		for dx in range(-3, 4):
+	# Carve a tight pocket (just room to stand) so the surrounding stone walls
+	# stay close and are lit by the carry-light — representative of real caving.
+	for dy in range(-2, 2):
+		for dx in range(-1, 2):
 			cm.set_block(px + dx, by + dy, Blocks.AIR)
 	player.global_position = Vector2(px * bs + 8, by * bs)
 	player.velocity = Vector2.ZERO

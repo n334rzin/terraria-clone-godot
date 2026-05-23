@@ -562,6 +562,12 @@ func _hit_stop(scale: float = 0.05, dur: float = 0.06) -> void:
 	t.timeout.connect(func(): Engine.time_scale = 1.0)
 
 
+## Safety net: never leave global time scaled down if the player leaves the tree
+## (scene change / death) mid-hit-stop.
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+
+
 func _do_mine(target: Vector2i, block_id: int) -> void:
 	_chunk_manager.set_block(target.x, target.y, Blocks.AIR)
 	Progression.record_block_mined()

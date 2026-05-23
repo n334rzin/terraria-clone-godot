@@ -84,6 +84,25 @@ func _draw_sky() -> void:
 		return
 	var sky_vis := 1.0 - _cave    # everything fades as we go underground
 
+	# ── Parallax mountains (anchored to the world horizon, scroll with camera) ──
+	if sky_vis > 0.05:
+		var cam := get_viewport().get_camera_2d()
+		var cam_x := 0.0
+		var horizon := size.y * 0.5
+		if cam:
+			cam_x = cam.global_position.x
+			# Where the surface sits on screen, so mountains rise out of the horizon
+			# instead of floating at a fixed screen position.
+			var surf_y := 80.0 * 16.0   # SURFACE_ROW * BLOCK_SIZE
+			horizon = (surf_y - cam.global_position.y) * cam.zoom.y + size.y * 0.5
+		# far → near: higher up, lower contrast & slower scroll for distance.
+		_mountain_layer(size, cam_x, sky_vis, 0.04, horizon - size.y * 0.10, size.y * 0.085, 0.0040, 0.0,
+			Color("#16243a"), Color("#3f6a96"))
+		_mountain_layer(size, cam_x, sky_vis, 0.10, horizon - size.y * 0.04, size.y * 0.100, 0.0060, 2.1,
+			Color("#0f1a2c"), Color("#2f5274"))
+		_mountain_layer(size, cam_x, sky_vis, 0.19, horizon + size.y * 0.02, size.y * 0.120, 0.0090, 4.7,
+			Color("#0a1220"), Color("#21384f"))
+
 	# ── Stars (night) ──────────────────────────────────────────────────────────
 	var star_a := clampf((1.0 - _day_light) * sky_vis, 0.0, 1.0)
 	if star_a > 0.02:
@@ -119,6 +138,27 @@ func _draw_sky() -> void:
 			var cx := fmod(uv.x + _cloud_x * spd, 1.0) * size.x
 			var cy := uv.y * size.y
 			_draw_cloud(Vector2(cx, cy), sc, Color(1, 1, 1, cloud_a))
+
+
+## One rolling silhouette layer. Height is a continuous function of world-x so
+## it scrolls seamlessly (no wrap seams) as the camera moves.
+func _mountain_layer(size: Vector2, cam_x: float, sky_vis: float, factor: float,
+		base_y: float, amp: float, freq: float, phase: float,
+		night_col: Color, day_col: Color) -> void:
+	if base_y > size.y:
+		return   # horizon is below the screen (deep underground) → nothing to draw
+	var col := night_col.lerp(day_col, _day_light)
+	col.a = sky_vis
+	var n := 56
+	var pts := PackedVector2Array()
+	pts.append(Vector2(0, size.y))
+	for i in range(n + 1):
+		var sx := size.x * float(i) / n
+		var wx := (sx + cam_x * factor) * freq + phase
+		var hgt := sin(wx) * 0.6 + sin(wx * 2.3 + 1.7) * 0.28 + sin(wx * 0.5 + 0.4) * 0.5
+		pts.append(Vector2(sx, base_y - hgt * amp))
+	pts.append(Vector2(size.x, size.y))
+	_painter.draw_colored_polygon(pts, col)
 
 
 func top_bg_color(_a: float) -> Color:

@@ -26,8 +26,7 @@ var _hit_cd  : float = 0.0   # contact-damage cooldown
 var _anim    : float = 0.0   # animation phase
 var ranged   : bool  = false # fires hostile projectiles instead of charging
 var _shoot_cd: float = 0.0
-var _sprite     : AnimatedSprite2D
-var _use_sprite : bool = false
+var _dead    : bool  = false
 
 
 func setup(mgr, enemy_kind: String, pos: Vector2) -> void:
@@ -77,34 +76,6 @@ func _ready() -> void:
 	var col := CollisionShape2D.new()
 	col.shape = shape
 	add_child(col)
-	_setup_sprite()
-
-
-func _setup_sprite() -> void:
-	var idle := Image.load_from_file("res://assets/enemies/%s_idle.png" % kind)
-	var m1 := Image.load_from_file("res://assets/enemies/%s_move1.png" % kind)
-	var m2 := Image.load_from_file("res://assets/enemies/%s_move2.png" % kind)
-	if idle == null or m1 == null or m2 == null:
-		return   # fall back to procedural drawing
-	var frames := SpriteFrames.new()
-	frames.remove_animation("default")
-	frames.add_animation("idle"); frames.set_animation_loop("idle", true); frames.set_animation_speed("idle", 4.0)
-	frames.add_frame("idle", ImageTexture.create_from_image(idle))
-	frames.add_animation("move"); frames.set_animation_loop("move", true); frames.set_animation_speed("move", 8.0)
-	frames.add_frame("move", ImageTexture.create_from_image(m1))
-	frames.add_frame("move", ImageTexture.create_from_image(m2))
-
-	_sprite = AnimatedSprite2D.new()
-	_sprite.sprite_frames  = frames
-	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	var target_h := float(h) * 1.9
-	var s := target_h / float(idle.get_height())
-	_sprite.scale = Vector2(s, s)
-	# Ground enemies: feet at hitbox bottom; flyers: centred
-	_sprite.position.y = 0.0 if flies else (h * 0.5 - target_h * 0.5)
-	_sprite.play("idle")
-	add_child(_sprite)
-	_use_sprite = true
 
 
 func _physics_process(dt: float) -> void:
@@ -127,7 +98,8 @@ func _physics_process(dt: float) -> void:
 				velocity.x = signf(dxp) * speed
 			else:
 				velocity.x = move_toward(velocity.x, 0.0, speed * dt)
-			if is_on_floor() and is_on_wall():
+			# Hop when pinned against terrain so the caster doesn't get stuck.
+			if is_on_wall() and is_on_floor():
 				velocity.y = -240.0
 			_handle_shoot(dt)
 		elif flies:
@@ -147,22 +119,7 @@ func _physics_process(dt: float) -> void:
 
 	move_and_slide()
 	_contact_damage()
-	_update_enemy_sprite()
 	queue_redraw()
-
-
-func _update_enemy_sprite() -> void:
-	if not _use_sprite:
-		return
-	var moving := flies or absf(velocity.x) > 4.0
-	var anim := "move" if moving else "idle"
-	if _sprite.animation != anim:
-		_sprite.play(anim)
-	if absf(velocity.x) > 1.0:
-		_sprite.flip_h = velocity.x < 0.0
-	# Hit flash: bright enough to read, but not so HDR-bright it blooms into a
-	# giant glowing blob (Color(3,3,3) used to explode under the bloom pass).
-	_sprite.modulate = Color(1.8, 1.8, 1.8) if _flash > 0.0 else Color.WHITE
 
 
 func _handle_shoot(dt: float) -> void:
@@ -197,6 +154,8 @@ func _contact_damage() -> void:
 
 
 func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO, crit: bool = false) -> void:
+	if _dead:
+		return   # already dying — avoid double-counting kills/XP from same-frame hits
 	hp -= amount
 	_flash = 0.12
 	Events.hit_fx.emit(global_position, _color)
@@ -213,6 +172,7 @@ func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO, crit: bool = fal
 
 
 func _die() -> void:
+	_dead = true
 	if _mgr and _mgr.drop_manager:
 		for d in Items.roll_drops(kind):
 			_mgr.drop_manager.spawn(d[0], d[1], global_position)
@@ -221,10 +181,7 @@ func _die() -> void:
 
 
 func _draw() -> void:
-	if _use_sprite:
-		_draw_hp_bar()
-		return
-	var c := _color if _flash <= 0.0 else Color(3, 3, 3)   # HDR white flash → bloom
+	var c := _color if _flash <= 0.0 else Color(2.0, 2.0, 2.2)   # bright flash, tame bloom
 	var dark := c.darkened(0.35)
 	var lite := c.lightened(0.35)
 	var face := Vector2(signf(velocity.x) if absf(velocity.x) > 1.0 else 1.0, 0.15)

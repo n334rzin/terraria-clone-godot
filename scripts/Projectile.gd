@@ -49,7 +49,14 @@ func _process(dt: float) -> void:
 				return
 	else:
 		for e in get_tree().get_nodes_in_group("enemies"):
-			if e.global_position.distance_to(global_position) < 14.0:
+			# Scale the hit threshold to the target so big enemies/bosses aren't
+			# passed straight through by a fixed tiny radius.
+			var rad := 14.0
+			if e is Boss:
+				rad = e.radius
+			elif e is Enemy:
+				rad = e.w * 0.5 + 6.0
+			if e.global_position.distance_to(global_position) < rad:
 				e.take_damage(damage, global_position, crit)
 				_impact()
 				return

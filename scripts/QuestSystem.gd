@@ -196,7 +196,7 @@ func _progress() -> Vector2i:
 		"depth":
 			return Vector2i(int(_max_depth_frac * 100), int(float(obj["frac"]) * 100))
 		"kill":
-			return Vector2i(mini(_kills_total - _kill_baseline, int(obj["amount"])), int(obj["amount"]))
+			return Vector2i(clampi(_kills_total - _kill_baseline, 0, int(obj["amount"])), int(obj["amount"]))
 		_:
 			return Vector2i.ZERO
 

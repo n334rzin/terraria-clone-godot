@@ -26,7 +26,10 @@ static var _cache: Dictionary = {}
 static func _img(file: String) -> Image:
 	if _cache.has(file):
 		return _cache[file]
-	var im := Image.load_from_file(DIR + file)
+	# load() goes through the import system, so it works in exported builds
+	# (Image.load_from_file reads the raw .png off disk, which isn't packed).
+	var tex := load(DIR + file) as Texture2D
+	var im: Image = tex.get_image() if tex != null else null
 	_cache[file] = im
 	return im
 

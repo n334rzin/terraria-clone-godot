@@ -110,10 +110,14 @@ func save_game() -> void:
 
 func apply_save(data: Dictionary) -> void:
 	var inv: Array = data.get("inventory", [])
-	for i in range(mini(inv.size(), _inventory.slots.size())):
-		_inventory.slots[i]["id"]    = inv[i].get("id", "")
-		_inventory.slots[i]["count"] = int(inv[i].get("count", 0))
-	_inventory.selected = int(data.get("selected", 0))
+	for i in range(_inventory.slots.size()):
+		if i < inv.size() and inv[i] is Dictionary:
+			_inventory.slots[i]["id"]    = inv[i].get("id", "")
+			_inventory.slots[i]["count"] = int(inv[i].get("count", 0))
+		else:
+			_inventory.slots[i]["id"]    = ""   # clear stale starter items
+			_inventory.slots[i]["count"] = 0
+	_inventory.selected = clampi(int(data.get("selected", 0)), 0, _inventory.slots.size() - 1)
 
 	var eq: Dictionary = data.get("equipment", {})
 	for k in eq:
@@ -135,7 +139,8 @@ func apply_save(data: Dictionary) -> void:
 
 	var ch := {}
 	for entry in data.get("changes", []):
-		ch[Vector2i(int(entry[0]), int(entry[1]))] = int(entry[2])
+		if entry is Array and entry.size() >= 3:
+			ch[Vector2i(int(entry[0]), int(entry[1]))] = int(entry[2])
 	_chunk_manager.reload_with_changes(ch)
 
 	_player.set_level(_quests.level)   # restore level-based stat bonuses

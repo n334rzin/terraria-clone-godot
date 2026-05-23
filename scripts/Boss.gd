@@ -24,6 +24,7 @@ var _pulse_cd: float = 3.0
 var _pulse_warn : float = 0.0
 var _phase2  : bool = false
 var _minion_cd : float = 4.0
+var _dead    : bool = false
 
 
 func setup(mgr, id: String, pos: Vector2) -> void:
@@ -97,7 +98,8 @@ func _physics_process(dt: float) -> void:
 			_minion_cd -= dt
 			if _minion_cd <= 0.0:
 				_minion_cd = 5.0
-				if _mgr:
+				# Respect the global cap so phase 2 doesn't bury the player in bats.
+				if _mgr and _mgr._enemy_count() < EnemyManager.MAX_ENEMIES + 2:
 					_mgr._spawn("bat", floori(global_position.x / Blocks.BLOCK_SIZE),
 						floori(global_position.y / Blocks.BLOCK_SIZE) - 2)
 
@@ -120,6 +122,8 @@ func _do_pulse() -> void:
 
 
 func take_damage(amount: int, _from_pos: Vector2 = Vector2.ZERO, crit: bool = false) -> void:
+	if _dead:
+		return
 	hp -= amount
 	_flash = 0.10
 	Events.hit_fx.emit(global_position, _color)
@@ -131,6 +135,7 @@ func take_damage(amount: int, _from_pos: Vector2 = Vector2.ZERO, crit: bool = fa
 
 
 func _die() -> void:
+	_dead = true
 	if _mgr and _mgr.drop_manager:
 		for d in Items.roll_drops(boss_id):
 			_mgr.drop_manager.spawn(d[0], d[1], global_position)
@@ -141,9 +146,102 @@ func _die() -> void:
 
 
 func _draw() -> void:
-	var c := _color if _flash <= 0.0 else Color.WHITE
-	draw_circle(Vector2.ZERO, radius, c)
-	draw_circle(Vector2.ZERO, radius * 0.5, c.darkened(0.3))
-	# Pulse telegraph ring
+	var look := Vector2.RIGHT
+	if _player:
+		look = (_player.global_position - global_position).normalized()
+	match boss_id:
+		"golem": _draw_golem(look)
+		"eye":   _draw_eye(look)
+		_:       _draw_probe(look)
+	# White hit-flash overlay
+	if _flash > 0.0:
+		draw_circle(Vector2.ZERO, radius * 1.05, Color(1, 1, 1, 0.65))
+	# Pulse telegraph ring (pulsing alpha so it reads as a warning)
 	if _pulse_warn > 0.0:
-		draw_arc(Vector2.ZERO, radius + 60.0, 0, TAU, 48, Color(1, 0.3, 0.2, 0.6), 2.0)
+		var wa := 0.35 + 0.4 * sin(Time.get_ticks_msec() * 0.02)
+		draw_arc(Vector2.ZERO, radius + 60.0, 0, TAU, 48, Color(1, 0.3, 0.2, wa), 3.0)
+
+
+# ── Boss artwork ────────────────────────────────────────────────────────────
+
+## Sentinel Probe — a hovering reconnaissance drone with a scanning lens.
+func _draw_probe(look: Vector2) -> void:
+	var r := radius
+	var hull := Color("#9fb6c8")
+	var dark := Color("#586577")
+	draw_circle(Vector2.ZERO, r * 1.6, Color(_color.r, _color.g, _color.b, 0.12))   # aura
+	# saucer hull
+	Art.ellipse(self, Vector2(0, 2), r, r * 0.62, hull)
+	Art.ellipse(self, Vector2(0, r * 0.30), r * 0.9, r * 0.34, dark)
+	# dome
+	Art.ellipse(self, Vector2(0, -r * 0.30), r * 0.55, r * 0.45, hull.lightened(0.1))
+	# side fins
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-r, 0), Vector2(-r * 1.4, -r * 0.25), Vector2(-r * 1.4, r * 0.15)]), dark)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(r, 0), Vector2(r * 1.4, -r * 0.25), Vector2(r * 1.4, r * 0.15)]), dark)
+	# scanning lens that tracks the player (glows)
+	var lens := Vector2(0, -r * 0.26)
+	Art.glow_eye(self, lens, r * 0.30, _color)
+	draw_circle(lens + look * r * 0.12, r * 0.12, Color("#0a1420"))
+	# antenna
+	draw_line(Vector2(0, -r * 0.72), Vector2(0, -r * 1.1), hull, 2.0)
+	draw_circle(Vector2(0, -r * 1.1), 3.0, _color)
+
+
+## Brass Golem — a bulky riveted automaton with a glowing furnace core.
+func _draw_golem(look: Vector2) -> void:
+	var r := radius
+	var brass := Color("#caa14a")
+	var dark := Color("#6e561f")
+	var core := Color("#ff7a18")
+	draw_circle(Vector2.ZERO, r * 1.5, Color(core.r, core.g, core.b, 0.10))   # heat aura
+	# torso (rounded block)
+	Art.round_rect(self, Rect2(-r * 0.85, -r * 0.8, r * 1.7, r * 1.7), r * 0.28, brass)
+	# shoulder plates
+	Art.round_rect(self, Rect2(-r * 1.05, -r * 0.7, r * 0.5, r * 0.7), 4.0, dark)
+	Art.round_rect(self, Rect2(r * 0.55, -r * 0.7, r * 0.5, r * 0.7), 4.0, dark)
+	# head
+	Art.round_rect(self, Rect2(-r * 0.42, -r * 1.15, r * 0.84, r * 0.55), 5.0, brass.lightened(0.08))
+	# glowing eyes (track player slightly)
+	var ex := look.x * r * 0.06
+	Art.glow_eye(self, Vector2(-r * 0.18 + ex, -r * 0.88), r * 0.10, core)
+	Art.glow_eye(self, Vector2(r * 0.18 + ex, -r * 0.88), r * 0.10, core)
+	# furnace core
+	Art.glow_eye(self, Vector2(0, r * 0.05), r * 0.26, core)
+	# rivets
+	for rv in [Vector2(-r * 0.6, -r * 0.5), Vector2(r * 0.6, -r * 0.5),
+			Vector2(-r * 0.6, r * 0.55), Vector2(r * 0.6, r * 0.55)]:
+		draw_circle(rv, 2.2, dark)
+
+
+## Eye of the Core — a great mechanical eye; opens a toothed maw in phase 2.
+func _draw_eye(look: Vector2) -> void:
+	var r := radius
+	draw_circle(Vector2.ZERO, r * 1.7, Color(_color.r, _color.g, _color.b, 0.14))   # menace aura
+	# metallic socket ring
+	draw_circle(Vector2.ZERO, r * 1.12, Color("#3a2230"))
+	# sclera
+	draw_circle(Vector2.ZERO, r, Color("#f3e9e0"))
+	# veins
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99
+	for _i in range(7):
+		var a := rng.randf() * TAU
+		var p0 := Vector2(cos(a), sin(a)) * r * 0.55
+		var p1 := Vector2(cos(a), sin(a)) * r * 0.98
+		draw_line(p0, p1, Color(0.7, 0.15, 0.2, 0.5), 1.5)
+	# iris + pupil tracking the player
+	var ipos := look * r * 0.34
+	draw_circle(ipos, r * 0.48, _color.darkened(0.1))
+	draw_circle(ipos, r * 0.30, Color("#1a0008"))
+	draw_circle(ipos - look * r * 0.1 - Vector2(r * 0.08, r * 0.10), r * 0.10, Color(1, 1, 1, 0.85))
+	# phase-2 toothed maw under the eye
+	if _phase2:
+		var maw := Rect2(-r * 0.7, r * 0.7, r * 1.4, r * 0.5)
+		draw_rect(maw, Color("#220008"))
+		for ti in range(6):
+			var tx := maw.position.x + maw.size.x * (float(ti) + 0.5) / 6.0
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(tx - 3, maw.position.y), Vector2(tx + 3, maw.position.y),
+				Vector2(tx, maw.position.y + 8)]), Color("#f3e9e0"))
