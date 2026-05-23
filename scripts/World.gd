@@ -337,8 +337,9 @@ func _setup_screenfx() -> void:
 ## Brief "how to play" card shown at the top of the screen, auto-fading after a
 ## few seconds. Controls are also always available in the pause menu (Esc).
 func _setup_onboarding() -> void:
-	if "shot" in OS.get_cmdline_user_args():
-		return   # keep capture shots unobstructed
+	var a := OS.get_cmdline_user_args()
+	if "shot" in a or "play" in a:
+		return   # keep capture / demo shots unobstructed
 	var layer := CanvasLayer.new()
 	layer.layer = 9
 	add_child(layer)

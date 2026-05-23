@@ -21,7 +21,74 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "shot":
 		_run_capture(args)
 		return
+	if args.size() > 0 and args[0] == "play":
+		_run_play(args)
+		return
 	_show_menu()
+
+
+## Auto-plays a short scripted demo (walk / jump / mine / sword swing) while
+## saving a numbered frame sequence, so the assistant can "watch" the game in
+## motion. Run WITHOUT --headless:  godot --path . -- play [seconds] [seed]
+func _run_play(args: Array) -> void:
+	var dur    : float = float(args[1]) if args.size() > 1 else 5.0
+	var seed_v : int   = int(args[2]) if args.size() > 2 else 777
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0
+	var player = _world.get_player()
+	var inv = player.inventory
+	if _world._camera:
+		_world._camera.zoom = Vector2(3.6, 3.6)   # close-up so animations are legible
+	var vp := get_viewport()
+	var dir := "user://shots/play"
+	DirAccess.make_dir_recursive_absolute(dir)
+	# Aim the cursor just below-right of screen centre so mining hits a nearby block.
+	Input.warp_mouse(vp.get_visible_rect().size * 0.5 + Vector2(20, 40))
+
+	var start := Time.get_ticks_msec()
+	var fi := 0
+	var saved := 0
+	while true:
+		await RenderingServer.frame_post_draw
+		var e := float(Time.get_ticks_msec() - start) / 1000.0
+		if e >= dur:
+			break
+		_drive_demo(inv, e)
+		fi += 1
+		if fi % 12 == 0:
+			vp.get_texture().get_image().save_png("%s/%02d.png" % [dir, saved])
+			saved += 1
+	for a in ["move_right", "mine", "jump"]:
+		if Input.is_action_pressed(a):
+			Input.action_release(a)
+	print("PLAY done frames=%d saved=%d abs=%s" % [fi, saved, ProjectSettings.globalize_path(dir)])
+	get_tree().quit()
+
+
+func _drive_demo(inv, e: float) -> void:
+	# Timeline: walk+mine → jump → sword swings → idle.
+	if e < 2.0:
+		inv.set_selected(0)              # pickaxe: walk right while mining
+		_press("move_right"); _press("mine")
+	elif e < 2.3:
+		_release("mine"); _press("jump")
+	elif e < 2.5:
+		_release("jump")
+	elif e < 4.2:
+		_release("move_right"); inv.set_selected(2)   # sword: swing in place
+		_press("mine")
+	else:
+		_release("mine")
+
+
+func _press(a: String) -> void:
+	if not Input.is_action_pressed(a):
+		Input.action_press(a)
+
+
+func _release(a: String) -> void:
+	if Input.is_action_pressed(a):
+		Input.action_release(a)
 
 
 func _run_capture(args: Array) -> void:
