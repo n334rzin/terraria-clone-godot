@@ -12,12 +12,17 @@ const TYPE_CONSUMABLE := "consumable"
 const TYPE_SPECIAL    := "special"
 const TYPE_LIGHT      := "light"
 const TYPE_MATERIAL   := "material"
+# --- ADDED: Combat & Classes wave ---
+const TYPE_AMMO       := "ammo"   # arrows / bullets consumed by ranged weapons
 
 # ── Pickaxe tiers ─────────────────────────────────────────────────────────────
 const PICK_STARTER := 0
 const PICK_COPPER  := 1
 const PICK_IRON    := 2
 const PICK_GOLD    := 3
+# --- ADDED: Bosses & Hardmode wave --- hardmode pickaxe tiers (mirror Blocks.TIER_*)
+const PICK_MITHRIL    := 4
+const PICK_ADAMANTITE := 5
 
 # ── Item registry ─────────────────────────────────────────────────────────────
 # Common fields: id, name, type, stack, color, bg.
@@ -62,10 +67,12 @@ func _build_drops() -> void:
 						{"id": "wire", "min": 1, "max": 2, "chance": 0.30} ],
 		"fire_demon": [ {"id": "coin", "min": 6, "max": 10, "chance": 1.0},
 						{"id": "hellstone", "min": 1, "max": 2, "chance": 0.30},
-						{"id": "ash", "min": 1, "max": 3, "chance": 0.50} ],
+						{"id": "ash", "min": 1, "max": 3, "chance": 0.50},
+						{"id": "demon_soul", "min": 1, "max": 1, "chance": 0.18} ],
 		"scrap_sentinel": [ {"id": "coin", "min": 10, "max": 15, "chance": 1.0},
 						{"id": "advanced_iron", "min": 1, "max": 2, "chance": 0.30},
-						{"id": "iron_ore", "min": 2, "max": 4, "chance": 0.50} ],
+						{"id": "iron_ore", "min": 2, "max": 4, "chance": 0.50},
+						{"id": "demon_soul", "min": 1, "max": 1, "chance": 0.15} ],
 		# Bosses
 		"probe": [ {"id": "coin", "min": 25, "max": 35, "chance": 1.0},
 				   {"id": "advanced_iron", "min": 10, "max": 15, "chance": 1.0},
@@ -76,6 +83,11 @@ func _build_drops() -> void:
 				   {"id": "lore_tablet", "min": 2, "max": 3, "chance": 1.0} ],
 		"eye": [ {"id": "coin", "min": 90, "max": 120, "chance": 1.0},
 				 {"id": "light_artifact", "min": 1, "max": 1, "chance": 1.0} ],
+		# --- ADDED: Bosses & Hardmode wave --- endgame flesh-wall boss.
+		"flesh_wall": [ {"id": "coin", "min": 150, "max": 220, "chance": 1.0},
+						{"id": "demon_soul", "min": 8, "max": 14, "chance": 1.0},
+						{"id": "world_essence", "min": 3, "max": 5, "chance": 1.0},
+						{"id": "hellstone", "min": 15, "max": 25, "chance": 1.0} ],
 	}
 
 
@@ -101,6 +113,41 @@ func item_name(id: String) -> String:
 
 func stack_size(id: String) -> int:
 	return ITEMS.get(id, {}).get("stack", 99)
+
+
+# --- ADDED: NPCs, Housing & Economy wave ───────────────────────────────────────
+## Coin value of one unit of an item. An explicit per-item "value" wins; otherwise
+## a sensible price is DERIVED from the item's type + rarity so every item the
+## player can carry is sellable to a shop NPC. Coins themselves are worth nothing
+## (they ARE the currency). The returned value is what a shop PAYS the player when
+## buying an item from them (sell price). Shop buy prices live on the shop entries.
+func sell_value(id: String) -> int:
+	var d: Dictionary = ITEMS.get(id, {})
+	if d.is_empty() or id == "coin":
+		return 0
+	if d.has("value"):
+		return maxi(0, int(d["value"]))
+	var type: String = d.get("type", "")
+	# Rarity gives a coarse base; type refines it.
+	var base := 2
+	match get_rarity(id):
+		RARITY_GRAY:         base = 1
+		RARITY_WHITE:        base = 2
+		RARITY_BLUE:         base = 8
+		RARITY_GREEN:        base = 14
+		RARITY_ORANGE:       base = 28
+		RARITY_LIGHT_RED:    base = 45
+		RARITY_PINK:         base = 60
+		RARITY_LIGHT_PURPLE: base = 70
+		RARITY_LIME:         base = 90
+		RARITY_YELLOW:       base = 120
+		RARITY_CYAN:         base = 160
+	# Bulk-stacking commodities (blocks, ores, ammo, materials) are cheap per unit.
+	if type == TYPE_BLOCK or type == TYPE_LIGHT or type == TYPE_AMMO:
+		base = maxi(1, base / 4)
+	elif type == TYPE_MATERIAL:
+		base = maxi(1, base / 2)
+	return base
 
 
 # --- ADDED: gamefeel ---
@@ -153,6 +200,8 @@ func get_rarity(id: String) -> int:
 			PICK_COPPER:  return RARITY_GREEN
 			PICK_IRON:    return RARITY_ORANGE
 			PICK_GOLD:    return RARITY_LIGHT_RED
+			PICK_MITHRIL:    return RARITY_LIME
+			PICK_ADAMANTITE: return RARITY_CYAN
 		return RARITY_WHITE
 
 	# Weapons scale with damage bands
@@ -402,17 +451,39 @@ func _build_items() -> void:
 	_add({ "id": "copper_pickaxe", "name": "Picareta de Cobre","type": TYPE_TOOL, "stack": 1, "mine_speed": 1.6, "damage": 8,  "pick_tier": PICK_COPPER,  "tool_kind": "pickaxe", "color": Color("#c47030"), "bg": Color("#8a4a20") })
 	_add({ "id": "iron_pickaxe",   "name": "Picareta de Ferro","type": TYPE_TOOL, "stack": 1, "mine_speed": 2.2, "damage": 12, "pick_tier": PICK_IRON,    "tool_kind": "pickaxe", "color": Color("#a07850"), "bg": Color("#705030") })
 	_add({ "id": "gold_pickaxe",   "name": "Picareta de Ouro", "type": TYPE_TOOL, "stack": 1, "mine_speed": 3.0, "damage": 15, "pick_tier": PICK_GOLD,    "tool_kind": "pickaxe", "color": Color("#d4a800"), "bg": Color("#a08000") })
+	# --- ADDED: World & Exploration wave --- silver tier interpolated between iron (2.2/12) and gold (3.0/15)
+	_add({ "id": "silver_pickaxe", "name": "Picareta de Prata","type": TYPE_TOOL, "stack": 1, "mine_speed": 2.6, "damage": 14, "pick_tier": PICK_IRON,    "tool_kind": "pickaxe", "color": Color("#c4c8d0"), "bg": Color("#808890") })
+	# --- ADDED: Bosses & Hardmode wave --- hardmode pickaxes (above gold).
+	_add({ "id": "mithril_pickaxe",    "name": "Picareta de Mithril",    "type": TYPE_TOOL, "stack": 1, "mine_speed": 3.6, "damage": 18, "pick_tier": PICK_MITHRIL,    "tool_kind": "pickaxe", "color": Color("#3fe0c0"), "bg": Color("#1f8f7a") })
+	_add({ "id": "adamantite_pickaxe", "name": "Picareta de Adamantita", "type": TYPE_TOOL, "stack": 1, "mine_speed": 4.2, "damage": 22, "pick_tier": PICK_ADAMANTITE, "tool_kind": "pickaxe", "color": Color("#ff5a8a"), "bg": Color("#aa2a55") })
 
 	# ---- Swords ----
 	_add({ "id": "sword",        "name": "Espada de Pedra",  "type": TYPE_WEAPON, "stack": 1, "damage": 15, "knockback": 6,  "attack_speed": 0.40, "color": Color("#888888"), "bg": Color("#445566") })
 	_add({ "id": "copper_sword", "name": "Espada de Cobre",  "type": TYPE_WEAPON, "stack": 1, "damage": 22, "knockback": 7,  "attack_speed": 0.35, "color": Color("#c47030"), "bg": Color("#8a4a20") })
 	_add({ "id": "iron_sword",   "name": "Espada de Ferro",  "type": TYPE_WEAPON, "stack": 1, "damage": 32, "knockback": 8,  "attack_speed": 0.30, "color": Color("#a0a0a0"), "bg": Color("#606060") })
 	_add({ "id": "gold_sword",   "name": "Espada de Ouro",   "type": TYPE_WEAPON, "stack": 1, "damage": 42, "knockback": 9,  "attack_speed": 0.28, "color": Color("#d4a800"), "bg": Color("#a08000") })
+	# --- ADDED: World & Exploration wave --- silver sword between iron (32) and gold (42)
+	_add({ "id": "silver_sword",  "name": "Espada de Prata",  "type": TYPE_WEAPON, "stack": 1, "damage": 37, "knockback": 8,  "attack_speed": 0.29, "color": Color("#c4c8d0"), "bg": Color("#808890") })
 	_add({ "id": "plasma_sword", "name": "Espada de Plasma", "type": TYPE_WEAPON, "stack": 1, "damage": 55, "knockback": 12, "attack_speed": 0.22, "color": Color("#44ddff"), "bg": Color("#2288aa") })
+	# --- ADDED: Bosses & Hardmode wave --- hardmode swords (above gold/silver).
+	_add({ "id": "mithril_sword",    "name": "Espada de Mithril",    "type": TYPE_WEAPON, "stack": 1, "damage": 48, "knockback": 10, "attack_speed": 0.26, "color": Color("#3fe0c0"), "bg": Color("#1f8f7a") })
+	_add({ "id": "adamantite_sword", "name": "Espada de Adamantita", "type": TYPE_WEAPON, "stack": 1, "damage": 62, "knockback": 13, "attack_speed": 0.22, "color": Color("#ff5a8a"), "bg": Color("#aa2a55") })
 
-	# ---- Ranged weapons (ammo-less energy shots) ----
-	_add({ "id": "bow",          "name": "Arco de Caça",      "type": TYPE_WEAPON, "stack": 1, "damage": 16, "attack_speed": 0.45, "ranged": true, "proj_speed": 360.0, "proj_color": Color(0.85, 0.95, 1.0), "color": Color("#b07a3a"), "bg": Color("#7a4f20") })
-	_add({ "id": "energy_staff", "name": "Cajado de Energia", "type": TYPE_WEAPON, "stack": 1, "damage": 30, "attack_speed": 0.40, "ranged": true, "proj_speed": 440.0, "proj_color": Color(0.4, 1.0, 1.0),   "color": Color("#44ddff"), "bg": Color("#2288aa") })
+	# ---- Ranged weapons (now consume ammo) ----
+	# --- ADDED: Combat & Classes wave --- ammo_type names the ammo_kind a weapon needs.
+	_add({ "id": "bow",          "name": "Arco de Caça",      "type": TYPE_WEAPON, "stack": 1, "damage": 16, "attack_speed": 0.45, "ranged": true, "ammo_type": "arrow",  "proj_speed": 360.0, "proj_color": Color(0.85, 0.95, 1.0), "color": Color("#b07a3a"), "bg": Color("#7a4f20") })
+	_add({ "id": "iron_bow",     "name": "Arco de Ferro",     "type": TYPE_WEAPON, "stack": 1, "damage": 24, "attack_speed": 0.38, "ranged": true, "ammo_type": "arrow",  "proj_speed": 420.0, "proj_color": Color(0.85, 0.95, 1.0), "color": Color("#a0a0a0"), "bg": Color("#606060") })
+	_add({ "id": "musket",       "name": "Mosquete",          "type": TYPE_WEAPON, "stack": 1, "damage": 35, "attack_speed": 0.55, "ranged": true, "ammo_type": "bullet", "proj_speed": 620.0, "proj_color": Color(1.0, 0.95, 0.7),  "color": Color("#8a6a40"), "bg": Color("#5a4528") })
+	# --- ADDED: Bosses & Hardmode wave --- hardmode repeater (fast bullet weapon).
+	_add({ "id": "adamantite_repeater", "name": "Repetidor de Adamantita", "type": TYPE_WEAPON, "stack": 1, "damage": 48, "attack_speed": 0.30, "ranged": true, "ammo_type": "bullet", "proj_speed": 720.0, "proj_color": Color(1.0, 0.7, 0.85), "color": Color("#ff5a8a"), "bg": Color("#aa2a55") })
+
+	# ---- Magic weapons (consume mana) ----
+	# --- ADDED: Combat & Classes wave --- magic:true + mana_cost. energy_staff is now magic.
+	_add({ "id": "energy_staff", "name": "Cajado de Energia", "type": TYPE_WEAPON, "stack": 1, "damage": 30, "attack_speed": 0.40, "ranged": true, "magic": true, "mana_cost": 6,  "proj_speed": 440.0, "proj_color": Color(0.4, 1.0, 1.0),  "color": Color("#44ddff"), "bg": Color("#2288aa") })
+	_add({ "id": "spark_wand",   "name": "Varinha de Faísca", "type": TYPE_WEAPON, "stack": 1, "damage": 20, "attack_speed": 0.30, "ranged": true, "magic": true, "mana_cost": 4,  "proj_speed": 480.0, "proj_color": Color(1.0, 0.9, 0.4),  "color": Color("#ffcc44"), "bg": Color("#aa8822") })
+	_add({ "id": "frost_staff",  "name": "Cajado de Gelo",    "type": TYPE_WEAPON, "stack": 1, "damage": 42, "attack_speed": 0.45, "ranged": true, "magic": true, "mana_cost": 9,  "proj_speed": 400.0, "proj_color": Color(0.6, 0.9, 1.0),  "color": Color("#88ccff"), "bg": Color("#4488cc") })
+	# --- ADDED: Bosses & Hardmode wave --- hardmode magic staff (mithril-tier).
+	_add({ "id": "mithril_staff", "name": "Cajado de Mithril", "type": TYPE_WEAPON, "stack": 1, "damage": 52, "attack_speed": 0.38, "ranged": true, "magic": true, "mana_cost": 10, "proj_speed": 500.0, "proj_color": Color(0.3, 1.0, 0.85), "color": Color("#3fe0c0"), "bg": Color("#1f8f7a") })
 
 	# ---- Blocks ----
 	_add({ "id": "dirt",       "name": "Terra",     "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.DIRT,       "color": Color("#7a5230"), "bg": Color("#5a3a20") })
@@ -423,6 +494,11 @@ func _build_items() -> void:
 	_add({ "id": "copper_ore", "name": "Cobre",     "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.COPPER_ORE, "color": Color("#c47030"), "bg": Color("#8a4a20") })
 	_add({ "id": "iron_ore",   "name": "Ferro",     "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.IRON_ORE,   "color": Color("#a07850"), "bg": Color("#806040") })
 	_add({ "id": "gold_ore",   "name": "Ouro",      "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.GOLD_ORE,   "color": Color("#d4a800"), "bg": Color("#b48800") })
+	# --- ADDED: World & Exploration wave ---
+	_add({ "id": "silver_ore", "name": "Prata",     "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.SILVER_ORE, "color": Color("#c4c8d0"), "bg": Color("#808890") })
+	# --- ADDED: Bosses & Hardmode wave --- hardmode ore blocks.
+	_add({ "id": "mithril_ore",    "name": "Mithril",    "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.MITHRIL_ORE,    "color": Color("#3fe0c0"), "bg": Color("#1f8f7a") })
+	_add({ "id": "adamantite_ore", "name": "Adamantita", "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.ADAMANTITE_ORE, "color": Color("#ff5a8a"), "bg": Color("#aa2a55") })
 	_add({ "id": "obsidian",   "name": "Obsidiana", "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.OBSIDIAN,   "color": Color("#1a0a2e"), "bg": Color("#0d0518") })
 	_add({ "id": "ash",        "name": "Cinzas",    "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.ASH,        "color": Color("#4a3a3a"), "bg": Color("#2a1a1a") })
 	_add({ "id": "hellstone",  "name": "Pedra Infernal", "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.HELLSTONE, "color": Color("#cc3300"), "bg": Color("#882200") })
@@ -439,15 +515,27 @@ func _build_items() -> void:
 
 	# ---- Light ----
 	_add({ "id": "torch", "name": "Tocha", "type": TYPE_LIGHT, "stack": 99, "block_id": Blocks.TORCH_BLOCK, "color": Color("#ffaa22"), "bg": Color("#cc8800") })
+	# --- ADDED: Combat & Classes wave --- campfire: placeable warm light + cozy regen aura.
+	_add({ "id": "campfire", "name": "Fogueira", "type": TYPE_LIGHT, "stack": 30, "block_id": Blocks.CAMPFIRE, "color": Color("#ff7722"), "bg": Color("#aa4400") })
 
 	# ---- Consumables ----
 	_add({ "id": "health_potion", "name": "Poção de Vida", "type": TYPE_CONSUMABLE, "stack": 30, "heal": 50, "color": Color("#ff4466"), "bg": Color("#aa2244") })
 	_add({ "id": "coin",          "name": "Moeda",         "type": TYPE_MATERIAL,   "stack": 999, "color": Color("#ffdd44"), "bg": Color("#aa9922") })
 
+	# ---- Ammo ----
+	# --- ADDED: Combat & Classes wave --- ammo_kind matches a weapon's ammo_type.
+	# proj_bonus adds flat damage on top of the weapon's damage; proj_color tints the shot.
+	_add({ "id": "wooden_arrow", "name": "Flecha de Madeira", "type": TYPE_AMMO, "stack": 99, "ammo_kind": "arrow",  "proj_bonus": 0, "proj_speed": 0.0,   "proj_color": Color(0.85, 0.7, 0.45), "color": Color("#8a5c2a"), "bg": Color("#5a3a14") })
+	_add({ "id": "iron_arrow",   "name": "Flecha de Ferro",   "type": TYPE_AMMO, "stack": 99, "ammo_kind": "arrow",  "proj_bonus": 5, "proj_speed": 60.0,  "proj_color": Color(0.9, 0.95, 1.0),  "color": Color("#b8c0cc"), "bg": Color("#708090") })
+	_add({ "id": "bullet",       "name": "Bala",              "type": TYPE_AMMO, "stack": 99, "ammo_kind": "bullet", "proj_bonus": 7, "proj_speed": 120.0, "proj_color": Color(1.0, 0.95, 0.7),  "color": Color("#d0c060"), "bg": Color("#8a7a30") })
+
 	# ---- Boss summon items ----
 	_add({ "id": "old_battery",  "name": "Bateria Velha",      "type": TYPE_SPECIAL, "stack": 1, "color": Color("#55aa55"), "bg": Color("#337733"), "lore": "Uma célula de energia antiga. Pulsa com uma frequência familiar nas Cavernas..." })
 	_add({ "id": "mech_heart",   "name": "Coração Mecânico",   "type": TYPE_SPECIAL, "stack": 1, "color": Color("#cc8844"), "bg": Color("#886622"), "lore": "O coração pulsante de uma máquina ancestral." })
 	_add({ "id": "deep_invoker", "name": "Invocador Profundo", "type": TYPE_SPECIAL, "stack": 1, "color": Color("#ff2244"), "bg": Color("#aa1133"), "lore": "Um artefato proibido que sussurra no escuro." })
+	# --- ADDED: Bosses & Hardmode wave --- endgame summon. Only works in the
+	# underworld; on the boss's death the world enters hardmode.
+	_add({ "id": "flesh_idol", "name": "Ídolo de Carne", "type": TYPE_SPECIAL, "stack": 1, "color": Color("#c0394b"), "bg": Color("#6e1822"), "lore": "Pulsa quente nas profundezas. Usá-lo no Inferno desperta o Devorador de Mundos — e muda o mundo para sempre." })
 
 	# ---- Boss drops / progression materials ----
 	_add({ "id": "advanced_iron",   "name": "Ferro Avançado",      "type": TYPE_MATERIAL, "stack": 30, "color": Color("#b0c0d0"), "bg": Color("#708090") })
@@ -455,6 +543,12 @@ func _build_items() -> void:
 	_add({ "id": "lore_tablet",     "name": "Tabuleta Antiga",     "type": TYPE_SPECIAL,  "stack": 5,  "color": Color("#8888cc"), "bg": Color("#5555aa"), "lore": "Registros da civilização antes do Cataclismo de Silício." })
 	_add({ "id": "light_artifact",  "name": "Artefato de Luz",     "type": TYPE_SPECIAL,  "stack": 1,  "color": Color("#ffffff"), "bg": Color("#aaddff"), "lore": "A essência purificada do Núcleo." })
 	_add({ "id": "crystal_fragment","name": "Fragmento de Cristal","type": TYPE_SPECIAL,  "stack": 10, "color": Color("#aa44ff"), "bg": Color("#7722cc") })
+	# --- ADDED: Bosses & Hardmode wave --- boss-gated materials.
+	# demon_soul drops from underworld enemies / the flesh-wall; used to forge the
+	# flesh idol and as a hardmode crafting reagent. world_essence drops from the
+	# flesh-wall itself and gates the very top-tier hardmode gear.
+	_add({ "id": "demon_soul",    "name": "Alma Demoníaca",   "type": TYPE_MATERIAL, "stack": 30, "color": Color("#ff7733"), "bg": Color("#aa3311") })
+	_add({ "id": "world_essence", "name": "Essência do Mundo", "type": TYPE_SPECIAL,  "stack": 10, "color": Color("#ff5577"), "bg": Color("#aa1133"), "lore": "O coração desperto do mundo. Forja apenas o equipamento mais poderoso." })
 
 	# ---- Crafting materials ----
 	_add({ "id": "wire", "name": "Fio Elétrico", "type": TYPE_MATERIAL, "stack": 50, "color": Color("#44cc44"), "bg": Color("#228822") })
@@ -470,16 +564,37 @@ func _build_items() -> void:
 	_add({ "id": "gold_helmet",   "name": "Elmo de Ouro",     "type": TYPE_SPECIAL, "stack": 1, "slot": "head",  "defense": 6, "mine_bonus": 0.2,  "color": Color("#d4a800"), "bg": Color("#a08000") })
 	_add({ "id": "gold_chest",    "name": "Peitoral de Ouro", "type": TYPE_SPECIAL, "stack": 1, "slot": "chest", "defense": 8, "maxhp_bonus": 20,  "color": Color("#d4a800"), "bg": Color("#a08000") })
 	_add({ "id": "gold_legs",     "name": "Grevas de Ouro",   "type": TYPE_SPECIAL, "stack": 1, "slot": "legs",  "defense": 5, "move_bonus": 0.1,  "color": Color("#d4a800"), "bg": Color("#a08000") })
+	# --- ADDED: Bosses & Hardmode wave --- hardmode armor sets (above gold).
+	_add({ "id": "mithril_helmet", "name": "Elmo de Mithril",    "type": TYPE_SPECIAL, "stack": 1, "slot": "head",  "defense": 8,  "mine_bonus": 0.25, "color": Color("#3fe0c0"), "bg": Color("#1f8f7a") })
+	_add({ "id": "mithril_chest",  "name": "Peitoral de Mithril","type": TYPE_SPECIAL, "stack": 1, "slot": "chest", "defense": 11, "maxhp_bonus": 30,  "color": Color("#3fe0c0"), "bg": Color("#1f8f7a") })
+	_add({ "id": "mithril_legs",   "name": "Grevas de Mithril",  "type": TYPE_SPECIAL, "stack": 1, "slot": "legs",  "defense": 7,  "move_bonus": 0.12, "color": Color("#3fe0c0"), "bg": Color("#1f8f7a") })
+	_add({ "id": "adamantite_helmet", "name": "Elmo de Adamantita",    "type": TYPE_SPECIAL, "stack": 1, "slot": "head",  "defense": 11, "crit_bonus": 0.06, "color": Color("#ff5a8a"), "bg": Color("#aa2a55") })
+	_add({ "id": "adamantite_chest",  "name": "Peitoral de Adamantita","type": TYPE_SPECIAL, "stack": 1, "slot": "chest", "defense": 15, "maxhp_bonus": 45,  "color": Color("#ff5a8a"), "bg": Color("#aa2a55") })
+	_add({ "id": "adamantite_legs",   "name": "Grevas de Adamantita",  "type": TYPE_SPECIAL, "stack": 1, "slot": "legs",  "defense": 10, "move_bonus": 0.18, "color": Color("#ff5a8a"), "bg": Color("#aa2a55") })
 
 	# ---- Accessories ----
 	_add({ "id": "speed_boots", "name": "Botas de Vento",       "type": TYPE_SPECIAL, "stack": 1, "slot": "accessory", "move_bonus": 0.15, "color": Color("#88ccff"), "bg": Color("#4488aa") })
 	_add({ "id": "miner_charm", "name": "Amuleto do Minerador", "type": TYPE_SPECIAL, "stack": 1, "slot": "accessory", "mine_bonus": 0.25, "color": Color("#ffcc44"), "bg": Color("#aa8822") })
+	# --- ADDED: Combat & Classes wave --- new accessories use new aggregation fields
+	# (mana_bonus, mana_regen_bonus, crit_bonus, jump_bonus, regen) wired into Player/Equipment.
+	_add({ "id": "mana_band",     "name": "Bracelete Arcano",   "type": TYPE_SPECIAL, "stack": 1, "slot": "accessory", "mana_bonus": 20, "mana_regen_bonus": 1.5, "color": Color("#6688ff"), "bg": Color("#3344aa") })
+	_add({ "id": "lucky_charm",   "name": "Trevo da Sorte",     "type": TYPE_SPECIAL, "stack": 1, "slot": "accessory", "crit_bonus": 0.10, "color": Color("#44dd66"), "bg": Color("#229944") })
+	_add({ "id": "cloud_anklet",  "name": "Tornozeleira da Nuvem","type": TYPE_SPECIAL, "stack": 1, "slot": "accessory", "jump_bonus": 0.30, "move_bonus": 0.05, "color": Color("#cce8ff"), "bg": Color("#88aacc") })
+	_add({ "id": "vitality_band", "name": "Amuleto da Vitalidade","type": TYPE_SPECIAL, "stack": 1, "slot": "accessory", "maxhp_bonus": 25, "regen": 1.0, "color": Color("#ff5577"), "bg": Color("#aa2244") })
+	_add({ "id": "iron_shield",   "name": "Escudo de Ferro",    "type": TYPE_SPECIAL, "stack": 1, "slot": "accessory", "defense": 4, "color": Color("#9aa0aa"), "bg": Color("#5a6066") })
+	# --- ADDED: Bosses & Hardmode wave --- endgame accessory forged from world essence.
+	_add({ "id": "world_emblem", "name": "Emblema do Mundo", "type": TYPE_SPECIAL, "stack": 1, "slot": "accessory", "defense": 4, "crit_bonus": 0.12, "move_bonus": 0.10, "maxhp_bonus": 20, "color": Color("#ff5577"), "bg": Color("#aa1133") })
 
 	# ---- Potions ----
 	_add({ "id": "potion_speed",   "name": "Elixir Veloz",        "type": TYPE_CONSUMABLE, "stack": 20, "buff_id": "alchemy_swift",  "color": Color("#44ffcc"), "bg": Color("#228866") })
 	_add({ "id": "potion_defense", "name": "Elixir de Escudo",    "type": TYPE_CONSUMABLE, "stack": 20, "buff_id": "alchemy_shield", "color": Color("#4488ff"), "bg": Color("#224488") })
 	_add({ "id": "potion_mining",  "name": "Elixir do Minerador", "type": TYPE_CONSUMABLE, "stack": 20, "buff_id": "mine_haste",     "color": Color("#aaff44"), "bg": Color("#558822") })
 	_add({ "id": "potion_regen",   "name": "Elixir de Cura",      "type": TYPE_CONSUMABLE, "stack": 20, "buff_id": "alchemy_regen",  "color": Color("#ff88cc"), "bg": Color("#882244") })
+	# --- ADDED: Combat & Classes wave --- class/combat potions linked to new buffs.
+	_add({ "id": "potion_archery",  "name": "Poção de Arquearia", "type": TYPE_CONSUMABLE, "stack": 20, "buff_id": "archery",     "color": Color("#caff66"), "bg": Color("#6a8a22") })
+	_add({ "id": "potion_magic",    "name": "Poção de Magia",     "type": TYPE_CONSUMABLE, "stack": 20, "buff_id": "magic_power", "color": Color("#aa66ff"), "bg": Color("#5522aa") })
+	_add({ "id": "potion_ironskin", "name": "Poção Pele de Ferro","type": TYPE_CONSUMABLE, "stack": 20, "buff_id": "ironskin",    "color": Color("#cccccc"), "bg": Color("#777777") })
+	_add({ "id": "potion_lifeforce","name": "Poção Vital",        "type": TYPE_CONSUMABLE, "stack": 20, "buff_id": "lifeforce",   "color": Color("#ff5577"), "bg": Color("#aa1133") })
 
 	# ---- Alchemy ingredients ----
 	_add({ "id": "herb_green",  "name": "Erva Verde",     "type": TYPE_MATERIAL, "stack": 50, "color": Color("#44dd44"), "bg": Color("#226622") })
@@ -509,6 +624,11 @@ func _build_items() -> void:
 	_add({ "id": "copper_bar", "name": "Barra de Cobre", "type": TYPE_MATERIAL, "stack": 99, "color": Color("#d98a4a"), "bg": Color("#8a4a20") })
 	_add({ "id": "iron_bar",   "name": "Barra de Ferro", "type": TYPE_MATERIAL, "stack": 99, "color": Color("#c0c0c8"), "bg": Color("#707078") })
 	_add({ "id": "gold_bar",   "name": "Barra de Ouro",  "type": TYPE_MATERIAL, "stack": 99, "color": Color("#e8c020"), "bg": Color("#a08000") })
+	# --- ADDED: World & Exploration wave ---
+	_add({ "id": "silver_bar", "name": "Barra de Prata", "type": TYPE_MATERIAL, "stack": 99, "color": Color("#d0d4dc"), "bg": Color("#808890") })
+	# --- ADDED: Bosses & Hardmode wave --- hardmode bars.
+	_add({ "id": "mithril_bar",    "name": "Barra de Mithril",    "type": TYPE_MATERIAL, "stack": 99, "color": Color("#5fffe0"), "bg": Color("#1f8f7a") })
+	_add({ "id": "adamantite_bar", "name": "Barra de Adamantita", "type": TYPE_MATERIAL, "stack": 99, "color": Color("#ff7aa5"), "bg": Color("#aa2a55") })
 
 
 func _build_recipes() -> void:
@@ -527,6 +647,10 @@ func _build_recipes() -> void:
 	RECIPES["copper_pickaxe"] = { "station": "workbench", "materials": { "copper_ore": 12, "stone": 5 }, "yield": 1 }
 	RECIPES["copper_sword"]   = { "station": "workbench", "materials": { "copper_ore": 10, "stone": 3 }, "yield": 1 }
 	RECIPES["bow"]            = { "station": "workbench", "materials": { "wood": 14, "plank": 6, "wire": 2 }, "yield": 1 }
+	# --- ADDED: Combat & Classes wave --- arrows + campfire at the workbench.
+	RECIPES["wooden_arrow"]   = { "station": "workbench", "materials": { "wood": 1 }, "yield": 5 }
+	RECIPES["campfire"]       = { "station": "workbench", "materials": { "wood": 8, "torch": 3 }, "yield": 1 }
+	RECIPES["spark_wand"]     = { "station": "workbench", "materials": { "wood": 8, "crystal_fragment": 1, "coal_ore": 3 }, "yield": 1 }
 	RECIPES["copper_axe"]     = { "station": "workbench", "materials": { "copper_ore": 10, "stone": 3 }, "yield": 1 }
 	RECIPES["health_potion"]  = { "station": "workbench", "materials": { "crystal_fragment": 1, "coal_ore": 3 }, "yield": 1 }
 	RECIPES["old_battery"]    = { "station": "workbench", "materials": { "copper_ore": 10, "coal_ore": 5, "wire": 3 }, "yield": 1 }
@@ -544,6 +668,9 @@ func _build_recipes() -> void:
 	RECIPES["iron_helmet"]  = { "station": "furnace", "materials": { "iron_ore": 12 }, "yield": 1 }
 	RECIPES["iron_chest"]   = { "station": "furnace", "materials": { "iron_ore": 18 }, "yield": 1 }
 	RECIPES["iron_legs"]    = { "station": "furnace", "materials": { "iron_ore": 15 }, "yield": 1 }
+	# --- ADDED: Combat & Classes wave --- iron arrows + bullets smelted at the furnace.
+	RECIPES["iron_arrow"]   = { "station": "furnace", "materials": { "iron_bar": 1, "wood": 1 }, "yield": 5 }
+	RECIPES["bullet"]       = { "station": "furnace", "materials": { "iron_bar": 1 }, "yield": 10 }
 
 	# Anvil
 	RECIPES["gold_pickaxe"] = { "station": "anvil", "materials": { "gold_ore": 18, "iron_ore": 8 }, "yield": 1 }
@@ -555,6 +682,15 @@ func _build_recipes() -> void:
 	RECIPES["deep_invoker"] = { "station": "anvil", "materials": { "obsidian": 20, "hellstone": 10, "brass_fragment": 5, "crystal_fragment": 3 }, "yield": 1 }
 	RECIPES["plasma_sword"] = { "station": "anvil", "materials": { "hellstone": 15, "advanced_iron": 8, "crystal_fragment": 5 }, "yield": 1 }
 	RECIPES["energy_staff"] = { "station": "anvil", "materials": { "gold_ore": 10, "crystal_fragment": 4, "advanced_iron": 3 }, "yield": 1 }
+	# --- ADDED: Combat & Classes wave --- ranged/magic weapons + accessories at the anvil.
+	RECIPES["iron_bow"]      = { "station": "anvil", "materials": { "iron_bar": 6, "wood": 8 }, "yield": 1 }
+	RECIPES["musket"]        = { "station": "anvil", "materials": { "iron_bar": 10, "wire": 3 }, "yield": 1 }
+	RECIPES["frost_staff"]   = { "station": "anvil", "materials": { "gold_ore": 8, "crystal_fragment": 5, "silver_bar": 4 }, "yield": 1 }
+	RECIPES["mana_band"]     = { "station": "anvil", "materials": { "gold_ore": 6, "crystal_fragment": 3 }, "yield": 1 }
+	RECIPES["lucky_charm"]   = { "station": "anvil", "materials": { "gold_ore": 8, "crystal_fragment": 2 }, "yield": 1 }
+	RECIPES["cloud_anklet"]  = { "station": "anvil", "materials": { "silver_bar": 4, "fallen_star": 3 }, "yield": 1 }
+	RECIPES["vitality_band"] = { "station": "anvil", "materials": { "gold_ore": 10, "crystal_fragment": 3 }, "yield": 1 }
+	RECIPES["iron_shield"]   = { "station": "anvil", "materials": { "iron_bar": 8 }, "yield": 1 }
 	RECIPES["batwing_mount"]= { "station": "anvil", "materials": { "iron_ore": 10, "crystal_fragment": 2 }, "yield": 1 }
 	RECIPES["golem_saddle"] = { "station": "anvil", "materials": { "gold_ore": 12, "brass_fragment": 3, "advanced_iron": 2 }, "yield": 1 }
 
@@ -563,6 +699,11 @@ func _build_recipes() -> void:
 	RECIPES["potion_defense"] = { "station": "alchemy", "materials": { "herb_blue": 3, "stone": 5 }, "yield": 1 }
 	RECIPES["potion_mining"]  = { "station": "alchemy", "materials": { "herb_red": 2, "coal_ore": 3 }, "yield": 1 }
 	RECIPES["potion_regen"]   = { "station": "alchemy", "materials": { "herb_green": 2, "herb_red": 1, "crystal_fragment": 1 }, "yield": 1 }
+	# --- ADDED: Combat & Classes wave --- combat/class buff potions.
+	RECIPES["potion_archery"]  = { "station": "alchemy", "materials": { "herb_green": 2, "wood": 5 }, "yield": 1 }
+	RECIPES["potion_magic"]    = { "station": "alchemy", "materials": { "herb_blue": 2, "crystal_fragment": 1 }, "yield": 1 }
+	RECIPES["potion_ironskin"] = { "station": "alchemy", "materials": { "herb_blue": 2, "iron_ore": 3 }, "yield": 1 }
+	RECIPES["potion_lifeforce"]= { "station": "alchemy", "materials": { "herb_red": 3, "mushroom": 2, "crystal_fragment": 1 }, "yield": 1 }
 
 	# --- ADDED: gamefeel ---
 	RECIPES["grappling_hook"] = { "station": "anvil", "materials": { "iron_ore": 12 }, "yield": 1 }
@@ -575,3 +716,31 @@ func _build_recipes() -> void:
 	RECIPES["copper_bar"] = { "station": "furnace", "materials": { "copper_ore": 3 }, "yield": 1 }
 	RECIPES["iron_bar"]   = { "station": "furnace", "materials": { "iron_ore": 3 }, "yield": 1 }
 	RECIPES["gold_bar"]   = { "station": "furnace", "materials": { "gold_ore": 3 }, "yield": 1 }
+	# --- ADDED: World & Exploration wave --- silver smelts at the furnace like the others
+	RECIPES["silver_bar"] = { "station": "furnace", "materials": { "silver_ore": 3 }, "yield": 1 }
+	# Silver tools at the anvil from silver bars (tier between iron and gold).
+	RECIPES["silver_pickaxe"] = { "station": "anvil", "materials": { "silver_bar": 5, "iron_ore": 3 }, "yield": 1 }
+	RECIPES["silver_sword"]   = { "station": "anvil", "materials": { "silver_bar": 4, "iron_ore": 2 }, "yield": 1 }
+
+	# --- ADDED: Bosses & Hardmode wave ───────────────────────────────────────
+	# Endgame summon: forge the Flesh Idol from hellish materials (pre-hardmode).
+	RECIPES["flesh_idol"] = { "station": "anvil", "materials": { "hellstone": 25, "obsidian": 15, "demon_soul": 5, "crystal_fragment": 5 }, "yield": 1 }
+	# Hardmode ore smelting (furnace): ore -> bar.
+	RECIPES["mithril_bar"]    = { "station": "furnace", "materials": { "mithril_ore": 3 }, "yield": 1 }
+	RECIPES["adamantite_bar"] = { "station": "furnace", "materials": { "adamantite_ore": 3 }, "yield": 1 }
+	# Hardmode tools / weapons (anvil). Mithril needs gold pickaxe to mine; adamantite needs mithril.
+	RECIPES["mithril_pickaxe"]    = { "station": "anvil", "materials": { "mithril_bar": 8, "gold_ore": 4 }, "yield": 1 }
+	RECIPES["mithril_sword"]      = { "station": "anvil", "materials": { "mithril_bar": 7 }, "yield": 1 }
+	RECIPES["mithril_staff"]      = { "station": "anvil", "materials": { "mithril_bar": 6, "crystal_fragment": 6 }, "yield": 1 }
+	RECIPES["adamantite_pickaxe"] = { "station": "anvil", "materials": { "adamantite_bar": 10, "mithril_bar": 4 }, "yield": 1 }
+	RECIPES["adamantite_sword"]   = { "station": "anvil", "materials": { "adamantite_bar": 9, "demon_soul": 3 }, "yield": 1 }
+	RECIPES["adamantite_repeater"]= { "station": "anvil", "materials": { "adamantite_bar": 8, "demon_soul": 2 }, "yield": 1 }
+	# Hardmode armor (anvil).
+	RECIPES["mithril_helmet"] = { "station": "anvil", "materials": { "mithril_bar": 12 }, "yield": 1 }
+	RECIPES["mithril_chest"]  = { "station": "anvil", "materials": { "mithril_bar": 18 }, "yield": 1 }
+	RECIPES["mithril_legs"]   = { "station": "anvil", "materials": { "mithril_bar": 15 }, "yield": 1 }
+	RECIPES["adamantite_helmet"] = { "station": "anvil", "materials": { "adamantite_bar": 14, "demon_soul": 2 }, "yield": 1 }
+	RECIPES["adamantite_chest"]  = { "station": "anvil", "materials": { "adamantite_bar": 20, "demon_soul": 3 }, "yield": 1 }
+	RECIPES["adamantite_legs"]   = { "station": "anvil", "materials": { "adamantite_bar": 16, "demon_soul": 2 }, "yield": 1 }
+	# Endgame accessory from world essence (anvil).
+	RECIPES["world_emblem"] = { "station": "anvil", "materials": { "world_essence": 3, "adamantite_bar": 6 }, "yield": 1 }

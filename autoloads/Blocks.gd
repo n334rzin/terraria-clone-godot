@@ -40,6 +40,16 @@ const ANVIL          = 22
 const ALCHEMY_TABLE  = 23
 const LAVA           = 24
 const LIFE_CRYSTAL   = 25   # --- ADDED: progression ---
+# --- ADDED: World & Exploration wave ---
+const SILVER_ORE     = 26   # ore tier between iron and gold
+const POT            = 27   # breakable pot → rolls loot table instead of dropping itself
+# --- ADDED: Combat & Classes wave ---
+const CAMPFIRE       = 28   # placeable warm light; grants a "cozy fire" regen buff when near
+# --- ADDED: Bosses & Hardmode wave ---
+# Two hardmode-only ore tiers above silver/gold. They only generate after the
+# flesh-wall boss enables hardmode (WorldGenerator gates on Progression.hardmode).
+const MITHRIL_ORE    = 29   # tier above gold; needs a gold pickaxe (tier 3)
+const ADAMANTITE_ORE = 30   # top tier; needs a mithril pickaxe (tier 4)
 
 const BLOCK_SIZE := 16  # pixels per block tile
 
@@ -48,6 +58,9 @@ const TIER_STARTER := 0
 const TIER_COPPER  := 1
 const TIER_IRON    := 2
 const TIER_GOLD    := 3
+# --- ADDED: Bosses & Hardmode wave --- hardmode pickaxe tiers
+const TIER_MITHRIL    := 4   # mithril pickaxe; can mine mithril + adamantite
+const TIER_ADAMANTITE := 5
 
 # ── Block definitions ─────────────────────────────────────────────────────────
 const DATA: Dictionary = {
@@ -78,10 +91,24 @@ const DATA: Dictionary = {
 	LAVA:          { "name": "Lava",           "color": Color("#ff5500",0.85),   "hardness": 0,  "solid": false, "light": 10,"min_tier": 0, "tool": "any",     "drop": "",             "emissive": true  },
 	# --- ADDED: progression ---
 	LIFE_CRYSTAL:  { "name": "Cristal de Vida","color": Color("#ff3a6a"),         "hardness": 8,  "solid": true,  "light": 8, "min_tier": 0, "tool": "pickaxe", "drop": "life_crystal", "emissive": true  },
+	# --- ADDED: World & Exploration wave ---
+	# Silver ore: tier between iron (14) and gold (18); needs an iron pickaxe (tier 2) to mine.
+	SILVER_ORE:    { "name": "Minério de Prata","color": Color("#c4c8d0"),        "hardness": 16, "solid": true,  "light": 0, "min_tier": 2, "tool": "pickaxe", "drop": "silver_ore",   "emissive": false },
+	# Pot: fragile; breaks in 1 hit. Its "drop" is handled specially (loot roll) in Player._do_mine.
+	POT:           { "name": "Pote",           "color": Color("#b8884a"),         "hardness": 1,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "",             "emissive": false },
+	# --- ADDED: Combat & Classes wave ---
+	# Campfire: non-solid warm light source. Emissive → Lighting auto-spawns a glow.
+	# Player detects nearby campfires and refreshes a cozy-fire regen buff.
+	CAMPFIRE:      { "name": "Fogueira",       "color": Color("#ff7722"),         "hardness": 3,  "solid": false, "light": 9, "min_tier": 0, "tool": "any",     "drop": "campfire",     "emissive": true  },
+	# --- ADDED: Bosses & Hardmode wave ---
+	# Hardmode ores (above gold). Mithril needs a gold pickaxe (tier 3); adamantite
+	# needs a mithril pickaxe (tier 4). Faintly emissive so they pop in caves.
+	MITHRIL_ORE:    { "name": "Minério de Mithril",    "color": Color("#3fe0c0"), "hardness": 24, "solid": true, "light": 2, "min_tier": 3, "tool": "pickaxe", "drop": "mithril_ore",    "emissive": true },
+	ADAMANTITE_ORE: { "name": "Minério de Adamantita", "color": Color("#ff5a8a"), "hardness": 30, "solid": true, "light": 3, "min_tier": 4, "tool": "pickaxe", "drop": "adamantite_ore", "emissive": true },
 }
 
 # Blocks that don't block light
-const TRANSPARENT := [AIR, WATER, LEAVES, TORCH_BLOCK, LAVA]
+const TRANSPARENT := [AIR, WATER, LEAVES, TORCH_BLOCK, LAVA, CAMPFIRE]
 
 
 func _field(id: int, key: String, fallback):

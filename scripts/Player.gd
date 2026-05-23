@@ -46,6 +46,10 @@ var base_max_hp : int = MAX_HP  # raised +20 per Life Crystal, clamped to BASE_M
 var mana     : int = MAX_MANA_START
 var max_mana : int = MAX_MANA_START
 var _mana_accum : float = 0.0   # fractional mana regen accumulator
+# --- ADDED: Combat & Classes wave ---
+var _cozy_timer : float = 0.0   # throttles campfire-proximity scans
+var _regen_accum : float = 0.0  # fractional passive HP regen (accessories)
+const CAMPFIRE_RADIUS := 8      # blocks; cozy-fire buff range (Terraria-ish)
 
 var inventory     : Inventory
 var equipment     : Equipment
@@ -54,7 +58,7 @@ var _chunk_manager : ChunkManager
 var _drop_manager           # DroppedItem.DropManager
 var enemy_manager           # EnemyManager (for boss summoning)
 
-const SUMMON := { "old_battery": "probe", "mech_heart": "golem", "deep_invoker": "eye" }
+const SUMMON := { "old_battery": "probe", "mech_heart": "golem", "deep_invoker": "eye", "flesh_idol": "flesh_wall" }
 var mount_move_mult : float = 1.0   # set by MountManager
 var mount_defense   : float = 0.0
 var mount_maxhp     : int = 0
@@ -99,8 +103,11 @@ func _ready() -> void:
 	add_to_group("player")
 	_setup_sprite()
 	Events.level_up.connect(_on_level_up)
+	# --- ADDED: Combat & Classes wave --- refresh derived max HP/mana when gear changes
+	# (e.g. equipping vitality_band raises max HP, mana_band raises max mana).
+	Events.equipment_changed.connect(_on_equipment_changed)
 	Events.player_hp_changed.emit(hp, effective_max_hp())
-	Events.mana_changed.emit(mana, max_mana)   # --- ADDED: progression ---
+	Events.mana_changed.emit(mana, effective_max_mana())   # --- ADDED: progression ---
 
 	# --- ADDED: gamefeel --- grappling hook controller (handles its own input)
 	var grapple := preload("res://scripts/GrapplingHook.gd").new()
@@ -177,12 +184,25 @@ func effective_max_hp() -> int:
 	if equipment: bonus += equipment.max_hp_bonus()
 	bonus += mount_maxhp
 	# --- ADDED: progression --- base_max_hp carries permanent Life Crystal upgrades.
-	return base_max_hp + bonus
+	var total := base_max_hp + bonus
+	# --- ADDED: Combat & Classes wave --- lifeforce buff scales total max HP by %.
+	if buffs:
+		total = int(round(float(total) * (1.0 + buffs.maxhp_mult())))
+	return total
 
 
 # --- ADDED: progression --- mana accessors (mirror hp accessors).
 func get_mana() -> int:     return mana
-func get_max_mana() -> int: return max_mana
+func get_max_mana() -> int: return effective_max_mana()
+
+
+# --- ADDED: Combat & Classes wave ---
+## Max mana including accessory mana_bonus (mana_band etc.). Crystals raise the
+## permanent `max_mana`; accessories layer a bonus on top.
+func effective_max_mana() -> int:
+	var total := max_mana
+	if equipment: total += equipment.mana_bonus()
+	return total
 
 
 ## Applies a Life Crystal: permanent +20 base max HP up to BASE_MAX_HP_CAP.
@@ -205,8 +225,8 @@ func apply_mana_crystal() -> bool:
 		Events.toast.emit("Mana máxima já está no limite!", Color("#cccccc"))
 		return false
 	max_mana = mini(MAX_MANA_CAP, max_mana + 20)
-	mana = max_mana
-	Events.mana_changed.emit(mana, max_mana)
+	mana = effective_max_mana()
+	Events.mana_changed.emit(mana, effective_max_mana())
 	Events.toast.emit("✦ Mana máxima aumentada!", Color("#55aaff"))
 	return true
 
@@ -243,6 +263,15 @@ func set_level(lvl: int) -> void:
 	Events.player_hp_changed.emit(hp, effective_max_hp())
 
 
+# --- ADDED: Combat & Classes wave ---
+## Re-clamp and re-broadcast HP/mana when equipment changes the derived maxima.
+func _on_equipment_changed() -> void:
+	hp = mini(hp, effective_max_hp())
+	mana = mini(mana, effective_max_mana())
+	Events.player_hp_changed.emit(hp, effective_max_hp())
+	Events.mana_changed.emit(mana, effective_max_mana())
+
+
 func _move_mult() -> float:
 	var m := 1.0
 	if equipment: m *= (1.0 + equipment.move_bonus())
@@ -268,6 +297,8 @@ func _physics_process(delta: float) -> void:
 		return
 	_invoke_timers(delta)
 	_regen_mana(delta)   # --- ADDED: progression ---
+	_update_cozy_fire(delta)   # --- ADDED: Combat & Classes wave ---
+	_passive_regen(delta)      # --- ADDED: Combat & Classes wave ---
 	# While the grappling hook is reeling/hanging it owns velocity; skip the
 	# normal gravity + ground movement so the rope can pull the player freely.
 	if grappling:
@@ -427,7 +458,18 @@ func _use_selected_consumable() -> void:
 		if get_tree().get_nodes_in_group("bosses").size() > 0:
 			Events.toast.emit("Já há um chefe ativo!", Color("#ffaa44"))
 			return
-		enemy_manager.spawn_boss(SUMMON[id])
+		var bid: String = SUMMON[id]
+		# The endgame flesh-wall must be summoned deep in the underworld, and only
+		# once — it flips the world into hardmode on death.
+		if bid == "flesh_wall":
+			if Progression.hardmode:
+				Events.toast.emit("O mundo já despertou.", Color("#ffaa44"))
+				return
+			var underworld_row := int(WorldGenerator.WORLD_HEIGHT * 0.82)
+			if floori(global_position.y / Blocks.BLOCK_SIZE) < underworld_row:
+				Events.toast.emit("O ídolo só responde nas profundezas infernais...", Color("#ff7744"))
+				return
+		enemy_manager.spawn_boss(bid)
 		inventory.consume_slot(inventory.selected)
 		Events.toast.emit("Você invocou algo terrível...", Color("#ff6644"))
 		return
@@ -467,10 +509,15 @@ func _apply_gravity(delta: float) -> void:
 # --- ADDED: progression ---
 ## Regenerates mana over time: ~5/sec moving, ~3x faster while standing still.
 func _regen_mana(delta: float) -> void:
-	if mana >= max_mana:
+	var mmax := effective_max_mana()
+	if mana >= mmax:
+		mana = mini(mana, mmax)
 		_mana_accum = 0.0
 		return
 	var rate := MANA_REGEN
+	# --- ADDED: Combat & Classes wave --- accessory mana_regen_bonus (mana_band).
+	if equipment:
+		rate += equipment.mana_regen_bonus()
 	var still := absf(velocity.x) < 8.0 and is_on_floor()
 	if still:
 		rate *= MANA_REGEN_IDLE
@@ -478,8 +525,48 @@ func _regen_mana(delta: float) -> void:
 	if _mana_accum >= 1.0:
 		var gained := int(_mana_accum)
 		_mana_accum -= float(gained)
-		mana = mini(max_mana, mana + gained)
-		Events.mana_changed.emit(mana, max_mana)
+		mana = mini(mmax, mana + gained)
+		Events.mana_changed.emit(mana, mmax)
+
+
+# --- ADDED: Combat & Classes wave ───────────────────────────────────────────
+## Scans for a placed CAMPFIRE within CAMPFIRE_RADIUS blocks (~every 0.4s) and
+## refreshes the short "cozy_fire" regen buff while in range. The buff's own
+## ~2s duration lets it fade naturally once the player walks away.
+func _update_cozy_fire(delta: float) -> void:
+	if _chunk_manager == null or buffs == null:
+		return
+	_cozy_timer -= delta
+	if _cozy_timer > 0.0:
+		return
+	_cozy_timer = 0.4
+	var pb := _player_block()
+	var found := false
+	for dy in range(-CAMPFIRE_RADIUS, CAMPFIRE_RADIUS + 1):
+		for dx in range(-CAMPFIRE_RADIUS, CAMPFIRE_RADIUS + 1):
+			if _chunk_manager.get_block(pb.x + dx, pb.y + dy) == Blocks.CAMPFIRE:
+				found = true
+				break
+		if found:
+			break
+	if found:
+		buffs.apply("cozy_fire")
+
+
+## Passive HP regen from accessories (vitality_band's "regen" field). Heals
+## fractionally so small per-frame amounts aren't lost to integer rounding.
+func _passive_regen(delta: float) -> void:
+	if is_dead or equipment == null:
+		return
+	var rate := equipment.regen_bonus()
+	if rate <= 0.0 or hp >= effective_max_hp():
+		_regen_accum = 0.0
+		return
+	_regen_accum += rate * delta
+	if _regen_accum >= 1.0:
+		var gained := int(_regen_accum)
+		_regen_accum -= float(gained)
+		heal(gained)
 
 
 func _invoke_timers(delta: float) -> void:
@@ -505,7 +592,10 @@ func apply_knockback(v: Vector2) -> void:
 
 func _handle_jump() -> void:
 	if Input.is_action_just_pressed("jump") and _coyote_timer > 0.0:
-		velocity.y = JUMP_VELOCITY * mount_jump_mult
+		# --- ADDED: Combat & Classes wave --- accessory jump_bonus (cloud_anklet).
+		var jump_mult := mount_jump_mult
+		if equipment: jump_mult *= (1.0 + equipment.jump_bonus())
+		velocity.y = JUMP_VELOCITY * jump_mult
 		_coyote_timer = 0.0
 		Events.player_jumped.emit()
 
@@ -614,15 +704,57 @@ func _try_attack() -> void:
 	if _attack_cd > 0.0:
 		return
 	var d := Items.get_item(inventory.selected_item())
+
+	# --- ADDED: Combat & Classes wave --- ranged weapons need ammo; magic needs mana.
+	# Validate resources BEFORE committing the attack/cooldown so a failed cast
+	# doesn't eat the swing timer or play the animation.
+	var is_magic: bool = d.get("magic", false)
+	var ammo_id := ""
+	if d.get("ranged", false) and not is_magic:
+		ammo_id = _find_ammo(String(d.get("ammo_type", "")))
+		if ammo_id == "":
+			_no_resource_feedback("Sem munição!")
+			_attack_cd = 0.25   # brief cooldown so we don't spam the toast every frame
+			return
+	if is_magic:
+		var cost := int(d.get("mana_cost", 0))
+		if mana < cost:
+			_no_resource_feedback("Mana insuficiente!")
+			_attack_cd = 0.25
+			return
+
 	_attack_cd = float(d.get("attack_speed", 0.4))
 	_attack_t = 0.3   # drive attack animation
 	Events.player_attack.emit()
+
 	var base_dmg := int(d.get("damage", 10)) + _level_damage_bonus()
-	var crit := randf() < CRIT_CHANCE
+	# --- ADDED: Combat & Classes wave --- ammo bonus + class buff damage multipliers.
+	var ammo_def := {}
+	if ammo_id != "":
+		ammo_def = Items.get_item(ammo_id)
+		base_dmg += int(ammo_def.get("proj_bonus", 0))
+	var dmg_mult := 1.0
+	if buffs:
+		if is_magic:
+			dmg_mult *= buffs.magic_mult()
+		elif d.get("ranged", false):
+			dmg_mult *= buffs.ranged_mult()
+	base_dmg = int(round(float(base_dmg) * dmg_mult))
+
+	# Crit chance (base + accessory crit_bonus).
+	var crit_chance := CRIT_CHANCE
+	if equipment: crit_chance += equipment.crit_bonus()
+	var crit := randf() < crit_chance
 	var dmg := int(round(base_dmg * (CRIT_MULT if crit else 1.0)))
 
 	if d.get("ranged", false):
-		_fire_projectile(d, dmg, crit)
+		# Consume the resource now that the shot is firing.
+		if is_magic:
+			mana = maxi(0, mana - int(d.get("mana_cost", 0)))
+			Events.mana_changed.emit(mana, effective_max_mana())
+		elif ammo_id != "":
+			inventory.remove_item(ammo_id, 1)
+		_fire_projectile(d, dmg, crit, ammo_def)
 		return
 
 	var center := global_position + Vector2(W * 0.5 + _facing * 12.0, H * 0.4)
@@ -637,20 +769,47 @@ func _try_attack() -> void:
 			Events.player_crit.emit(center)
 
 
-func _fire_projectile(d: Dictionary, dmg: int, crit: bool) -> void:
+func _fire_projectile(d: Dictionary, dmg: int, crit: bool, ammo_def: Dictionary = {}) -> void:
 	var origin := global_position + Vector2(W * 0.5, H * 0.4)
 	var dir := get_global_mouse_position() - origin
 	if dir.length() < 1.0:
 		dir = Vector2(_facing, 0)
 	dir = dir.normalized()
 	_facing = signi(int(signf(dir.x))) if dir.x != 0.0 else _facing
+	# --- ADDED: Combat & Classes wave --- ammo can boost speed and recolor the shot.
+	var speed := float(d.get("proj_speed", 340.0)) + float(ammo_def.get("proj_speed", 0.0))
+	var col: Color = d.get("proj_color", Color(1.0, 0.9, 0.4))
+	if ammo_def.has("proj_color"):
+		col = ammo_def["proj_color"]
 	var proj := Projectile.new()
-	proj.setup(origin, dir * float(d.get("proj_speed", 340.0)), dmg, _chunk_manager,
-		d.get("proj_color", Color(1.0, 0.9, 0.4)), false)
+	proj.setup(origin, dir * speed, dmg, _chunk_manager, col, false)
 	proj.crit = crit
 	get_parent().add_child(proj)
+	AudioManager.play_sfx("projectile")   # --- ADDED: UX polish wave (audio hook) ---
 	if crit:   # --- ADDED: gamefeel ---
 		Events.player_crit.emit(origin)
+
+
+# --- ADDED: Combat & Classes wave ───────────────────────────────────────────
+## Returns the inventory item id of the first matching ammo (by ammo_kind),
+## or "" if none. Picks the worst-stacked match first isn't important here; we
+## just grab any matching ammo so the player burns through what they have.
+func _find_ammo(kind: String) -> String:
+	if inventory == null or kind == "":
+		return ""
+	for s in inventory.slots:
+		if s["id"] == "":
+			continue
+		var def := Items.get_item(s["id"])
+		if def.get("type", "") == Items.TYPE_AMMO and String(def.get("ammo_kind", "")) == kind:
+			return s["id"]
+	return ""
+
+
+## Lightweight feedback when a ranged/magic attack can't fire (no ammo / no mana).
+## Reuses the toast bus + a UI sound; throttled by the brief cooldown in caller.
+func _no_resource_feedback(msg: String) -> void:
+	Events.toast.emit(msg, Color("#ffaa44"))
 
 
 ## Brief freeze-frame on landing a hit — cheap, high-impact combat juice.
@@ -672,12 +831,50 @@ func _exit_tree() -> void:
 func _do_mine(target: Vector2i, block_id: int) -> void:
 	_chunk_manager.set_block(target.x, target.y, Blocks.AIR)
 	Progression.record_block_mined()
+	var pos := Vector2(
+		target.x * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
+		target.y * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5)
+	# --- ADDED: World & Exploration wave --- pots roll a loot table instead of dropping themselves
+	if block_id == Blocks.POT:
+		if _drop_manager != null:
+			for entry in _roll_pot_loot(target.y):
+				_drop_manager.spawn(entry[0], entry[1], pos)
+		return
 	var drop := Blocks.get_drop(block_id)
 	if drop != "" and _drop_manager != null:
-		var pos := Vector2(
-			target.x * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
-			target.y * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5)
 		_drop_manager.spawn(drop, 1, pos)
+
+
+# --- ADDED: World & Exploration wave ────────────────────────────────────────
+## Rolls a small Terraria-style pot loot table. Returns Array of [item_id, count].
+## Deeper pots have a slightly better chance at the rarer rolls.
+func _roll_pot_loot(by: int) -> Array:
+	var depth := 0
+	if _chunk_manager != null and _chunk_manager._generator != null:
+		depth = by - _chunk_manager._generator.get_surface_row(
+			int(global_position.x / Blocks.BLOCK_SIZE))
+	var deep := clampf(float(depth) / 200.0, 0.0, 1.0)   # 0 near surface → 1 deep
+	var out := []
+	# Coins are the common base reward, scaling slightly with depth.
+	out.append(["coin", randi_range(2, 8) + int(deep * 12.0)])
+	var r := randf()
+	if r < 0.34:
+		out.append(["torch", randi_range(1, 4)])
+	elif r < 0.58:
+		out.append(["health_potion", 1])
+	elif r < 0.74:
+		out.append(["copper_ore", randi_range(2, 5)])
+	elif r < 0.84 and deep > 0.25:
+		out.append(["iron_ore", randi_range(2, 5)])
+	elif r < 0.90 and deep > 0.4:
+		out.append(["silver_ore", randi_range(2, 4)])
+	elif r < 0.94:
+		var potions := ["potion_speed", "potion_defense", "potion_mining", "potion_regen"]
+		out.append([potions[randi() % potions.size()], 1])
+	# Rare bonus roll, more likely the deeper you are.
+	if randf() < 0.08 + deep * 0.12:
+		out.append(["crystal_fragment", randi_range(1, 2)])
+	return out
 
 
 func _do_place(target: Vector2i) -> void:

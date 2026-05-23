@@ -44,12 +44,24 @@ func _build() -> void:
 	dim.color = Color(0, 0, 0, 0.6)
 	_root.add_child(dim)
 
+	# Framed panel centred on screen so the menu reads as a deliberate card.
+	var frame := PanelContainer.new()
+	frame.set_anchors_preset(Control.PRESET_CENTER)
+	var fst := StyleBoxFlat.new()
+	fst.bg_color = Color(0.07, 0.09, 0.15, 0.96)
+	fst.set_corner_radius_all(14)
+	fst.set_border_width_all(2)
+	fst.border_color = Color(0.4, 0.6, 1.0, 0.5)
+	fst.set_content_margin_all(24)
+	fst.shadow_color = Color(0, 0, 0, 0.5)
+	fst.shadow_size = 10
+	frame.add_theme_stylebox_override("panel", fst)
+	_root.add_child(frame)
+
 	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.position = Vector2(-110, -110)
-	box.custom_minimum_size = Vector2(220, 0)
+	box.custom_minimum_size = Vector2(240, 0)
 	box.add_theme_constant_override("separation", 12)
-	_root.add_child(box)
+	frame.add_child(box)
 
 	var title := Label.new()
 	title.text = "PAUSADO"
@@ -77,6 +89,21 @@ func _button(text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(220, 44)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.add_theme_font_size_override("font_size", 17)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.10, 0.12, 0.20, 0.90)
+	normal.set_corner_radius_all(6)
+	normal.set_border_width_all(1)
+	normal.border_color = Color(0.4, 0.6, 1.0, 0.4)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.18, 0.26, 0.46, 0.97)
+	hover.set_border_width_all(2)
+	hover.border_color = Color("#88bbff")
+	b.add_theme_stylebox_override("normal", normal)
+	b.add_theme_stylebox_override("hover", hover)
+	b.add_theme_stylebox_override("pressed", hover)
+	b.add_theme_stylebox_override("focus", hover)
 	b.pressed.connect(cb)
 	return b
 

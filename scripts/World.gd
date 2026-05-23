@@ -99,10 +99,12 @@ func save_game() -> void:
 		"progression": {
 			"reputation": Progression.reputation, "boss_count": Progression.boss_count,
 			"max_depth": Progression.max_depth, "blocks_mined": Progression.blocks_mined,
-			"play_time": Progression.play_time,
+			"play_time": Progression.play_time, "hardmode": Progression.hardmode,
 		},
 		"quests": { "current": _quests.current_id, "level": _quests.level, "xp": _quests.xp },
 		"chests": _chests.to_data(),
+		# --- ADDED: NPCs, Housing & Economy wave --- which townsfolk have moved in.
+		"npcs": _npcs.get_state(),
 	}
 	SaveSystem.save(data)
 	Events.toast.emit("Jogo salvo!", Color("#88ff88"))
@@ -129,6 +131,8 @@ func apply_save(data: Dictionary) -> void:
 	Progression.max_depth    = int(pr.get("max_depth", 0))
 	Progression.blocks_mined = int(pr.get("blocks_mined", 0))
 	Progression.play_time    = float(pr.get("play_time", 0.0))
+	# Hardmode defaults false for pre-hardmode saves.
+	Progression.hardmode     = bool(pr.get("hardmode", false))
 
 	var q: Dictionary = data.get("quests", {})
 	_quests.current_id = q.get("current", "first_ore")
@@ -136,6 +140,12 @@ func apply_save(data: Dictionary) -> void:
 	_quests.xp         = int(q.get("xp", 0))
 
 	_chests.from_data(data.get("chests", []))
+
+	# --- ADDED: NPCs, Housing & Economy wave --- restore townsfolk that moved in.
+	# Chunks are reloaded just below, but apply_state has a fallback placement so
+	# NPCs are re-spawned regardless of whether their house is loaded yet.
+	if _npcs != null:
+		_npcs.apply_state(data.get("npcs", {}))
 
 	var ch := {}
 	for entry in data.get("changes", []):
@@ -226,13 +236,52 @@ func _on_loot_chest(pos: Vector2i) -> void:
 		extras = [["copper_ore", 4, 10], ["torch", 3, 8], ["health_potion", 1, 2], ["wood", 5, 12]]
 	elif depth < 90:
 		_chests.add(pos, "coin", randi_range(15, 30))
-		extras = [["iron_ore", 4, 10], ["health_potion", 1, 3], ["crystal_fragment", 1, 2], ["copper_ore", 6, 12]]
+		extras = [["iron_ore", 4, 10], ["silver_ore", 3, 8], ["health_potion", 1, 3], ["crystal_fragment", 1, 2], ["copper_ore", 6, 12]]
 	else:
 		_chests.add(pos, "coin", randi_range(30, 60))
-		extras = [["gold_ore", 4, 10], ["advanced_iron", 2, 5], ["health_potion", 2, 4], ["crystal_fragment", 2, 4]]
+		extras = [["gold_ore", 4, 10], ["silver_ore", 4, 9], ["advanced_iron", 2, 5], ["health_potion", 2, 4], ["crystal_fragment", 2, 4]]
 	for _i in range(randi_range(1, 3)):
 		var e: Array = extras[randi() % extras.size()]
 		_chests.add(pos, e[0], randi_range(int(e[1]), int(e[2])))
+	# --- ADDED: World & Exploration wave ---
+	# Rare "treasure" roll: deeper chests occasionally hold a piece of good gear,
+	# an accessory, a permanent upgrade, or premium potions. Common case is filler.
+	_maybe_add_chest_treasure(pos, depth)
+
+
+## Rolls a single uncommon-to-rare bonus item scaled by depth. Kept sparse so
+## crafting still matters; better tables only unlock as the player digs deeper.
+func _maybe_add_chest_treasure(pos: Vector2i, depth: int) -> void:
+	var pool : Array          # each entry: [item_id, count, weight]
+	if depth < 30:
+		pool = [["potion_speed", 1, 4], ["potion_mining", 1, 4], ["speed_boots", 1, 1]]
+		if randf() > 0.45:
+			return            # surface chests usually just have filler
+	elif depth < 90:
+		pool = [["silver_pickaxe", 1, 2], ["silver_sword", 1, 2], ["grappling_hook", 1, 2],
+				["miner_charm", 1, 1], ["potion_defense", 2, 3], ["potion_regen", 2, 3]]
+		if randf() > 0.5:
+			return
+	else:
+		pool = [["silver_pickaxe", 1, 2], ["silver_sword", 1, 2], ["grappling_hook", 1, 2],
+				["life_crystal", 1, 1], ["mana_crystal", 1, 1], ["speed_boots", 1, 2],
+				["miner_charm", 1, 2], ["gold_ore", 8, 3], ["potion_regen", 3, 3]]
+		# --- ADDED: Bosses & Hardmode wave --- the endgame summon idol can also be
+		# found (rarely) in the deepest chests, not only crafted.
+		if depth >= 150:
+			pool.append(["flesh_idol", 1, 1])
+		if randf() > 0.65:
+			return
+	# Weighted pick.
+	var total := 0
+	for e in pool:
+		total += int(e[2])
+	var roll := randi() % total
+	for e in pool:
+		roll -= int(e[2])
+		if roll < 0:
+			_chests.add(pos, e[0], int(e[1]))
+			return
 
 
 func _on_block_placed_world(pos: Vector2i, id: int) -> void:
@@ -343,7 +392,7 @@ func _setup_screenfx() -> void:
 ## few seconds. Controls are also always available in the pause menu (Esc).
 func _setup_onboarding() -> void:
 	var a := OS.get_cmdline_user_args()
-	if "shot" in a or "play" in a or "qa" in a or "gallery" in a:
+	if "shot" in a or "play" in a or "qa" in a or "gallery" in a or "find" in a or "map" in a or "town" in a or "combat" in a or "invui" in a:
 		return   # keep capture / demo / QA shots unobstructed
 	var layer := CanvasLayer.new()
 	layer.layer = 9

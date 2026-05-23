@@ -6,7 +6,8 @@
 class_name Equipment
 extends RefCounted
 
-const SLOTS := ["head", "chest", "legs", "accessory1", "accessory2"]
+# --- ADDED: Combat & Classes wave --- third accessory slot ("accessory3").
+const SLOTS := ["head", "chest", "legs", "accessory1", "accessory2", "accessory3"]
 
 var worn : Dictionary = {}     # slot_key → item_id ("" = empty)
 var _inventory : Inventory
@@ -31,7 +32,12 @@ func equip(item_id: String) -> bool:
 
 	var slot_key := slot_kind
 	if slot_kind == "accessory":
-		slot_key = "accessory1" if worn["accessory1"] == "" else "accessory2"
+		# --- ADDED: Combat & Classes wave --- fill first empty accessory slot (1→2→3).
+		slot_key = "accessory3"
+		for acc in ["accessory1", "accessory2", "accessory3"]:
+			if worn[acc] == "":
+				slot_key = acc
+				break
 
 	# Swap: remove new from inventory, return old to inventory
 	_inventory.remove_item(item_id, 1)
@@ -68,3 +74,9 @@ func total_defense() -> int:    return int(_sum("defense"))
 func max_hp_bonus() -> int:     return int(_sum("maxhp_bonus"))
 func move_bonus() -> float:     return _sum("move_bonus")
 func mine_bonus() -> float:     return _sum("mine_bonus")
+# --- ADDED: Combat & Classes wave --- new accessory effect aggregations.
+func mana_bonus() -> int:        return int(_sum("mana_bonus"))
+func mana_regen_bonus() -> float: return _sum("mana_regen_bonus")
+func crit_bonus() -> float:      return _sum("crit_bonus")
+func jump_bonus() -> float:      return _sum("jump_bonus")
+func regen_bonus() -> float:     return _sum("regen")

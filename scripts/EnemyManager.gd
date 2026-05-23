@@ -50,7 +50,9 @@ func _is_night() -> bool:
 
 
 func _try_spawn() -> void:
-	if _enemy_count() >= MAX_ENEMIES:
+	# Hardmode allows a couple more enemies on screen at once for extra pressure.
+	var cap := MAX_ENEMIES + (3 if Progression.hardmode else 0)
+	if _enemy_count() >= cap:
 		return
 
 	var pbx := floori(player.global_position.x / Blocks.BLOCK_SIZE)
@@ -64,12 +66,21 @@ func _try_spawn() -> void:
 	var below := pby - surf
 	var underworld_row := int(WorldGenerator.WORLD_HEIGHT * 0.82)
 
+	# --- ADDED: Bosses & Hardmode wave ---
+	# In hardmode, surface roster gains tougher monsters (and they can appear by
+	# day), and underground/cave pools mix in heavier variants. HP/damage scaling
+	# itself lives in Enemy._configure (applied to every spawn).
+	var hard := Progression.hardmode
+
 	if below < 10:
-		# Surface: slimes/zombies at night only
-		if not _is_night():
+		# Surface: night only, unless hardmode (then occasional daytime raids).
+		if not _is_night() and not (hard and randf() < 0.5):
 			return
 		if chunk_manager.get_block(bx, surf - 1) == Blocks.AIR:
-			_spawn(["slime", "zombie"][randi() % 2], bx, surf - 1)
+			var surf_pool: Array = ["slime", "zombie"]
+			if hard:
+				surf_pool = ["zombie", "crystal_spider", "cyber_infiltrator", "caster", "fire_demon"]
+			_spawn(surf_pool[randi() % surf_pool.size()], bx, surf - 1)
 	else:
 		# Underground: find an air pocket near the player's depth
 		var by := pby + randi_range(-4, 4)
@@ -78,6 +89,9 @@ func _try_spawn() -> void:
 		var kind: String
 		if by >= underworld_row:
 			kind = ["fire_demon", "scrap_sentinel"][randi() % 2]
+		elif hard:
+			# Cave pool in hardmode skews toward the dangerous variants.
+			kind = ["crystal_spider", "cyber_infiltrator", "caster", "fire_demon", "scrap_sentinel"][randi() % 5]
 		else:
 			kind = ["bat", "crystal_spider", "cyber_infiltrator", "caster"][randi() % 4]
 		_spawn(kind, bx, by)

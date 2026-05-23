@@ -25,6 +25,9 @@ signal enemy_killed(kind: String)
 signal boss_defeated(boss_id: String)
 signal boss_spawned(boss_name: String, max_hp: int)
 signal boss_health(current: int, maximum: int)
+# --- ADDED: Bosses & Hardmode wave --- emitted once when the world enters hardmode
+# (the endgame "Devorador de Mundos" / flesh-wall boss has been defeated).
+signal hardmode_started
 
 # ── World ─────────────────────────────────────────────────────────────────────
 signal block_broken(world_pos: Vector2i, block_id: int)
@@ -40,6 +43,13 @@ signal selected_slot_changed(slot_index: int)
 
 # ── UI feedback ───────────────────────────────────────────────────────────────
 signal toast(text: String, color: Color)
+
+# --- ADDED: NPCs, Housing & Economy wave ─────────────────────────────────────
+# Emitted when a townsfolk NPC moves into the village (condition + housing met).
+signal npc_arrived(npc_type: String, npc_name: String)
+# Emitted on any shop transaction so SFX/quests can react. delta_coins is the
+# net coin change for the player (negative = bought, positive = sold/healed cost).
+signal shop_transaction(npc_type: String, item_id: String, delta_coins: int)
 
 # ── Juice (particles + audio) ─────────────────────────────────────────────────
 signal hit_fx(world_pos: Vector2, color: Color)

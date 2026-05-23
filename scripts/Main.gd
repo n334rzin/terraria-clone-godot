@@ -30,7 +30,302 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "gallery":
 		_run_gallery(args)
 		return
+	if args.size() > 0 and args[0] == "map":
+		_run_map(args)
+		return
+	if args.size() > 0 and args[0] == "find":
+		_run_find(args)
+		return
+	if args.size() > 0 and args[0] == "combat":
+		_run_combat(args)
+		return
+	if args.size() > 0 and args[0] == "town":
+		_run_town(args)
+		return
+	if args.size() > 0 and args[0] == "invui":
+		_run_invui(args)
+		return
 	_show_menu()
+
+
+## Opens the inventory + crafting UI with a sample loadout and a tooltip showing,
+## so the UX/crafting/tooltip polish can be reviewed visually.
+## Run WITHOUT --headless:  -- invui [seed]
+func _run_invui(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0
+	await _settle(20)
+	var inv = _world._inventory
+	# A varied loadout so tooltips/rarity colours and craft have/need read clearly.
+	for entry in [["iron_sword", 1], ["energy_staff", 1], ["gold_pickaxe", 1],
+			["health_potion", 8], ["wood", 60], ["iron_ore", 12], ["coin", 240],
+			["copper_chest", 1], ["torch", 30], ["lore_tablet", 1], ["stone", 99]]:
+		inv.add_item(entry[0], entry[1])
+	var ui = _world._inv_ui
+	ui._toggle()                       # open the panel
+	await _settle(6)
+	ui._show_tooltip("iron_sword", Vector2(360, 250))   # force a rich tooltip
+	await _settle(6)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir + "/invui.png"
+	get_viewport().get_texture().get_image().save_png(path)
+	print("CAPTURE invui -> %s abs=%s" % [path, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Wide surface shot of the spawn area so the assistant can see the NPC village,
+## starter huts and townsfolk at once. Run WITHOUT --headless: -- town [seed] [zoom]
+func _run_town(args: Array) -> void:
+	var seed_v : int   = int(args[1]) if args.size() > 1 else 7
+	var zoom   : float = float(args[2]) if args.size() > 2 else 0.55
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0
+	await _settle(40)   # let villagers build huts / NPCs arrive
+	if _world._camera:
+		_world._camera.zoom = Vector2(zoom, zoom)
+		_world._camera.position_smoothing_enabled = false
+	await _settle(20)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir + "/town.png"
+	get_viewport().get_texture().get_image().save_png(path)
+	# Tally townsfolk + house-ish blocks near spawn for a self-reporting signal.
+	var npc_count := get_tree().get_nodes_in_group("npcs").size()
+	var cm = _world._chunk_manager
+	var bs := Blocks.BLOCK_SIZE
+	var sx := int(_world._spawn_pos.x / bs)
+	var sy := int(_world._spawn_pos.y / bs)
+	var huts := { "plank": 0, "workbench": 0, "chest": 0, "torch": 0, "wood": 0 }
+	for by in range(sy - 30, sy + 12):
+		for dx in range(-90, 91):
+			match cm.get_block(sx + dx, by):
+				Blocks.PLANK:       huts["plank"] += 1
+				Blocks.WORKBENCH:   huts["workbench"] += 1
+				Blocks.CHEST:       huts["chest"] += 1
+				Blocks.TORCH_BLOCK: huts["torch"] += 1
+				Blocks.WOOD:        huts["wood"] += 1
+	print("TOWN seed=%d npcs=%d hutblocks=%s abs=%s" % [seed_v, npc_count, str(huts), ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Behavioural test for the Combat & Classes wave: grants weapons/ammo, fires
+## them, and asserts ammo/mana are consumed, projectiles spawn, and the campfire
+## cozy-fire buff applies. Prints COMBAT_TEST lines. Headless is fine.
+func _run_combat(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0
+	var player = _world.get_player()
+	var inv = player.inventory
+	await _settle(20)
+	var report: Array = []
+
+	# 1) RANGED with ammo — expect 1 arrow consumed + 1 projectile fired.
+	inv.add_item("bow", 1)
+	inv.add_item("wooden_arrow", 10)
+	_select(inv, "bow")
+	var arrows0: int = inv.count_item("wooden_arrow")
+	var proj0 := _count_projectiles()
+	player._attack_cd = 0.0
+	player._try_attack()
+	await _settle(4)
+	report.append("RANGED+ammo: arrows %d->%d (want -1), projectiles %d->%d (want +1)"
+		% [arrows0, inv.count_item("wooden_arrow"), proj0, _count_projectiles()])
+
+	# 2) RANGED without ammo — expect NO new projectile.
+	inv.remove_item("wooden_arrow", inv.count_item("wooden_arrow"))
+	player._attack_cd = 0.0
+	var proj1 := _count_projectiles()
+	player._try_attack()
+	await _settle(4)
+	report.append("RANGED no-ammo: arrows=%d, projectiles %d->%d (want +0)"
+		% [inv.count_item("wooden_arrow"), proj1, _count_projectiles()])
+
+	# 3) MAGIC with mana — expect mana drained by the staff's cost (6).
+	inv.add_item("energy_staff", 1)
+	_select(inv, "energy_staff")
+	player.mana = player.effective_max_mana()
+	player._attack_cd = 0.0
+	var mana0: int = player.mana
+	var proj2 := _count_projectiles()
+	player._try_attack()
+	await _settle(4)
+	report.append("MAGIC+mana: mana %d->%d (want -6), projectiles %d->%d (want +1)"
+		% [mana0, player.mana, proj2, _count_projectiles()])
+
+	# 4) MAGIC without enough mana — expect NO new projectile.
+	player.mana = 1
+	player._attack_cd = 0.0
+	var proj3 := _count_projectiles()
+	player._try_attack()
+	await _settle(4)
+	report.append("MAGIC low-mana: mana=1, projectiles %d->%d (want +0)"
+		% [proj3, _count_projectiles()])
+
+	# 5) CAMPFIRE — place one under the player and expect the cozy_fire buff.
+	var bs := Blocks.BLOCK_SIZE
+	var bx := int(player.global_position.x / bs)
+	var by := int(player.global_position.y / bs)
+	_world._chunk_manager.set_block(bx, by + 2, Blocks.CAMPFIRE)
+	await _settle(60)   # cozy scan runs every ~0.4s
+	report.append("CAMPFIRE: cozy_fire active=%s (want true)" % str(player.buffs.has("cozy_fire")))
+
+	for line in report:
+		print("COMBAT_TEST | " + line)
+	get_tree().quit()
+
+
+## Sets the selected hotbar index to the slot holding `id` (direct, bypassing the
+## hotbar clamp so the test works wherever add_item placed the item).
+func _select(inv, id: String) -> void:
+	for i in range(inv.slots.size()):
+		if inv.slots[i]["id"] == id:
+			inv.selected = i
+			return
+
+
+func _count_projectiles() -> int:
+	var n := 0
+	if _world == null:
+		return 0
+	for c in _world.get_children():
+		if c is Projectile:
+			n += 1
+	return n
+
+
+## Locates a generated feature (water / lava / pot / silver) in the REAL rendered
+## world, teleports the player next to it and captures it lit by the carry-light,
+## so the assistant can see how the new tiles actually render. Run WITHOUT
+## --headless:  godot --path . -- find <water|lava|pot|silver> [seed]
+func _run_find(args: Array) -> void:
+	var what   : String = args[1] if args.size() > 1 else "water"
+	var seed_v : int    = int(args[2]) if args.size() > 2 else 7
+	var target := Blocks.WATER
+	match what:
+		"lava":   target = Blocks.LAVA
+		"pot":    target = Blocks.POT
+		"silver": target = Blocks.SILVER_ORE
+		_:        target = Blocks.WATER
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs)
+	var surf := gen.get_surface_row(px)
+	# March the player downward in steps so chunks generate, scanning each band.
+	var found := Vector2i(-1, -1)
+	var depth := 14
+	while depth < 220 and found.x < 0:
+		player.global_position = Vector2(px * bs + 8, (surf + depth) * bs)
+		player.velocity = Vector2.ZERO
+		await _settle(20)
+		for by in range(surf + depth - 20, surf + depth + 60):
+			for dx in range(-48, 49):
+				if cm.get_block(px + dx, by) == target:
+					found = Vector2i(px + dx, by)
+					break
+			if found.x >= 0:
+				break
+		depth += 60
+	if found.x < 0:
+		print("FIND %s: none near column %d (seed %d)" % [what, px, seed_v])
+		get_tree().quit()
+		return
+	# Carve a viewing chamber around the feature. Only SOLID stone is removed, so
+	# non-solid features (water/lava/pots) survive untouched; we also explicitly
+	# preserve the found tile itself (matters for solid features like silver ore).
+	for dy in range(-6, 3):
+		for dx in range(-7, 8):
+			if dx == 0 and dy == 0:
+				continue
+			if cm.get_block(found.x + dx, found.y + dy) == target:
+				continue
+			if Blocks.is_solid(cm.get_block(found.x + dx, found.y + dy)):
+				cm.set_block(found.x + dx, found.y + dy, Blocks.AIR)
+	player.global_position = Vector2((found.x - 5) * bs + 8, (found.y - 4) * bs)
+	player.velocity = Vector2.ZERO
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.6, 2.6)
+	await _settle(20)
+	# Force full brightness for the capture: caves are intentionally dark in play,
+	# but for inspecting tile art we want the feature clearly lit.
+	if _world._lighting:
+		_world._lighting.set_process(false)
+		for c in _world._lighting.get_children():
+			if c is CanvasModulate:
+				c.color = Color(1, 1, 1)
+	await _settle(20)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir + "/find_" + what + ".png"
+	get_viewport().get_texture().get_image().save_png(path)
+	print("FIND %s -> block (%d,%d) abs=%s" % [what, found.x, found.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Generation map — renders a vertical slice of the world (surface → bottom) with
+## one coloured pixel per block, so the assistant can SEE ores, liquids, caves and
+## pots across the whole depth at once.  Run headless is fine: -- map [seed] [width]
+func _run_map(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 12345
+	var width  : int = int(args[2]) if args.size() > 2 else 256
+	var gen := WorldGenerator.new(seed_v)
+	var h := WorldGenerator.WORLD_HEIGHT
+	var cs := WorldGenerator.CHUNK_SIZE
+	var cx := WorldGenerator.WORLD_WIDTH / 2
+	var x0 := cx - width / 2
+	# Build the same chunk pipeline ChunkManager applies, into a local dict.
+	var chunks := {}
+	var cy_max := int(ceil(float(h) / cs))
+	var cx_lo := int(floor(float(x0) / cs))
+	var cx_hi := int(floor(float(x0 + width - 1) / cs))
+	for cy in range(cy_max):
+		for cxk in range(cx_lo, cx_hi + 1):
+			var cp := Vector2i(cxk, cy)
+			var d := gen.generate_chunk(cp)
+			gen.place_trees(cp, d)
+			gen.place_liquids(cp, d)
+			gen.place_pots(cp, d)
+			chunks[cp] = d
+	var img := Image.create(width, h, false, Image.FORMAT_RGBA8)
+	for by in range(h):
+		for ix in range(width):
+			var bx := x0 + ix
+			var cp := Vector2i(floori(float(bx) / cs), floori(float(by) / cs))
+			var lx := bx - cp.x * cs
+			var ly := by - cp.y * cs
+			var id: int = chunks[cp][ly * cs + lx] if chunks.has(cp) else Blocks.AIR
+			var col: Color = Blocks.DATA[id]["color"] if Blocks.DATA.has(id) else Color.MAGENTA
+			if id == Blocks.AIR:
+				col = Color(0.05, 0.06, 0.12)   # dark backdrop for empty/cave space
+			else:
+				col.a = 1.0
+			img.set_pixel(ix, by, col)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir + "/map.png"
+	var err := img.save_png(path)
+	# Tally interesting blocks so the run is self-reporting even before I view it.
+	var counts := { "silver": 0, "water": 0, "lava": 0, "obsidian": 0, "pot": 0, "gold": 0, "iron": 0, "chest": 0 }
+	for cp in chunks:
+		for v in chunks[cp]:
+			match v:
+				Blocks.SILVER_ORE: counts["silver"] += 1
+				Blocks.WATER:      counts["water"]  += 1
+				Blocks.LAVA:       counts["lava"]   += 1
+				Blocks.OBSIDIAN:   counts["obsidian"] += 1
+				Blocks.POT:        counts["pot"]    += 1
+				Blocks.GOLD_ORE:   counts["gold"]   += 1
+				Blocks.IRON_ORE:   counts["iron"]   += 1
+				Blocks.CHEST:      counts["chest"]  += 1
+	print("MAP %s (err=%d) abs=%s" % [Vector2i(width, h), err, ProjectSettings.globalize_path(path)])
+	print("MAP_COUNTS %s" % counts)
+	get_tree().quit()
 
 
 ## Entity gallery — spawns one of every enemy on a flat lit platform so the
@@ -98,7 +393,7 @@ func _run_qa(args: Array) -> void:
 
 	player.global_position = Vector2(px * bs + 8, (gen.get_surface_row(px) - 3) * bs)
 	await _settle(50)
-	for bid in ["probe", "golem", "eye"]:
+	for bid in ["probe", "golem", "eye", "flesh_wall"]:
 		for b in get_tree().get_nodes_in_group("bosses"):
 			b.queue_free()
 		await _settle(6)

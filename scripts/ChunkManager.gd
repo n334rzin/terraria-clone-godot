@@ -198,7 +198,8 @@ func _make_normal_image(block_id: int, variant: int = 0) -> Image:
 # ── Procedural block textures ─────────────────────────────────────────────────
 
 const _STONE_GRAY := Color("#6e6e6e")
-const _ORES := [Blocks.COAL, Blocks.COPPER_ORE, Blocks.IRON_ORE, Blocks.GOLD_ORE]
+const _ORES := [Blocks.COAL, Blocks.COPPER_ORE, Blocks.IRON_ORE, Blocks.GOLD_ORE, Blocks.SILVER_ORE,
+	Blocks.MITHRIL_ORE, Blocks.ADAMANTITE_ORE]   # --- ADDED: Bosses & Hardmode wave ---
 
 func _shade(c: Color, amt: float) -> Color:
 	return Color(clampf(c.r + amt, 0, 1), clampf(c.g + amt, 0, 1), clampf(c.b + amt, 0, 1), c.a)
@@ -234,11 +235,13 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 			var dirt := Color("#6a4420")
 			for y in range(4, S):
 				for x in range(S):
-					img.set_pixel(x, y, _shade(dirt, rng.randf_range(-0.06, 0.06)))
-			# bright grass crown on top + irregular blades poking into the dirt
+					# Gently darken toward the bottom so stacked dirt reads with depth.
+					var depth_shade := -0.04 * (float(y - 4) / float(S - 4))
+					img.set_pixel(x, y, _shade(dirt, rng.randf_range(-0.06, 0.06) + depth_shade))
+			# bright sunlit grass crown on top + irregular blades poking into the dirt
 			for x in range(S):
-				img.set_pixel(x, 0, _shade(base, 0.10))
-				img.set_pixel(x, 1, _shade(base, 0.04))
+				img.set_pixel(x, 0, _shade(base, 0.20))   # bright top-lit rim
+				img.set_pixel(x, 1, _shade(base, 0.10))
 				var bl := rng.randi_range(2, 5)
 				for y in range(2, bl):
 					img.set_pixel(x, y, _shade(base, rng.randf_range(-0.04, 0.06)))
@@ -248,9 +251,16 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 				var py := rng.randi_range(1, S - 2)
 				img.set_pixel(px, py, _shade(base, -0.12))
 		Blocks.STONE, Blocks.DEEPSTONE:
-			_draw_cracks(img, rng, _shade(base, -0.16), 3)
-			for _i in range(rng.randi_range(6, 10)):   # light flecks
-				img.set_pixel(rng.randi_range(0, S - 1), rng.randi_range(0, S - 1), _shade(base, 0.10))
+			_draw_cracks(img, rng, _shade(base, -0.18), 3)
+			# A couple of larger dark cavities give stone a chiselled, rocky read.
+			for _i in range(rng.randi_range(1, 2)):
+				var cvx := rng.randi_range(2, S - 4)
+				var cvy := rng.randi_range(2, S - 4)
+				for yy in range(cvy, mini(cvy + 3, S)):
+					for xx in range(cvx, mini(cvx + 3, S)):
+						img.set_pixel(xx, yy, _shade(img.get_pixel(xx, yy), -0.10))
+			for _i in range(rng.randi_range(6, 10)):   # light flecks (mica glint)
+				img.set_pixel(rng.randi_range(0, S - 1), rng.randi_range(0, S - 1), _shade(base, 0.12))
 		Blocks.WOOD:
 			for gx in [3, 4, 10, 11]:
 				for y in range(S):
@@ -290,8 +300,13 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 						continue
 					if (xx - bx) * (xx - bx) + (yy - by) * (yy - by) <= rad * rad:
 						img.set_pixel(xx, yy, _shade(ore_col, rng.randf_range(-0.05, 0.10)))
-		for _i in range(rng.randi_range(2, 3)):          # glints
-			img.set_pixel(rng.randi_range(1, S - 2), rng.randi_range(1, S - 2), _shade(ore_col, 0.35))
+		for _i in range(rng.randi_range(2, 3)):          # bright metallic glints
+			var gx2 := rng.randi_range(1, S - 2)
+			var gy2 := rng.randi_range(1, S - 2)
+			img.set_pixel(gx2, gy2, _shade(ore_col, 0.45))
+			# tiny white specular dot beside the glint for a faceted, gemmy sparkle
+			if gx2 + 1 < S:
+				img.set_pixel(gx2 + 1, gy2, ore_col.lerp(Color(1, 1, 1), 0.7))
 
 	# Emissive blocks glow from a hot core fading outward.
 	if Blocks.is_emissive(block_id):
@@ -337,6 +352,8 @@ func _build_tilemap() -> void:
 func _generate_chunk(cp: Vector2i) -> void:
 	var chunk_data := _generator.generate_chunk(cp)
 	_generator.place_trees(cp, chunk_data)
+	_generator.place_liquids(cp, chunk_data)   # --- ADDED: World & Exploration wave ---
+	_generator.place_pots(cp, chunk_data)       # --- ADDED: World & Exploration wave ---
 	_data[cp] = chunk_data
 	# Re-apply any saved player changes that fall inside this chunk
 	if not changes.is_empty():

@@ -107,6 +107,8 @@ func _process(dt: float) -> void:
 			var leftover := _mgr.inventory.add_item(item_id, count)
 			if leftover <= 0:
 				Events.item_pickup.emit()
+				if item_id == "coin":   # --- ADDED: UX polish wave (audio hook) ---
+					AudioManager.play_sfx("coin")
 				queue_free()
 				return
 			count = leftover

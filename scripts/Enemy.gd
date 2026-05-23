@@ -66,6 +66,14 @@ func _configure() -> void:
 		_: # slime
 			hp = 30; damage = 8; speed = 62.0; flies = false
 			_color = Color("#4a8f2a"); w = 14; h = 12
+	# --- ADDED: Bosses & Hardmode wave ---
+	# Hardmode makes every enemy meaningfully tougher: ~80% more HP, ~45% more
+	# damage, and a touch faster. Tinted slightly red so the danger reads visually.
+	if Progression.hardmode:
+		hp     = int(round(hp * 1.8))
+		damage = int(round(damage * 1.45))
+		speed *= 1.12
+		_color = _color.lerp(Color("#ff3344"), 0.28)
 	max_hp = hp
 
 

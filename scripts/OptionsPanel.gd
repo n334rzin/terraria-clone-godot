@@ -61,6 +61,20 @@ func _build() -> void:
 	back.text = "VOLTAR"
 	back.custom_minimum_size = Vector2(220, 44)
 	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	back.add_theme_font_size_override("font_size", 17)
+	var nrm := StyleBoxFlat.new()
+	nrm.bg_color = Color(0.10, 0.12, 0.20, 0.90)
+	nrm.set_corner_radius_all(6)
+	nrm.set_border_width_all(1)
+	nrm.border_color = Color(0.4, 0.6, 1.0, 0.4)
+	var hov := nrm.duplicate() as StyleBoxFlat
+	hov.bg_color = Color(0.18, 0.26, 0.46, 0.97)
+	hov.set_border_width_all(2)
+	hov.border_color = Color("#88bbff")
+	back.add_theme_stylebox_override("normal", nrm)
+	back.add_theme_stylebox_override("hover", hov)
+	back.add_theme_stylebox_override("pressed", hov)
+	back.add_theme_stylebox_override("focus", hov)
 	back.pressed.connect(func(): closed.emit(); queue_free())
 	vb.add_child(back)
 

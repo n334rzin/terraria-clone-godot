@@ -12,6 +12,7 @@ var _player    : Player
 var _generator : WorldGenerator
 var _fireflies : CPUParticles2D
 var _embers    : CPUParticles2D
+var _motes      : CPUParticles2D   # drifting cave dust caught in the carry-light
 
 
 func setup(player: Player, gen: WorldGenerator) -> void:
@@ -22,8 +23,15 @@ func setup(player: Player, gen: WorldGenerator) -> void:
 func _ready() -> void:
 	_fireflies = _make_emitter(Color(1.0, 1.0, 0.5, 0.9), 18, Vector2(0, -6), 3.2, 3.0)
 	_embers    = _make_emitter(Color(1.0, 0.45, 0.15, 0.8), 14, Vector2(0, -32), 2.8, 2.2)
+	# Cave dust: pale, near-weightless flecks that drift slowly downward so caves
+	# feel like they have air in them. Soft alpha so they only show in lit areas.
+	_motes     = _make_emitter(Color(0.78, 0.84, 0.95, 0.35), 22, Vector2(0, 5), 5.0, 1.4)
+	_motes.initial_velocity_min = 1.0
+	_motes.initial_velocity_max = 7.0
+	_motes.emission_rect_extents = Vector2(300, 190)
 	add_child(_fireflies)
 	add_child(_embers)
+	add_child(_motes)
 
 
 func _make_emitter(col: Color, amount: int, gravity: Vector2, lifetime: float, scale: float) -> CPUParticles2D:
@@ -58,3 +66,7 @@ func _process(_dt: float) -> void:
 	var underworld_row := int(WorldGenerator.WORLD_HEIGHT * 0.82)
 	_fireflies.emitting = day_light < 0.35 and below < 6
 	_embers.emitting    = pby > underworld_row
+	# Dust motes live in ordinary caves (below the surface but above the
+	# underworld), where the carry-light catches them. Off on the surface and
+	# in hell (embers own that space).
+	_motes.emitting     = below > 8 and pby <= underworld_row

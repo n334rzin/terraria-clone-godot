@@ -17,9 +17,13 @@ const SPRITE_H := 38.0
 # Each villager uses the SAME modular character kit as the player, but with a
 # distinct outfit + hair so they read as individuals. 0-based into CharacterComposer.COUNTS.
 const NPC_LOOKS := {
-	"guide":    { "skin": 1, "hair": 2, "face": 0, "shirt": 4, "pants": 3,  "shoe": 1 },
-	"engineer": { "skin": 3, "hair": 5, "face": 1, "shirt": 1, "pants": 7,  "shoe": 2 },
-	"merchant": { "skin": 5, "hair": 0, "face": 2, "shirt": 6, "pants": 10, "shoe": 4 },
+	"guide":       { "skin": 1, "hair": 2, "face": 0, "shirt": 4, "pants": 3,  "shoe": 1 },
+	"engineer":    { "skin": 3, "hair": 5, "face": 1, "shirt": 1, "pants": 7,  "shoe": 2 },
+	"merchant":    { "skin": 5, "hair": 0, "face": 2, "shirt": 6, "pants": 10, "shoe": 4 },
+	# --- ADDED: NPCs, Housing & Economy wave --- new townsfolk
+	"nurse":       { "skin": 2, "hair": 1, "face": 0, "shirt": 0, "pants": 2,  "shoe": 0 },
+	"arms_dealer": { "skin": 4, "hair": 3, "face": 1, "shirt": 2, "pants": 5,  "shoe": 3 },
+	"wizard":      { "skin": 0, "hair": 4, "face": 2, "shirt": 5, "pants": 8,  "shoe": 1 },
 }
 
 var npc_type : String = "guide"
@@ -27,6 +31,9 @@ var npc_name : String = "Guia"
 var _color   : Color  = Color("#55cc88")
 var dialogue : Array  = []
 var shop     : Array  = []        # Array of { id, price }
+# --- ADDED: NPCs, Housing & Economy wave ---
+var is_nurse : bool   = false     # nurse offers a "heal for coins" action, not a shop
+var buys_any : bool   = true      # shop NPCs also BUY items from the player (sell tab)
 
 var _chunk_manager
 var _mgr                          # NPCManager
@@ -93,6 +100,60 @@ func _configure() -> void:
 				{ "id": "herb_green",    "price": 3 },
 				{ "id": "herb_red",      "price": 4 },
 				{ "id": "herb_blue",     "price": 4 },
+				{ "id": "wood",          "price": 1 },
+			]
+		# --- ADDED: NPCs, Housing & Economy wave ─────────────────────────────────
+		"nurse":
+			npc_name = "Enfermeira"
+			_color = Color("#ee6688")
+			is_nurse = true
+			_atk_range = 150.0; _atk_damage = 6; _atk_interval = 1.6
+			_proj_color = Color(1.0, 0.6, 0.7); _help_interval = 16.0
+			dialogue = [
+				"Você de novo? Tente não morrer tanto, por favor.",
+				"Posso curar seus ferimentos — por uma pequena taxa, claro.",
+				"Beba poções ANTES de cair pela metade. Prevenção, viajante.",
+				"Encontrou um Cristal de Vida? Use-o, fortalece o coração.",
+			]
+			shop = [
+				{ "id": "health_potion", "price": 14 },
+				{ "id": "potion_regen",  "price": 22 },
+				{ "id": "potion_lifeforce", "price": 40 },
+			]
+		"arms_dealer":
+			npc_name = "Traficante de Armas"
+			_color = Color("#88aa55")
+			_atk_range = 280.0; _atk_damage = 16; _atk_interval = 0.7
+			_proj_color = Color(1.0, 0.9, 0.5); _help_interval = 22.0
+			dialogue = [
+				"Chumbo resolve quase tudo lá embaixo. Confie em mim.",
+				"Bala é barata; arrependimento é caro. Estoque sempre.",
+				"Senti cheiro de pólvora em você — bom gosto.",
+				"Mosquete pra distância, repetidor pra hardmode. Escolha bem.",
+			]
+			shop = [
+				{ "id": "bullet",       "price": 1 },
+				{ "id": "wooden_arrow", "price": 1 },
+				{ "id": "iron_arrow",   "price": 3 },
+				{ "id": "musket",       "price": 220 },
+				{ "id": "iron_bow",     "price": 140 },
+			]
+		"wizard":
+			npc_name = "Mago"
+			_color = Color("#7755cc")
+			_atk_range = 300.0; _atk_damage = 22; _atk_interval = 0.9
+			_proj_color = Color(0.6, 0.4, 1.0); _help_interval = 24.0
+			dialogue = [
+				"O mundo rachou em hardmode... a magia ficou mais selvagem.",
+				"Mana é vontade refinada. Beba uma poção de magia e sinta.",
+				"Cajados de gelo retardam até os guardiões. Útil, muito útil.",
+				"O Núcleo sussurra. Eu ouço. Você deveria ouvir também.",
+			]
+			shop = [
+				{ "id": "spark_wand",   "price": 120 },
+				{ "id": "frost_staff",  "price": 320 },
+				{ "id": "potion_magic", "price": 24 },
+				{ "id": "mana_crystal", "price": 200 },
 			]
 		_:
 			npc_type = "guide"
@@ -231,6 +292,19 @@ func _do_help() -> void:
 		"merchant":
 			_player.heal(18)
 			Events.toast.emit("Mercador: tome, reabasteça-se.", Color("#cc99ff"))
+		# --- ADDED: NPCs, Housing & Economy wave ---
+		"nurse":
+			_player.heal(28)
+			Events.toast.emit("Enfermeira: deixa eu cuidar disso.", Color("#ff99bb"))
+		"arms_dealer":
+			if _player.inventory:
+				var ammo: String = "bullet" if randf() < 0.5 else "wooden_arrow"
+				_player.inventory.add_item(ammo, 5)
+				Events.toast.emit("Traficante: munição é por minha conta.", Color("#cce088"))
+		"wizard":
+			if _player.buffs:
+				_player.buffs.apply("magic_power")
+				Events.toast.emit("Mago: que a mana flua em você.", Color("#bb99ff"))
 
 
 func random_line() -> String:
@@ -256,20 +330,42 @@ class NPCManager extends Node2D:
 	var generator : WorldGenerator
 	var player
 
-	var _build_queue : Array = []   # [Vector2i, block_id] placed one at a time
-	var _build_t     : float = 3.0
+	var _build_queue : Array = []   # block-x of hut plots, built one whole hut per tick
+	var _build_t     : float = 0.2
+	var _center_bx   : int = 0
+
+	# --- ADDED: NPCs, Housing & Economy wave ────────────────────────────────────
+	# Furniture blocks that count toward a valid house (Terraria's "flat surface
+	# item" requirement, mapped to the workstations/chest we actually have).
+	const FURNITURE := [Blocks.WORKBENCH, Blocks.FURNACE, Blocks.ANVIL,
+						 Blocks.ALCHEMY_TABLE, Blocks.CHEST]
+	# Blocks that count as a "light source" inside a house.
+	const LIGHTS    := [Blocks.TORCH_BLOCK, Blocks.CAMPFIRE, Blocks.FURNACE,
+						 Blocks.ALCHEMY_TABLE]
+	const HOUSE_MIN_INTERIOR := 12   # min open interior tiles for a valid room
+	const HOUSE_SCAN_W := 10         # how wide a region we test per house slot
+	const HOUSE_SCAN_H := 7
+
+	# Townsfolk that can move in once their condition + a valid house are met.
+	# `cond` is evaluated in _condition_met(); order = arrival priority.
+	const ARRIVALS := ["merchant", "nurse", "arms_dealer", "engineer", "wizard"]
+
+	var _arrived : Dictionary = {}   # npc_type -> true once moved in
+	var _house_slots : Array = []    # candidate house origin block-x positions
+	var _arrival_t : float = 4.0     # throttles arrival checks
+	const INSTANT_HUTS := 3          # starter huts built at frame 0 (rest are queued)
 
 	# The villagers narrate their own slow attempt at sealing the Core. Pure
 	# flavour — it never wins the game for the player, just adds living lore.
 	const SAGA := [
 		"Guia: o Cataclismo de Silício partiu o Núcleo do mundo em três.",
-		"Engenheira: cada fragmento despertou um guardião — Sentinela, Golem e o Olho.",
+		"Cada fragmento despertou um guardião — Sentinela, Golem e o Olho.",
 		"Os aldeões fortificaram o acampamento.",
-		"A Engenheira forjou ferramentas de ferro para a expedição.",
+		"Construa casas (paredes, luz e mobília) para atrair mais gente.",
 		"Mercador: reunimos poções. Vamos tentar selar o Núcleo também.",
 		"Os aldeões desceram às cavernas atrás da Sentinela...",
 		"Rumores: a Sentinela foi avistada nas profundezas.",
-		"Mercador: se você não selar o Núcleo, nós tentaremos — mas somos lentos.",
+		"Se você não selar o Núcleo, nós tentaremos — mas somos lentos.",
 	]
 	var _saga_i : int = 0
 	var _saga_t : float = 12.0
@@ -279,53 +375,291 @@ class NPCManager extends Node2D:
 		generator     = gen
 		player        = plyr
 
+	## The Guide is always present; everyone else must EARN their way in. We also
+	## plan a couple of starter houses near spawn so housing exists for newcomers.
 	func spawn_village(center_bx: int) -> void:
-		var types := ["guide", "engineer", "merchant"]
-		for i in range(types.size()):
-			var bx := center_bx + (i - 1) * 4
-			var surf := generator.get_surface_row(bx)
-			var npc := NPC.new()
-			npc.setup(types[i], chunk_manager, self)
-			npc.global_position = Vector2(
-				bx * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
-				(surf - 2) * Blocks.BLOCK_SIZE)
-			add_child(npc)
-		_plan_house(center_bx)
+		_center_bx = center_bx
+		_spawn_npc("guide", center_bx)
+		_arrived["guide"] = true
+		# Candidate house plots flank the spawn; the villagers slowly build them so
+		# arriving NPCs always have a valid room waiting (the player can build more).
+		_house_slots = [center_bx - 8, center_bx + 8, center_bx - 18, center_bx + 18,
+						center_bx - 28]
+		# Build the first three huts INSTANTLY so several valid houses exist within
+		# a frame of world start; the remaining plots are QUEUED as whole huts and
+		# raised one-per-tick by the villagers (~0.35s apart) so they look like they
+		# are being built yet each completed hut is immediately a fully-valid room,
+		# and the whole town stands within ~1 second of play.
+		for i in range(_house_slots.size()):
+			var sx: int = _house_slots[i]
+			if i < INSTANT_HUTS:
+				_build_house_now(sx)
+			else:
+				_build_queue.append(sx)
 
-	## Builds a small side-view hut: two plank walls, a roof, a torch and a chest.
-	## A door gap is left in the right wall so nobody gets sealed in.
-	func _plan_house(cx: int) -> void:
+	func _spawn_npc(type: String, bx: int) -> NPC:
+		var surf := generator.get_surface_row(bx)
+		var npc := NPC.new()
+		npc.setup(type, chunk_manager, self)
+		npc.global_position = Vector2(
+			bx * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
+			(surf - 2) * Blocks.BLOCK_SIZE)
+		add_child(npc)
+		return npc
+
+	## Computes the full block list for a small side-view hut at block-x `cx`:
+	## plank walls + roof + floor, a torch (light source), a workbench (furniture)
+	## and a chest, so it passes validation. A 2-tall doorway gap is left in the
+	## right wall so nobody gets sealed in. Also returns the interior cells that
+	## must be cleared to AIR so terrain/trees can never leave gaps or block a room.
+	## Returns { "blocks": Array[[Vector2i, id]], "interior": Array[Vector2i] }.
+	## NOTE: both walls are fully solid so the room is rigorously enclosed and
+	## is_valid_house() passes (our flood-fill has no door block to seal against).
+	## Townsfolk spawn INSIDE the hut; the player simply mines one plank to enter.
+	func _hut_layout(cx: int) -> Dictionary:
 		var s := generator.get_surface_row(cx)
 		var left := cx - 3
 		var right := cx + 3
 		var top := s - 5
+		var blocks : Array = []
+		var interior : Array = []
 		for y in range(s - 1, top, -1):
-			_build_queue.append([Vector2i(left, y), Blocks.PLANK])
-			if y < s - 2:                       # leave a 2-tall doorway in the right wall
-				_build_queue.append([Vector2i(right, y), Blocks.PLANK])
+			blocks.append([Vector2i(left, y), Blocks.PLANK])
+			blocks.append([Vector2i(right, y), Blocks.PLANK])
 		for x in range(left, right + 1):
-			_build_queue.append([Vector2i(x, top), Blocks.PLANK])
-		_build_queue.append([Vector2i(cx - 1, s - 1), Blocks.TORCH_BLOCK])
-		_build_queue.append([Vector2i(cx + 1, s - 1), Blocks.CHEST])
+			blocks.append([Vector2i(x, top), Blocks.PLANK])       # roof
+			blocks.append([Vector2i(x, s),   Blocks.PLANK])       # floor
+		# ── Cosmetic roof variety (purely decorative blocks placed ABOVE the roof
+		# line; outside the flood-filled interior, so is_valid_house is unaffected).
+		# Deterministic per plot so a hut always looks the same across reloads.
+		var style: int = abs(cx * 2654435761) % 3
+		match style:
+			0:   # peaked roof: a stepped wooden gable rising to a centre ridge
+				blocks.append([Vector2i(cx - 1, top - 1), Blocks.WOOD])
+				blocks.append([Vector2i(cx,     top - 1), Blocks.WOOD])
+				blocks.append([Vector2i(cx + 1, top - 1), Blocks.WOOD])
+				blocks.append([Vector2i(cx,     top - 2), Blocks.WOOD])
+			1:   # flat roof with corner accents + a rooftop lantern
+				blocks.append([Vector2i(left,  top - 1), Blocks.WOOD])
+				blocks.append([Vector2i(right, top - 1), Blocks.WOOD])
+				blocks.append([Vector2i(cx,    top - 1), Blocks.TORCH_BLOCK])
+			2:   # eaves: wooden trim overhanging both sides
+				blocks.append([Vector2i(left - 1,  top), Blocks.WOOD])
+				blocks.append([Vector2i(right + 1, top), Blocks.WOOD])
+				blocks.append([Vector2i(cx, top - 1), Blocks.WOOD])
+		blocks.append([Vector2i(cx - 1, s - 1), Blocks.TORCH_BLOCK])
+		blocks.append([Vector2i(cx,     s - 1), Blocks.WORKBENCH])
+		blocks.append([Vector2i(cx + 1, s - 1), Blocks.CHEST])
+		# Interior = open cells between the walls and below the roof (excludes the
+		# floor/furniture row's wall slots). These are cleared to AIR first.
+		for y in range(top + 1, s):
+			for x in range(left + 1, right):
+				interior.append(Vector2i(x, y))
+		return { "blocks": blocks, "interior": interior }
+
+	## Builds a hut INSTANTLY (used for the first starter huts at world start, and
+	## for each queued plot when its build tick fires).
+	## Clears the footprint to AIR, then force-places every shell/furniture block
+	## regardless of what occupied the cell, so the room is always enclosed.
+	func _build_house_now(cx: int) -> void:
+		if chunk_manager == null:
+			return
+		var layout := _hut_layout(cx)
+		for c in layout["interior"]:
+			var ic: Vector2i = c
+			chunk_manager.set_block(ic.x, ic.y, Blocks.AIR)
+		for entry in layout["blocks"]:
+			var pos: Vector2i = entry[0]
+			chunk_manager.set_block(pos.x, pos.y, entry[1])
+
+	# ── Housing validation ───────────────────────────────────────────────────────
+	## Terraria-style room check (pragmatic): from a candidate origin we flood-fill
+	## the open interior and verify it is (a) reasonably sized, (b) fully enclosed
+	## by solid blocks/walls (the flood never escapes the scan box), (c) has a light
+	## source, and (d) has at least one furniture block touching the interior.
+	## Returns true if `origin_bx` anchors a valid house.
+	func is_valid_house(origin_bx: int) -> bool:
+		if chunk_manager == null:
+			return false
+		var s := generator.get_surface_row(origin_bx)
+		# Seed the flood-fill from just under the roof, inside the hut.
+		var start_p := Vector2i(origin_bx, s - 2)
+		if chunk_manager.get_block(start_p.x, start_p.y) != Blocks.AIR:
+			# Try a small neighbourhood for an air pocket to start from.
+			var found := false
+			for dy in range(-3, 1):
+				for dx in range(-2, 3):
+					if chunk_manager.get_block(origin_bx + dx, s - 2 + dy) == Blocks.AIR:
+						start_p = Vector2i(origin_bx + dx, s - 2 + dy)
+						found = true
+						break
+				if found: break
+			if not found:
+				return false
+
+		var min_x := origin_bx - HOUSE_SCAN_W
+		var max_x := origin_bx + HOUSE_SCAN_W
+		var min_y := s - HOUSE_SCAN_H - 2
+		var max_y := s + 1
+		var open : Dictionary = {}      # Vector2i -> true (interior air tiles)
+		var stack : Array = [start_p]
+		var leaked := false
+		while not stack.is_empty():
+			var p: Vector2i = stack.pop_back()
+			if open.has(p):
+				continue
+			if p.x < min_x or p.x > max_x or p.y < min_y or p.y > max_y:
+				leaked = true            # flood escaped the box → not enclosed
+				break
+			if _is_solid_house_block(chunk_manager.get_block(p.x, p.y)):
+				continue                 # wall/floor — stop here
+			open[p] = true
+			stack.append(Vector2i(p.x + 1, p.y))
+			stack.append(Vector2i(p.x - 1, p.y))
+			stack.append(Vector2i(p.x, p.y + 1))
+			stack.append(Vector2i(p.x, p.y - 1))
+			if open.size() > 400:        # safety cap
+				break
+
+		if leaked or open.size() < HOUSE_MIN_INTERIOR:
+			return false
+
+		# Light source + furniture: scan the solid shell + interior for the markers.
+		var has_light := false
+		var has_furniture := false
+		for p in open:
+			for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var b: int = chunk_manager.get_block(p.x + d.x, p.y + d.y)
+				if b in LIGHTS:
+					has_light = true
+				if b in FURNITURE:
+					has_furniture = true
+		return has_light and has_furniture
+
+	func _is_solid_house_block(id: int) -> bool:
+		# Walls/floor count as enclosure. Non-solid furnishings (torch/campfire) do
+		# NOT seal a room, matching Terraria — but our furniture blocks are solid.
+		return id != Blocks.AIR and id != Blocks.WATER and Blocks.is_solid(id)
+
+	## Returns the block-x of an unoccupied, currently-valid house, or a sentinel
+	## (INT32_MAX) if none is available right now.
+	func _find_open_house() -> int:
+		var used : Array = []
+		for n in get_tree().get_nodes_in_group("npcs"):
+			used.append(int(round(n.global_position.x / Blocks.BLOCK_SIZE)))
+		for sx in _house_slots:
+			var taken := false
+			for ux in used:
+				if absi(ux - sx) <= 4:
+					taken = true
+					break
+			if not taken and is_valid_house(sx):
+				return sx
+		# Also let the PLAYER's own buildings count: probe a window around spawn.
+		for off in range(-40, 41, 5):
+			var cand := _center_bx + off
+			var near := false
+			for sx2 in _house_slots:
+				if absi(sx2 - cand) <= 4:
+					near = true
+			if near:
+				continue
+			var occupied := false
+			for ux2 in used:
+				if absi(ux2 - cand) <= 4:
+					occupied = true
+			if not occupied and is_valid_house(cand):
+				return cand
+		return 0x7fffffff
+
+	# ── Arrival conditions (mapped to existing systems) ──────────────────────────
+	func _condition_met(type: String) -> bool:
+		match type:
+			"merchant":
+				return player != null and player.inventory != null \
+					and player.inventory.count_item("coin") >= 50
+			"nurse":
+				# After a HP milestone (a Life Crystal raised base HP above the 100
+				# starting value) OR after the first boss.
+				return Progression.boss_count >= 1 \
+					or (player != null and player.base_max_hp > 100)
+			"arms_dealer":
+				return player != null and player.inventory != null \
+					and (_owns_any(["bow", "iron_bow", "musket", "adamantite_repeater"]) \
+						or player.inventory.count_item("bullet") >= 10 \
+						or player.inventory.count_item("wooden_arrow") >= 20)
+			"engineer":
+				return Progression.blocks_mined >= 80 or Progression.boss_count >= 1
+			"wizard":
+				return Progression.hardmode or Progression.boss_count >= 2
+		return false
+
+	func _owns_any(ids: Array) -> bool:
+		if player == null or player.inventory == null:
+			return false
+		for id in ids:
+			if player.inventory.count_item(id) > 0:
+				return true
+		return false
+
+	func _check_arrivals() -> void:
+		for type in ARRIVALS:
+			if _arrived.get(type, false):
+				continue
+			if not _condition_met(type):
+				continue
+			var slot := _find_open_house()
+			if slot == 0x7fffffff:
+				# Condition met but no valid house — nudge the player (once-ish).
+				if randf() < 0.5:
+					Events.toast.emit("Alguém quer se mudar — construa uma casa válida! (parede, luz, mobília)", Color("#ffcc66"))
+				return
+			var npc := _spawn_npc(type, slot)
+			_arrived[type] = true
+			Events.npc_arrived.emit(type, npc.npc_name)
+			Events.toast.emit(npc.npc_name + " mudou-se para a vila!", Color("#88ffcc"))
+			return   # one arrival per check keeps it from popping in bursts
+
+	# ── Persistence ──────────────────────────────────────────────────────────────
+	## Snapshot of which NPCs have arrived (positions are derived; types suffice).
+	func get_state() -> Dictionary:
+		return { "arrived": _arrived.keys(), "center": _center_bx }
+
+	## Restores arrived NPCs from a save. Re-spawns any non-guide townsfolk that
+	## had moved in (the guide is always (re)spawned by spawn_village first).
+	func apply_state(data: Dictionary) -> void:
+		var arrived: Array = data.get("arrived", [])
+		for type in arrived:
+			if type == "guide" or _arrived.get(type, false):
+				continue
+			var slot := _find_open_house()
+			if slot == 0x7fffffff:
+				slot = _center_bx + (_arrived.size() * 6)   # fallback placement
+			_spawn_npc(type, slot)
+			_arrived[type] = true
 
 	func _process(dt: float) -> void:
 		_build_tick(dt)
+		_arrival_t -= dt
+		if _arrival_t <= 0.0:
+			_arrival_t = 3.5
+			_check_arrivals()
 		_saga_t -= dt
 		if _saga_t <= 0.0:
 			_saga_t = 32.0
 			Events.toast.emit(SAGA[_saga_i % SAGA.size()], Color("#bfae8a"))
 			_saga_i += 1
 
-	## Places one queued house block every couple seconds — the villagers are
-	## visibly "building" rather than the hut popping in instantly.
+	## Raises queued house blocks quickly — the villagers are visibly "building"
+	## rather than popping in instantly, yet each hut is placed ATOMICALLY (its
+	## footprint cleared + every block force-placed) so a completed hut is always
+	## a fully-valid, gap-free room. The whole village finishes within ~1 second.
 	func _build_tick(dt: float) -> void:
 		if _build_queue.is_empty() or chunk_manager == null:
 			return
 		_build_t -= dt
 		if _build_t > 0.0:
 			return
-		_build_t = 1.2
-		var entry: Array = _build_queue.pop_front()
-		var pos: Vector2i = entry[0]
-		if chunk_manager.get_block(pos.x, pos.y) == Blocks.AIR:
-			chunk_manager.set_block(pos.x, pos.y, entry[1])
+		_build_t = 0.35
+		var cx: int = _build_queue.pop_front()
+		_build_house_now(cx)

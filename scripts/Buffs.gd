@@ -14,6 +14,14 @@ const DEFS := {
 	"alchemy_swift":  { "duration": 20.0, "color": Color("#44ffcc"), "move": 1.30 },
 	"alchemy_shield": { "duration": 30.0, "color": Color("#4488ff"), "defense": 8.0 },
 	"mine_haste":     { "duration": 25.0, "color": Color("#aaff44"), "mine": 1.40 },
+	# --- ADDED: Combat & Classes wave --- class/combat buffs.
+	# ranged_mult / magic_mult scale the matching weapon damage; lifeforce raises max HP %.
+	"archery":        { "duration": 40.0, "color": Color("#caff66"), "ranged_mult": 1.20 },
+	"magic_power":    { "duration": 40.0, "color": Color("#aa66ff"), "magic_mult": 1.20 },
+	"ironskin":       { "duration": 40.0, "color": Color("#cccccc"), "defense": 6.0 },
+	"lifeforce":      { "duration": 60.0, "color": Color("#ff5577"), "maxhp_mult": 0.20 },
+	# Cozy campfire aura — refreshed each frame while standing near a campfire.
+	"cozy_fire":      { "duration":  2.0, "color": Color("#ff8844"), "hp_per_sec":  3.0 },
 }
 
 var _active : Dictionary = {}   # id → time_left
@@ -92,6 +100,29 @@ func defense_bonus() -> float:
 	for id in _active:
 		d += float(DEFS[id].get("defense", 0.0))
 	return d
+
+
+# --- ADDED: Combat & Classes wave --- damage multipliers per attack class.
+func ranged_mult() -> float:
+	var m := 1.0
+	for id in _active:
+		m *= float(DEFS[id].get("ranged_mult", 1.0))
+	return m
+
+
+func magic_mult() -> float:
+	var m := 1.0
+	for id in _active:
+		m *= float(DEFS[id].get("magic_mult", 1.0))
+	return m
+
+
+## Additive max-HP multiplier (e.g. 0.20 = +20%), summed across active buffs.
+func maxhp_mult() -> float:
+	var m := 0.0
+	for id in _active:
+		m += float(DEFS[id].get("maxhp_mult", 0.0))
+	return m
 
 
 func _emit() -> void:

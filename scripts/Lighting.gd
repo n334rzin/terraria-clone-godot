@@ -17,7 +17,7 @@ const CAVE_DEPTH    := 40.0    # blocks below surface for full darkness
 
 const COL_DAY        := Color(1.00, 0.98, 0.92)
 const COL_NIGHT      := Color(0.36, 0.39, 0.52)   # playable moonlit night
-const COL_CAVE       := Color(0.40, 0.38, 0.48)   # moody but navigable
+const COL_CAVE       := Color(0.34, 0.35, 0.46)   # cool, moody, faintly navigable
 const COL_UNDERWORLD := Color(0.58, 0.23, 0.17)   # hellish red glow deep down
 const SKY_DAY    := Color("#4a7fc0")
 const SKY_NIGHT  := Color("#0a0a1e")
@@ -50,7 +50,7 @@ func _ready() -> void:
 	_player_light.texture       = _light_tex
 	_player_light.color         = Color(1.0, 0.93, 0.78)
 	_player_light.energy        = 0.5
-	_player_light.texture_scale = 4.4   # wide carry-light so caves are navigable
+	_player_light.texture_scale = 5.2   # wide carry-light so caves are navigable
 	_player_light.blend_mode    = Light2D.BLEND_MODE_ADD   # brighten, don't replace
 	if _player:
 		_player.add_child(_player_light)

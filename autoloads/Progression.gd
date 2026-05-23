@@ -10,6 +10,10 @@ var max_depth   : int   = 0     # deepest block row reached
 var blocks_mined: int   = 0
 var world_seed  : int   = 0
 var reputation  : int   = 50    # 0–100, affects NPC prices
+# --- ADDED: Bosses & Hardmode wave ---
+# Set true (and persisted) once the endgame flesh-wall boss dies. Drives new
+# ore generation, stronger enemy variants, and gates top-tier crafting.
+var hardmode    : bool  = false
 
 var _running := false
 
@@ -22,7 +26,16 @@ func start_run(seed: int) -> void:
 	max_depth    = 0
 	blocks_mined = 0
 	reputation   = 50
+	hardmode     = false
 	_running     = true
+
+
+## Called when the endgame flesh-wall boss dies. Idempotent; persists via saves.
+func enter_hardmode() -> void:
+	if hardmode:
+		return
+	hardmode = true
+	Events.hardmode_started.emit()
 
 
 func add_reputation(delta: int) -> void:

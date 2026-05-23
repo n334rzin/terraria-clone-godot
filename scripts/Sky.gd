@@ -112,21 +112,48 @@ func _draw_sky() -> void:
 			_painter.draw_circle(Vector2(uv.x * size.x, uv.y * size.y),
 				1.3, Color(1, 1, 1, star_a * twinkle))
 
+	# ── Dawn / dusk horizon glow ──────────────────────────────────────────────────
+	# A warm band hugging the horizon when the sun is low (sunrise / sunset),
+	# giving the sky depth instead of a flat top-to-bottom gradient.
+	var twilight := clampf(1.0 - abs(_day_light - 0.5) * 2.6, 0.0, 1.0)  # peaks at low sun
+	twilight *= clampf(_day_light * 4.0, 0.0, 1.0) * sky_vis             # gone at full night
+	if twilight > 0.03:
+		var arc_xx := _t * size.x
+		var arc_yy := size.y * (0.62 - 0.5 * sin(_t * PI))
+		var warm := Color(1.0, 0.55, 0.30, twilight * 0.42)
+		# Concentric horizon-hugging glow centred under the low sun.
+		for ring in range(4):
+			var rr := (4 - ring) * 90.0
+			var aa := warm
+			aa.a = warm.a * (0.30 + 0.18 * ring)
+			_painter.draw_circle(Vector2(arc_xx, arc_yy + size.y * 0.10), rr, aa)
+
 	# ── Sun / Moon arc ───────────────────────────────────────────────────────────
 	# Day peaks at t≈0.5. Sun travels left→right across the day.
 	var arc_x := _t * size.x
 	var arc_y := size.y * (0.62 - 0.5 * sin(_t * PI))   # high at noon
 	if _day_light > 0.25 and sky_vis > 0.1:
 		var sa := clampf((_day_light - 0.25) * 1.6, 0, 1) * sky_vis
-		_painter.draw_circle(Vector2(arc_x, arc_y), 26, Color(1.0, 0.93, 0.6, sa))
-		_painter.draw_circle(Vector2(arc_x, arc_y), 20, Color(1.0, 0.97, 0.78, sa))
+		# Warmer disc when low (dawn/dusk), bright white-gold at noon.
+		var core := Color(1.0, 0.74, 0.42).lerp(Color(1.0, 0.98, 0.85), _day_light)
+		# Soft layered halo so the sun blooms instead of being a flat disc.
+		_painter.draw_circle(Vector2(arc_x, arc_y), 64, Color(core.r, core.g, core.b, sa * 0.10))
+		_painter.draw_circle(Vector2(arc_x, arc_y), 44, Color(core.r, core.g, core.b, sa * 0.18))
+		_painter.draw_circle(Vector2(arc_x, arc_y), 27, Color(1.0, 0.93, 0.62, sa))
+		# HDR-bright core (>1.0) so the bloom post-process catches it.
+		_painter.draw_circle(Vector2(arc_x, arc_y), 19, Color(1.6, 1.5, 1.2, sa))
 	else:
-		# Moon on the opposite side of the arc
+		# Moon on the opposite side of the arc, with a cool halo + craters.
 		var mx := fmod(_t + 0.5, 1.0) * size.x
 		var my := size.y * (0.62 - 0.5 * sin(fmod(_t + 0.5, 1.0) * PI))
 		var ma := clampf((0.5 - _day_light) * 1.6, 0, 1) * sky_vis
-		_painter.draw_circle(Vector2(mx, my), 18, Color(0.85, 0.88, 1.0, ma))
-		_painter.draw_circle(Vector2(mx - 6, my - 4), 16, top_bg_color(0.0))  # crescent bite
+		_painter.draw_circle(Vector2(mx, my), 40, Color(0.7, 0.78, 1.0, ma * 0.10))
+		_painter.draw_circle(Vector2(mx, my), 27, Color(0.78, 0.84, 1.0, ma * 0.20))
+		_painter.draw_circle(Vector2(mx, my), 18, Color(0.92, 0.95, 1.05, ma))
+		# Faint craters for character.
+		_painter.draw_circle(Vector2(mx + 5, my - 3), 3.5, Color(0.78, 0.82, 0.95, ma * 0.7))
+		_painter.draw_circle(Vector2(mx - 4, my + 5), 2.5, Color(0.78, 0.82, 0.95, ma * 0.7))
+		_painter.draw_circle(Vector2(mx + 2, my + 6), 2.0, Color(0.78, 0.82, 0.95, ma * 0.6))
 
 	# ── Clouds ───────────────────────────────────────────────────────────────────
 	var cloud_a := clampf(_day_light * 0.6 * sky_vis, 0, 1)
