@@ -28,6 +28,7 @@ var _bob  : float = 0.0
 var _mgr : DropManager
 var _sprite : Sprite2D
 var _count_label : Label
+var _name_label : Label   # --- ADDED: gamefeel --- rarity-tinted floating name
 
 
 func setup(mgr: DropManager, id: String, amount: int, pos: Vector2, vx: float, vy: float) -> void:
@@ -63,6 +64,19 @@ func _ready() -> void:
 		_count_label.add_theme_color_override("font_color", Color.WHITE)
 		_count_label.position = Vector2(2, -2)
 		add_child(_count_label)
+
+	# --- ADDED: gamefeel --- floating name tag, tinted by item rarity.
+	_name_label = Label.new()
+	_name_label.text = Items.item_name(item_id)
+	_name_label.add_theme_font_size_override("font_size", 8)
+	_name_label.add_theme_color_override("font_color", Items.rarity_color(item_id))
+	_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_name_label.add_theme_constant_override("outline_size", 3)
+	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_name_label.position = Vector2(-26, -16)
+	_name_label.size = Vector2(52, 12)
+	_name_label.modulate.a = 0.0   # fades in only when the player is near
+	add_child(_name_label)
 
 
 func _process(dt: float) -> void:

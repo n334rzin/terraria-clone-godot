@@ -44,6 +44,8 @@ signal hit_fx(world_pos: Vector2, color: Color)
 signal damage_number(world_pos: Vector2, amount: int, color: Color)
 signal item_pickup
 signal camera_shake(strength: float)
+# --- ADDED: gamefeel ---
+signal player_crit(world_pos: Vector2)   # emitted when the player lands a critical hit
 
 # ── Game flow ─────────────────────────────────────────────────────────────────
 signal game_started(seed: int)

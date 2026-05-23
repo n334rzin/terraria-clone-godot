@@ -103,6 +103,111 @@ func stack_size(id: String) -> int:
 	return ITEMS.get(id, {}).get("stack", 99)
 
 
+# --- ADDED: gamefeel ---
+# ── Rarity tiers ──────────────────────────────────────────────────────────────
+# Terraria-style rarity ladder. Derived from existing item data (no per-item
+# edits): tools/weapons scale with pick_tier or damage, potions are blue,
+# boss/lore/special items are orange/pink, blocks are gray/white, etc.
+const RARITY_GRAY        := -1   # junk / coins
+const RARITY_WHITE       := 0    # common blocks, starter gear
+const RARITY_BLUE        := 1    # potions, low-tier gear
+const RARITY_GREEN       := 2    # copper tier, accessories
+const RARITY_ORANGE      := 3    # iron tier, summon items
+const RARITY_LIGHT_RED   := 4    # gold tier
+const RARITY_PINK        := 5    # special mounts, advanced materials
+const RARITY_LIGHT_PURPLE:= 6    # lore / progression specials
+const RARITY_LIME        := 7    # high-end (plasma / energy)
+const RARITY_YELLOW       := 8   # boss artifacts
+const RARITY_CYAN         := 9   # top-tier / endgame
+
+const RARITY_COLORS := {
+	RARITY_GRAY:         Color("#828282"),
+	RARITY_WHITE:        Color("#ffffff"),
+	RARITY_BLUE:         Color("#9696ff"),
+	RARITY_GREEN:        Color("#96ff96"),
+	RARITY_ORANGE:       Color("#ffb432"),
+	RARITY_LIGHT_RED:    Color("#ff6464"),
+	RARITY_PINK:         Color("#ff96ff"),
+	RARITY_LIGHT_PURPLE: Color("#d2a0ff"),
+	RARITY_LIME:         Color("#82ff32"),
+	RARITY_YELLOW:       Color("#ffff32"),
+	RARITY_CYAN:         Color("#3cd7ff"),
+}
+
+
+## Derives a rarity tier (int) for an item from its existing data fields.
+func get_rarity(id: String) -> int:
+	var d: Dictionary = ITEMS.get(id, {})
+	if d.is_empty():
+		return RARITY_WHITE
+	var type: String = d.get("type", "")
+
+	# Junk / currency
+	if id == "coin":
+		return RARITY_GRAY
+
+	# Tools (pickaxes/axes/grapple) scale with pick tier
+	if type == TYPE_TOOL:
+		match int(d.get("pick_tier", 0)):
+			PICK_STARTER: return RARITY_WHITE
+			PICK_COPPER:  return RARITY_GREEN
+			PICK_IRON:    return RARITY_ORANGE
+			PICK_GOLD:    return RARITY_LIGHT_RED
+		return RARITY_WHITE
+
+	# Weapons scale with damage bands
+	if type == TYPE_WEAPON:
+		var dmg := int(d.get("damage", 0))
+		if dmg >= 50: return RARITY_LIME       # plasma / energy staff
+		if dmg >= 40: return RARITY_LIGHT_RED  # gold tier
+		if dmg >= 28: return RARITY_ORANGE     # iron tier
+		if dmg >= 20: return RARITY_GREEN      # copper tier
+		return RARITY_WHITE                    # stone / starter
+
+	# Potions / consumables → blue
+	if type == TYPE_CONSUMABLE:
+		return RARITY_BLUE
+
+	# Blocks & light → white (placeable common); workstations a touch rarer
+	if type == TYPE_BLOCK or type == TYPE_LIGHT:
+		if d.has("station"):
+			return RARITY_GREEN
+		return RARITY_WHITE
+
+	# Materials → green by default, brighter for advanced ones
+	if type == TYPE_MATERIAL:
+		match id:
+			"advanced_iron", "brass_fragment": return RARITY_PINK
+			"wire": return RARITY_GREEN
+		return RARITY_WHITE
+
+	# Specials: lore items, mounts, armor, accessories, boss artifacts
+	if type == TYPE_SPECIAL:
+		if id == "light_artifact":
+			return RARITY_CYAN
+		if d.has("lore"):
+			return RARITY_LIGHT_PURPLE     # lore / progression
+		if d.has("mount_type"):
+			return RARITY_PINK             # mounts
+		if d.get("slot", "") == "accessory":
+			return RARITY_LIME             # accessories pop
+		if d.has("slot"):                  # armor → tier by defense
+			var defense := int(d.get("defense", 0))
+			if defense >= 6: return RARITY_LIGHT_RED
+			if defense >= 4: return RARITY_ORANGE
+			return RARITY_GREEN
+		if id == "grappling_hook":
+			return RARITY_BLUE
+		return RARITY_ORANGE               # generic special (summons etc.)
+
+	return RARITY_WHITE
+
+
+## Name-text color for an item's rarity tier.
+func rarity_color(id: String) -> Color:
+	return RARITY_COLORS.get(get_rarity(id), Color.WHITE)
+
+
 func is_block(id: String) -> bool:
 	return ITEMS.get(id, {}).get("type", "") == TYPE_BLOCK \
 		or ITEMS.get(id, {}).get("type", "") == TYPE_LIGHT
@@ -155,6 +260,8 @@ func _make_icon(id: String) -> Texture2D:
 		_draw_pickaxe(img, col, bg, lite)
 	elif kind == "axe":
 		_draw_axe(img, col, bg, lite)
+	elif kind == "grapple":   # --- ADDED: gamefeel ---
+		_draw_grapple(img, col, bg, lite)
 	elif type == TYPE_BLOCK or type == TYPE_LIGHT:
 		_draw_cube(img, col, bg, lite)
 	elif type == TYPE_CONSUMABLE:
@@ -259,6 +366,17 @@ func _draw_coin(img: Image, col: Color, bg: Color, lite: Color) -> void:
 	_disc(img, 16, 16, 10, bg)
 	_disc(img, 16, 16, 8, col)
 	_disc(img, 13, 13, 3, lite)                  # shine
+
+func _draw_grapple(img: Image, col: Color, bg: Color, lite: Color) -> void:   # --- ADDED: gamefeel ---
+	_tline(img, 16, 30, 16, 13, 1, HANDLE)       # rope/chain trailing down
+	_tline(img, 16, 13, 16, 9, 3, col)           # hook shaft
+	# Three curved claws fanning out from the head
+	_tline(img, 16, 11, 9, 6, 2, col)            # left claw
+	_tline(img, 9, 6, 8, 11, 2, col)             # left claw tip
+	_tline(img, 16, 11, 23, 6, 2, col)           # right claw
+	_tline(img, 23, 6, 24, 11, 2, col)           # right claw tip
+	_tline(img, 16, 9, 16, 3, 2, col)            # center claw
+	_disc(img, 16, 13, 2, lite)                  # ring shine
 
 func _draw_gem(img: Image, col: Color, bg: Color, lite: Color) -> void:
 	for y in range(ICON_S):
@@ -376,6 +494,11 @@ func _build_items() -> void:
 	_add({ "id": "batwing_mount", "name": "Asa de Morcego",     "type": TYPE_SPECIAL, "stack": 1, "mount_type": "bat",      "color": Color("#9944bb"), "bg": Color("#551177") })
 	_add({ "id": "golem_saddle",  "name": "Sela do Golem",      "type": TYPE_SPECIAL, "stack": 1, "mount_type": "golem",    "color": Color("#cc8844"), "bg": Color("#886622") })
 
+	# --- ADDED: gamefeel ---
+	# Grappling hook — iconic mobility tool. Fires toward the cursor, anchors on a
+	# solid block, and reels the player in. Handled by scripts/GrapplingHook.gd.
+	_add({ "id": "grappling_hook", "name": "Gancho de Escalada", "type": TYPE_SPECIAL, "stack": 1, "tool_kind": "grapple", "color": Color("#bcbcc8"), "bg": Color("#5a5a6a") })
+
 
 func _build_recipes() -> void:
 	# Hand crafting (station "")
@@ -429,3 +552,6 @@ func _build_recipes() -> void:
 	RECIPES["potion_defense"] = { "station": "alchemy", "materials": { "herb_blue": 3, "stone": 5 }, "yield": 1 }
 	RECIPES["potion_mining"]  = { "station": "alchemy", "materials": { "herb_red": 2, "coal_ore": 3 }, "yield": 1 }
 	RECIPES["potion_regen"]   = { "station": "alchemy", "materials": { "herb_green": 2, "herb_red": 1, "crystal_fragment": 1 }, "yield": 1 }
+
+	# --- ADDED: gamefeel ---
+	RECIPES["grappling_hook"] = { "station": "anvil", "materials": { "iron_ore": 12 }, "yield": 1 }

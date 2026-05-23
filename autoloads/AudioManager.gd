@@ -42,6 +42,7 @@ func _connect_events() -> void:
 	Events.block_placed.connect(func(_p, _i): _play("place"))
 	Events.hit_fx.connect(func(_p, _c): _play("hit"))
 	Events.item_pickup.connect(func(): _play("pickup"))
+	Events.player_crit.connect(func(_p): _play("crit"))   # --- ADDED: gamefeel ---
 	Events.level_up.connect(func(_l): _play("level"))
 	Events.player_jumped.connect(func(): _play("jump"))
 	Events.player_landed.connect(func(_p): _play("land"))
@@ -92,6 +93,8 @@ func _build_sfx() -> void:
 	_sfx["mine"]   = _tone(150, 150, 0.08, 0.50, 0.5, 18.0, "sine")
 	_sfx["hit"]    = _tone(320, 180, 0.10, 0.55, 0.6, 16.0, "sine")
 	_sfx["pickup"] = _tone(740, 1180, 0.10, 0.40, 0.0, 12.0, "sine")
+	# --- ADDED: gamefeel --- bright two-note "ping" so crits read instantly.
+	_sfx["crit"]   = _arp([1320, 1980], 0.05, 0.42, "tri")
 	_sfx["level"]  = _arp([523, 659, 784, 1047], 0.07, 0.45, "tri")
 	_sfx["place"]  = _tone(220, 130, 0.09, 0.50, 0.25, 20.0, "sine")
 	_sfx["jump"]   = _tone(300, 560, 0.12, 0.40, 0.0, 9.0, "tri")

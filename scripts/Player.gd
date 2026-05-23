@@ -88,6 +88,10 @@ func _ready() -> void:
 	Events.level_up.connect(_on_level_up)
 	Events.player_hp_changed.emit(hp, effective_max_hp())
 
+	# --- ADDED: gamefeel --- grappling hook controller (handles its own input)
+	var grapple := preload("res://scripts/GrapplingHook.gd").new()
+	add_child(grapple)
+
 
 func _setup_sprite() -> void:
 	var parts := CharacterComposer.compose(Appearance.sel)
@@ -148,6 +152,9 @@ func set_equipment(eq: Equipment) -> void:        equipment = eq
 func set_buffs(b: Buffs) -> void:                 buffs = b
 func set_enemy_manager(em) -> void:               enemy_manager = em
 
+# --- ADDED: gamefeel --- public accessor so the grappling hook can raycast blocks
+func get_chunk_manager() -> ChunkManager: return _chunk_manager
+
 
 # ── Derived stats ─────────────────────────────────────────────────────────────
 
@@ -207,10 +214,25 @@ func _mine_mult() -> float:
 
 # ── Per-frame ─────────────────────────────────────────────────────────────────
 
+## --- ADDED: gamefeel --- set by GrapplingHook while it controls velocity.
+var grappling: bool = false
+
 func _physics_process(delta: float) -> void:
 	if is_dead:
 		return
 	_invoke_timers(delta)
+	# While the grappling hook is reeling/hanging it owns velocity; skip the
+	# normal gravity + ground movement so the rope can pull the player freely.
+	if grappling:
+		move_and_slide()
+		_handle_mining(delta)
+		_update_depth()
+		_anim_t += delta
+		_attack_t = max(0.0, _attack_t - delta)
+		_walk = move_toward(_walk, 0.0, delta * 8.0)
+		_update_sprite()
+		queue_redraw()
+		return
 	_apply_gravity(delta)
 	_handle_movement()
 	_handle_jump()
@@ -536,6 +558,8 @@ func _try_attack() -> void:
 			landed = true
 	if landed:
 		_hit_stop()
+		if crit:   # --- ADDED: gamefeel ---
+			Events.player_crit.emit(center)
 
 
 func _fire_projectile(d: Dictionary, dmg: int, crit: bool) -> void:
@@ -550,6 +574,8 @@ func _fire_projectile(d: Dictionary, dmg: int, crit: bool) -> void:
 		d.get("proj_color", Color(1.0, 0.9, 0.4)), false)
 	proj.crit = crit
 	get_parent().add_child(proj)
+	if crit:   # --- ADDED: gamefeel ---
+		Events.player_crit.emit(origin)
 
 
 ## Brief freeze-frame on landing a hit — cheap, high-impact combat juice.
