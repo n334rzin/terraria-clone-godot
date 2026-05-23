@@ -122,6 +122,24 @@ func _setup_sprite() -> void:
 	var parts := CharacterComposer.compose(Appearance.sel)
 	if parts.is_empty():
 		return   # fall back to procedural drawing
+	# Soft ground shadow under the feet (added first, so it draws behind the body).
+	var sh_grad := Gradient.new()
+	sh_grad.set_color(0, Color(0, 0, 0, 0.5))
+	sh_grad.set_color(1, Color(0, 0, 0, 0))
+	var sh_tex := GradientTexture2D.new()
+	sh_tex.gradient  = sh_grad
+	sh_tex.fill      = GradientTexture2D.FILL_RADIAL
+	sh_tex.fill_from = Vector2(0.5, 0.5)
+	sh_tex.fill_to   = Vector2(1.0, 0.5)
+	sh_tex.width  = 32
+	sh_tex.height = 32
+	var shadow := Sprite2D.new()
+	shadow.texture    = sh_tex
+	shadow.position   = Vector2(W * 0.5, H - 0.5)
+	shadow.scale      = Vector2(0.62, 0.2)
+	shadow.light_mask = 0
+	add_child(shadow)
+
 	_sprite = AnimatedSprite2D.new()
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST   # crisp pixel-art
 	_sprite.light_mask = 0   # ambient-shaded only; no additive glare on the body

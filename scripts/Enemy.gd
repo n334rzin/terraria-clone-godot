@@ -198,6 +198,11 @@ func _draw() -> void:
 	var lite := c.lightened(0.4)
 	var face := Vector2(signf(velocity.x) if absf(velocity.x) > 1.0 else 1.0, 0.15)
 
+	# Soft contact shadow on the ground so grounded creatures read as planted, not
+	# floating cut-outs (skip the bat — it flies, a shadow under it looks wrong).
+	if kind != "bat":
+		Art.ellipse(self, Vector2(0, h * 0.5 - 0.5), w * 0.46, h * 0.12, Color(0, 0, 0, 0.22))
+
 	match kind:
 		"bat":              _draw_bat(c, dark, lite)
 		"crystal_spider":   _draw_spider(c, dark, lite, face)
