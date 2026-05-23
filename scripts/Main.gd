@@ -13,7 +13,41 @@ var _gameover : GameOverUI
 
 
 func _ready() -> void:
+	# Dev capture harness — lets the assistant SEE the game without a human:
+	#   godot --path . --resolution 1280x720 -- shot <menu|world> [frames] [seed]
+	# Renders for real (run WITHOUT --headless), waits for actual drawn frames,
+	# saves user://shots/<scene>.png, then quits.
+	var args := OS.get_cmdline_user_args()
+	if args.size() > 0 and args[0] == "shot":
+		_run_capture(args)
+		return
 	_show_menu()
+
+
+func _run_capture(args: Array) -> void:
+	var scene  : String = args[1] if args.size() > 1 else "menu"
+	var frames : int    = int(args[2]) if args.size() > 2 else 90
+	var seed_v : int    = int(args[3]) if args.size() > 3 else 12345
+
+	if scene == "world":
+		_on_start_requested(seed_v)
+		Progression.play_time = 90.0   # midday, so terrain colours are lit
+	else:
+		_show_menu()
+
+	# Wait for genuinely rendered frames (this signal only fires when the GPU
+	# actually draws — so if nothing renders, we hang and the launcher times out,
+	# which itself tells us the environment can't render).
+	for _i in range(frames):
+		await RenderingServer.frame_post_draw
+
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var img := get_viewport().get_texture().get_image()
+	var path := dir + "/" + scene + ".png"
+	var err := img.save_png(path)
+	print("CAPTURE %s -> %s (err=%d) abs=%s" % [scene, path, err, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
 
 
 # ── Menu ──────────────────────────────────────────────────────────────────────
