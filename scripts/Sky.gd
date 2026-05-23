@@ -67,8 +67,8 @@ func update_visual(day_light: float, cave: float, t: float) -> void:
 	_cave = cave
 	_t = t
 	# Gradient colours blend day↔night, then darken underground
-	var top := NIGHT_TOP.lerp(DAY_TOP, day_light).lerp(Color.BLACK, cave * 0.9)
-	var bot := NIGHT_BOT.lerp(DAY_BOT, day_light).lerp(Color.BLACK, cave * 0.9)
+	var top := NIGHT_TOP.lerp(DAY_TOP, day_light).lerp(Color(0.055, 0.043, 0.072), cave * 0.9)
+	var bot := NIGHT_BOT.lerp(DAY_BOT, day_light).lerp(Color(0.055, 0.043, 0.072), cave * 0.9)
 	_grad.set_color(0, top)
 	_grad.set_color(1, bot)
 	_painter.queue_redraw()
