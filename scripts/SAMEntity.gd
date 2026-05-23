@@ -16,6 +16,7 @@ const RADIUS: float = 7.0
 
 var _time: float = 0.0
 var _brighten: float = 0.0   # 0..1 transient glow boost (e.g. when a story beat fires)
+var _contacted: bool = false # first contact (FALAR_NPC "sam") should only fire once
 
 
 func _ready() -> void:
@@ -40,6 +41,13 @@ func _process(delta: float) -> void:
 		var target: Vector2 = player.global_position + OFFSET + Vector2(0.0, bob)
 		var t: float = clampf(FOLLOW_SPEED * delta, 0.0, 1.0)
 		global_position = global_position.lerp(target, t)
+
+		# First contact: press "interact" near S.A.M. to satisfy the intro quest.
+		if not _contacted and Input.is_action_just_pressed("interact") and global_position.distance_to(player.global_position) < 64.0:
+			_contacted = true
+			var sm: Node = _story_manager()
+			if sm != null and sm.has_method("notify_talked_to"):
+				sm.call("notify_talked_to", "sam")
 
 	# Continuous redraw drives the pulse ring + lens shimmer.
 	queue_redraw()

@@ -107,6 +107,11 @@ func begin_story() -> void:
 	_spawn_sam_entity()
 	emit_signal("act_changed", current_act)
 	_advance_quest()
+	# Fallback so the intro FALAR_NPC quest can't soft-lock: once S.A.M.'s opening
+	# transmission has had time to play, contact counts as established. (The player
+	# can also trigger it sooner by pressing "interact" near the S.A.M. drone.)
+	var contact_timer := get_tree().create_timer(7.0)
+	contact_timer.timeout.connect(_auto_establish_contact)
 
 
 ## Marks a one-shot story flag (idempotent) and notifies listeners.
@@ -473,3 +478,11 @@ func _request_final_choice() -> void:
 ## Player committed to an ending in the choice UI -> record it.
 func _on_choice_made(choice_id: String) -> void:
 	choose_ending(choice_id)
+
+
+## Timer fallback: establishes first contact with S.A.M. if the player hasn't
+## already, so the intro FALAR_NPC quest advances on its own after the opening
+## transmission rather than soft-locking.
+func _auto_establish_contact() -> void:
+	if active:
+		notify_talked_to("sam")
