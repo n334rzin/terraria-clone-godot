@@ -224,11 +224,18 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 	var grain := 0.05
 	match block_id:
 		Blocks.SAND:       grain = 0.07
-		Blocks.STONE, Blocks.DEEPSTONE: grain = 0.06
+		Blocks.STONE, Blocks.DEEPSTONE: grain = 0.08
 		Blocks.OBSIDIAN:   grain = 0.04
 	for y in range(S):
 		for x in range(S):
 			img.set_pixel(x, y, _shade(base, rng.randf_range(-grain, grain)))
+
+	# Larger-scale tonal mottling so natural materials read as rock/earth, not a
+	# flat colour with fine noise. Seamless (random soft blobs, no edges).
+	match block_id:
+		Blocks.DIRT:                     _mottle(img, rng, base, 6, 0.10)
+		Blocks.STONE, Blocks.DEEPSTONE:  _mottle(img, rng, base, 8, 0.13)
+		Blocks.SAND:                     _mottle(img, rng, base, 5, 0.08)
 
 	match block_id:
 		Blocks.GRASS:
@@ -401,6 +408,23 @@ func _draw_cracks(img: Image, rng: RandomNumberGenerator, col: Color, count: int
 				img.set_pixel(x, y, col)
 			x += rng.randi_range(-1, 1)
 			y += rng.randi_range(0, 1)
+
+
+## Scatters soft tonal blobs over the tile so a material reads as rock/earth with
+## natural variation, instead of a flat fill. Stays seamless (no tile-edge work).
+func _mottle(img: Image, rng: RandomNumberGenerator, base: Color, count: int, amp: float) -> void:
+	var S := Blocks.BLOCK_SIZE
+	for _i in range(count):
+		var cx := rng.randi_range(0, S - 1)
+		var cy := rng.randi_range(0, S - 1)
+		var r := rng.randi_range(1, 3)
+		var sh := rng.randf_range(-amp, amp)
+		for yy in range(cy - r, cy + r + 1):
+			for xx in range(cx - r, cx + r + 1):
+				if xx < 0 or yy < 0 or xx >= S or yy >= S:
+					continue
+				if (xx - cx) * (xx - cx) + (yy - cy) * (yy - cy) <= r * r:
+					img.set_pixel(xx, yy, _shade(img.get_pixel(xx, yy), sh))
 
 
 # ── TileMap construction ──────────────────────────────────────────────────────

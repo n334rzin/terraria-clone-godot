@@ -85,7 +85,7 @@ func _ready() -> void:
 	env.adjustment_enabled    = true
 	env.adjustment_brightness = 1.0
 	env.adjustment_contrast   = 1.08
-	env.adjustment_saturation = 1.14
+	env.adjustment_saturation = 1.05
 	_env = env
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -138,7 +138,7 @@ func _process(_dt: float) -> void:
 	# ── Depth-driven grade: punchier + moodier the deeper you descend ────────────
 	if _env:
 		_env.adjustment_contrast   = lerpf(1.08, 1.20, cave)
-		_env.adjustment_saturation = lerpf(1.14, 1.02, cave) + deep * 0.12
+		_env.adjustment_saturation = lerpf(1.05, 1.0, cave) + deep * 0.10
 		_env.glow_intensity        = lerpf(0.85, 1.15, maxf(cave, 1.0 - day_light))
 
 

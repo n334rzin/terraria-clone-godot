@@ -97,11 +97,11 @@ func _draw_sky() -> void:
 			horizon = (surf_y - cam.global_position.y) * cam.zoom.y + size.y * 0.5
 		# far → near: higher up, lower contrast & slower scroll for distance.
 		_mountain_layer(size, cam_x, sky_vis, 0.04, horizon - size.y * 0.10, size.y * 0.085, 0.0040, 0.0,
-			Color("#16243a"), Color("#3f6a96"))
+			Color("#26344a"), Color("#7ba0c6"))
 		_mountain_layer(size, cam_x, sky_vis, 0.10, horizon - size.y * 0.04, size.y * 0.100, 0.0060, 2.1,
-			Color("#0f1a2c"), Color("#2f5274"))
+			Color("#172234"), Color("#557aa0"))
 		_mountain_layer(size, cam_x, sky_vis, 0.19, horizon + size.y * 0.02, size.y * 0.120, 0.0090, 4.7,
-			Color("#0a1220"), Color("#21384f"))
+			Color("#0e1626"), Color("#3a5d7e"))
 
 	# ── Stars (night) ──────────────────────────────────────────────────────────
 	var star_a := clampf((1.0 - _day_light) * sky_vis, 0.0, 1.0)
