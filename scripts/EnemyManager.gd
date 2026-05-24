@@ -168,10 +168,12 @@ func _wake_guardians(v: Vector2i) -> void:
 ## Reports to the music system whether a hostile is close enough to count as "in
 ## combat", so the soundtrack tenses up (and relaxes once they're gone or dead).
 func _update_combat_state() -> void:
-	var limit := DANGER_BLOCKS * Blocks.BLOCK_SIZE
+	# distance_squared avoids a sqrt per enemy every frame (this runs each _process).
+	var limit_sq := float(DANGER_BLOCKS * Blocks.BLOCK_SIZE)
+	limit_sq *= limit_sq
 	var danger := false
 	for e in get_tree().get_nodes_in_group("enemies"):
-		if e.global_position.distance_to(player.global_position) <= limit:
+		if is_instance_valid(e) and e.global_position.distance_squared_to(player.global_position) <= limit_sq:
 			danger = true
 			break
 	if danger != _combat_active:

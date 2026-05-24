@@ -64,7 +64,7 @@ func _process(dt: float) -> void:
 				rad = e.radius
 			elif e is Enemy:
 				rad = e.w * 0.5 + 6.0
-			if e.global_position.distance_to(global_position) < rad:
+			if e.global_position.distance_squared_to(global_position) < rad * rad:
 				e.take_damage(damage, global_position, crit)
 				_impact()
 				return

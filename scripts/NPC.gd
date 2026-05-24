@@ -299,12 +299,15 @@ func _physics_process(dt: float) -> void:
 # ── Combat ─────────────────────────────────────────────────────────────────────
 
 func _nearest_enemy(within: float):
+	# distance_squared avoids a sqrt per enemy — this runs for every villager each frame.
 	var best = null
-	var best_d := within
+	var best_d2 := within * within
 	for e in get_tree().get_nodes_in_group("enemies"):
-		var d: float = e.global_position.distance_to(global_position)
-		if d < best_d:
-			best_d = d
+		if not is_instance_valid(e):
+			continue
+		var d2: float = e.global_position.distance_squared_to(global_position)
+		if d2 < best_d2:
+			best_d2 = d2
 			best = e
 	return best
 
