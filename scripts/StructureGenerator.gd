@@ -92,6 +92,17 @@ const SHIP_MIN_HALFH := 3          # half-height → 7- to 9-tall hull
 const SHIP_MAX_HALFH := 4
 const SHIP_MAX_SLOPE := 7          # crashed hulls tolerate more uneven ground than houses
 
+# ── Deep band (ancient corrupted shrine / temple) ─────────────────────────────
+const TEMPLE_BAND_TOP := 182       # interior top row
+const TEMPLE_BAND_BOT := 352
+const TEMPLE_LATTICE      := 170   # grand but reliably present (world is only ~1024 wide)
+const TEMPLE_SPAWN_CHANCE := 0.55
+const TEMPLE_MIN_HALFW := 7        # → 15- to 21-wide hall
+const TEMPLE_MAX_HALFW := 10
+const TEMPLE_MIN_H := 7            # tall, grand hall
+const TEMPLE_MAX_H := 9
+const TEMPLE_COL_SPACING := 4      # columns every N tiles
+
 # Per-cell decay/detail salts (decorrelate the position hashes).
 const SALT_ROOF    := 11
 const SALT_CEIL    := 17
@@ -108,6 +119,9 @@ const SALT_VAULTCRACK := 107
 const SALT_VAULTGEM   := 109
 const SALT_SHIPSCORCH := 113
 const SALT_SHIPBREACH := 127
+const SALT_TEMPLECOL   := 131
+const SALT_TEMPLEGLOW  := 137
+const SALT_TEMPLECRACK := 139
 
 var _seed : int = 0
 var _gen  : WorldGenerator
@@ -181,6 +195,16 @@ func stamp_chunk(cp: Vector2i, data: PackedByteArray) -> Dictionary:
 			if not ship.is_empty():
 				_stamp_ship(ship, base_bx, base_by, data, walls, chests)
 
+	# Deep ancient shrines / temples.
+	if base_by + CHUNK > TEMPLE_BAND_TOP - 2 and base_by < TEMPLE_BAND_BOT + TEMPLE_MAX_H + 4:
+		var treach := TEMPLE_MAX_HALFW + 3
+		var tgi0 := floori(float(base_bx - treach) / float(TEMPLE_LATTICE)) - 1
+		var tgi1 := floori(float(base_bx + CHUNK - 1 + treach) / float(TEMPLE_LATTICE)) + 1
+		for gi: int in range(tgi0, tgi1 + 1):
+			var temple := _temple_at(gi)
+			if not temple.is_empty():
+				_stamp_temple(temple, base_bx, base_by, data, walls, chests)
+
 	return { "walls": walls, "chests": chests, "guardians": guardians }
 
 
@@ -237,6 +261,17 @@ func nearest_ship_center(from_bx: int) -> Vector2i:
 			var ship := _ship_at(gi)
 			if not ship.is_empty():
 				return Vector2i(int(ship["cx"]), int(ship["cy"]))
+	return Vector2i(-1, -1)
+
+
+## Nearest spawned temple centre (cx, interior-centre row) to a column, for the harness.
+func nearest_temple_center(from_bx: int) -> Vector2i:
+	var gi_c := floori(float(from_bx) / float(TEMPLE_LATTICE))
+	for r: int in range(0, 96):
+		for gi: int in [gi_c + r, gi_c - r]:
+			var temple := _temple_at(gi)
+			if not temple.is_empty():
+				return Vector2i(int(temple["cx"]), (int(temple["y0"]) + int(temple["y1"])) / 2)
 	return Vector2i(-1, -1)
 
 
@@ -765,6 +800,95 @@ func _stamp_ship(ship: Dictionary, base_bx: int, base_by: int, data: PackedByteA
 		_put(data, base_bx, base_by, tail_col + dir * (fh / 2), tail_cyc - half_h - fh, Blocks.METAL_HULL)
 	_put(data, base_bx, base_by, tail_col - dir, tail_cyc, Blocks.GLOW_CRYSTAL)
 	_put(data, base_bx, base_by, tail_col - dir, tail_cyc + 1, Blocks.METAL_HULL)
+
+
+# ── Ancient shrine / temple (corrupted Aetherium hall) ────────────────────────
+
+## Returns the temple at lattice cell `gi`, or {} if none spawns there. A tall,
+## grand hall carved deep in the rock — a shrine the colony raised to the sentient
+## Aetherium, now half-claimed by the Corrupção Primal.
+func _temple_at(gi: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (hash(gi) * 19349663) ^ (_seed * 83492791) ^ 0x7E11
+	if rng.randf() >= TEMPLE_SPAWN_CHANCE:
+		return {}
+	var half_w := rng.randi_range(TEMPLE_MIN_HALFW, TEMPLE_MAX_HALFW)
+	var hh := rng.randi_range(TEMPLE_MIN_H, TEMPLE_MAX_H)
+	var margin := 24
+	var cx := gi * TEMPLE_LATTICE + rng.randi_range(margin, TEMPLE_LATTICE - margin)
+	var x0 := cx - half_w
+	var x1 := cx + half_w
+	if x0 < 8 or x1 >= WorldGenerator.WORLD_WIDTH - 8:
+		return {}
+	var y0 := rng.randi_range(TEMPLE_BAND_TOP, TEMPLE_BAND_BOT)   # interior top row
+	var y1 := y0 + hh - 1
+	if y1 + 2 >= WorldGenerator.WORLD_HEIGHT - 22:
+		return {}
+	return { "x0": x0, "x1": x1, "y0": y0, "y1": y1, "cx": cx }
+
+
+func _stamp_temple(t: Dictionary, base_bx: int, base_by: int, data: PackedByteArray,
+		walls: Array[Vector3i], chests: Array[Vector2i]) -> void:
+	var x0 := int(t["x0"]); var x1 := int(t["x1"])
+	var y0 := int(t["y0"]); var y1 := int(t["y1"]); var cx := int(t["cx"])
+
+	# 1) Carve the hall + dark backing.
+	for col: int in range(x0, x1 + 1):
+		for row: int in range(y0, y1 + 1):
+			_put(data, base_bx, base_by, col, row, Blocks.AIR)
+			if _in_chunk(base_bx, base_by, col, row):
+				walls.append(Vector3i(col, row, WALL_STONE))
+
+	# 2) Stone shell (floor + ceiling + side walls), 1-thick, laced with the odd
+	#    Aetherium vein and a few cracked breaches.
+	for col: int in range(x0 - 1, x1 + 2):
+		for row: int in [y0 - 1, y1 + 1]:
+			if _hash01(SALT_TEMPLECRACK, col, row) >= 0.05:
+				_put(data, base_bx, base_by, col, row, _temple_block(col, row))
+	for row: int in range(y0 - 1, y1 + 2):
+		for col: int in [x0 - 1, x1 + 1]:
+			if _hash01(SALT_TEMPLECRACK, col, row) >= 0.05:
+				_put(data, base_bx, base_by, col, row, _temple_block(col, row))
+
+	# 3) Ruined colonnade: stone columns hanging from the ceiling (the walkway stays
+	#    clear below), broken to varying heights, some with a glowing brazier hung at
+	#    the foot. The altar's centre span is left open.
+	var fx := x0 + 2
+	while fx <= x1 - 2:
+		if absi(fx - cx) > 2:
+			var col_bot := y1 - 3 - int(_hash01(SALT_TEMPLECOL, fx, y0) * 2.0)
+			# A 3-wide OBSIDIAN capital at the ceiling + a dark obsidian shaft (it
+			# reads against the grey backing, unlike stone) veined with Aetherium.
+			for cdx: int in [-1, 0, 1]:
+				_put(data, base_bx, base_by, fx + cdx, y0, Blocks.OBSIDIAN)
+			for row: int in range(y0, col_bot + 1):
+				var cb := Blocks.AETHERIUM_ORE if _hash01(SALT_TEMPLEGLOW, fx, row) < 0.12 else Blocks.OBSIDIAN
+				_put(data, base_bx, base_by, fx, row, cb)
+			if _hash01(SALT_TEMPLEGLOW, fx, y1) < 0.55:
+				_put(data, base_bx, base_by, fx, col_bot + 1, Blocks.GLOW_CRYSTAL)
+		fx += TEMPLE_COL_SPACING
+
+	# 4) Central altar: an OBSIDIAN dais bearing the relic chest, flanked by braziers.
+	for dx: int in range(-2, 3):
+		_put(data, base_bx, base_by, cx + dx, y1, Blocks.OBSIDIAN)
+	_put(data, base_bx, base_by, cx, y1 - 1, Blocks.CHEST)
+	if _in_chunk(base_bx, base_by, cx, y1 - 1):
+		chests.append(Vector2i(cx, y1 - 1))
+	_put(data, base_bx, base_by, cx - 2, y1 - 1, Blocks.GLOW_CRYSTAL)
+	_put(data, base_bx, base_by, cx + 2, y1 - 1, Blocks.GLOW_CRYSTAL)
+
+	# 5) The Corrupção Primal creeping up one corner.
+	var ix := x0 if _hash01(SALT_TEMPLECOL, cx, y1) < 0.5 else x1
+	var idir := 1 if ix == x0 else -1
+	for dr: int in range(0, 3):
+		for dc: int in range(0, 3):
+			if _hash01(SALT_TEMPLECRACK, ix + 90, y1 - dr - dc) < 0.55:
+				_put(data, base_bx, base_by, ix + idir * dc, y1 - dr, Blocks.FLESH_STONE)
+
+
+## A temple-shell block: mostly STONE, with the occasional glowing Aetherium vein.
+func _temple_block(bx: int, by: int) -> int:
+	return Blocks.AETHERIUM_ORE if _hash01(SALT_TEMPLEGLOW, bx + 300, by) < 0.08 else Blocks.STONE
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
