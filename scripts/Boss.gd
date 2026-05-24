@@ -64,11 +64,11 @@ func _configure() -> void:
 	match boss_id:
 		"golem":
 			boss_name = "Mãe-Placa"
-			hp = 800; damage = 22; speed = 58.0; radius = 34.0
+			hp = 800; damage = 22; speed = 58.0; radius = 42.0
 			_color = Color("#3ad6b0"); flies = false   # glowing teal circuitry
 		"eye":
 			boss_name = "Diretor Infectado"
-			hp = 1200; damage = 26; speed = 92.0; radius = 30.0
+			hp = 1200; damage = 26; speed = 92.0; radius = 44.0
 			_color = Color("#ff2a3a"); flies = true     # corrupted dark red
 		"flesh_wall":
 			boss_name = "Devorador de Mundos"
@@ -76,7 +76,7 @@ func _configure() -> void:
 			_color = Color("#c0394b"); flies = true
 		_:
 			boss_name = "Vigilante Enferrujado"
-			hp = 400; damage = 14; speed = 72.0; radius = 26.0
+			hp = 400; damage = 14; speed = 72.0; radius = 38.0
 			_color = Color("#ff4d24"); flies = true      # red scanner glow
 	max_hp = hp
 
@@ -472,7 +472,7 @@ func _draw_probe(look: Vector2) -> void:
 	var hull := Color("#a85a32")       # rusty orange-brown metal
 	var dark := Color("#5e3018")       # corroded shadow
 	var rust := Color("#7a3d20")       # mid rust streaks
-	var scan := Color(3.0, 0.5, 0.2)   # HDR red scanner glow → blooms
+	var scan := Color(2.0, 0.45, 0.2)   # warm scanner glow — bright enough to bloom, not wash out the hull
 	draw_circle(Vector2.ZERO, r * 1.6, Color(scan.r, scan.g, scan.b, 0.12))   # aura
 	# bulky cargo hull
 	Art.ellipse(self, Vector2(0, 2), r, r * 0.66, hull)
@@ -508,10 +508,10 @@ func _draw_golem(look: Vector2) -> void:
 	var dark := Color("#0f3322")       # board shadow
 	var trace := Color(0.2, 2.6, 2.0)  # HDR teal circuit traces → bloom
 	var copper := Color("#d98a3a")     # copper pads / vias
-	var magma := Color(3.2, 0.9, 0.15) # HDR hot magma cracks
+	var magma := Color(2.1, 0.7, 0.15) # hot magma cracks (toned so the chassis reads)
 	# Magma runs hotter as it loses HP / nears a slam.
 	if _phase >= 2:
-		magma = Color(3.6, 0.6, 0.1)
+		magma = Color(2.4, 0.5, 0.1)
 	draw_circle(Vector2.ZERO, r * 1.5, Color(magma.r, magma.g, magma.b, 0.10))   # heat aura
 	# torso (rounded PCB block)
 	Art.round_rect(self, Rect2(-r * 0.85, -r * 0.8, r * 1.7, r * 1.7), r * 0.28, pcb)
