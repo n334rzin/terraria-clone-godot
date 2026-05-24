@@ -93,6 +93,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "dark":
 		_run_dark(args)
 		return
+	if args.size() > 0 and args[0] == "ores":
+		_run_ores(args)
+		return
 	if args.size() > 0 and args[0] == "vault":
 		_run_vault(args)
 		return
@@ -813,6 +816,40 @@ func _run_mine(args: Array) -> void:
 	var path := dir + "/mine.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("MINE seed=%d -> mine (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Ore-distribution audit: samples a vertical cross-section straight from the
+## generator (no world/render needed) and prints, per depth band, how much of the
+## solid stone is ore — so the underground richness can be measured + tuned.
+func _run_ores(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	var gen := WorldGenerator.new(seed_v)
+	var cx : int = WorldGenerator.WORLD_WIDTH / 2
+	var width := 200
+	var names := {
+		Blocks.COAL: "coal", Blocks.COPPER_ORE: "cu", Blocks.IRON_ORE: "fe",
+		Blocks.SILVER_ORE: "ag", Blocks.GOLD_ORE: "au", Blocks.AETHERIUM_ORE: "aeth",
+		Blocks.PURE_AETHERIUM_ORE: "paeth", Blocks.MITHRIL_ORE: "mith", Blocks.ADAMANTITE_ORE: "adam",
+	}
+	# Absolute rows; the surface sits around row ~80, so these are all underground.
+	var bands := [[90, 130, "shallow"], [130, 180, "mid"], [180, 260, "deep"],
+				  [260, 340, "predeep"], [340, 460, "abismo"]]
+	for band in bands:
+		var counts := {}
+		var solid := 0
+		var ore_total := 0
+		for bx in range(cx - width / 2, cx + width / 2):
+			for by in range(int(band[0]), int(band[1])):
+				var b : int = gen._get_block(bx, by)
+				if b == Blocks.AIR or b == Blocks.WATER:
+					continue
+				solid += 1
+				if names.has(b):
+					counts[names[b]] = int(counts.get(names[b], 0)) + 1
+					ore_total += 1
+		var pct : float = 100.0 * float(ore_total) / float(maxi(1, solid))
+		print("ORES %-8s solid=%d ore=%d (%.1f%%) %s" % [str(band[2]), solid, ore_total, pct, str(counts)])
 	get_tree().quit()
 
 

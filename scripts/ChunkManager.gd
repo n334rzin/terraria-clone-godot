@@ -672,22 +672,41 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 				img.set_pixel(wx, 14, wheel)
 
 		Blocks.CHEST:
-			# Wooden chest: a domed lid, iron bands and a gold lock (not a plain box).
-			var clid := _shade(base, 0.14)
-			var cband := _shade(base, -0.5)
-			for y in range(0, 6):
+			# Wooden chest with high contrast so it reads clearly underground: a domed
+			# lid, dark iron bands + corner rivets, and a gold lock with a keyhole.
+			var cwood := base
+			var clid  := _shade(base, 0.18)
+			var cband := _shade(base, -0.55)
+			var cedge := _shade(base, -0.72)
+			for y in range(S):
 				for x in range(S):
-					img.set_pixel(x, y, clid)
+					img.set_pixel(x, y, clid if y < 6 else cwood)
+			# Wood grain on the body
+			for x in range(3, 13):
+				img.set_pixel(x, 9,  _shade(cwood, -0.14))
+				img.set_pixel(x, 12, _shade(cwood, -0.14))
+			# Domed lid: bright top edge, darker rounded corners
+			for x in range(3, 13):
+				img.set_pixel(x, 0, _shade(clid, 0.3))
+			img.set_pixel(2, 0, cedge); img.set_pixel(13, 0, cedge)
+			# Lid seam + side bands + outline
 			for x in range(S):
-				img.set_pixel(x, 0, _shade(clid, 0.2))
-				img.set_pixel(x, 6, cband)
-			for cbx: int in [3, 12]:
-				for y in range(S):
-					img.set_pixel(cbx, y, cband)
-			for y in range(7, 11):
-				for x in range(7, 10):
+				img.set_pixel(x, 5, cband); img.set_pixel(x, 6, cband)
+				img.set_pixel(x, 15, cedge)
+			for y in range(S):
+				img.set_pixel(2, y, cband); img.set_pixel(13, y, cband)
+				img.set_pixel(0, y, cedge); img.set_pixel(15, y, cedge)
+			# Corner rivets
+			for rv: Array in [[2, 1], [13, 1], [2, 14], [13, 14]]:
+				img.set_pixel(int(rv[0]), int(rv[1]), Color("#d9d9e2"))
+			# Gold lock plate + keyhole
+			for y in range(6, 11):
+				for x in range(6, 10):
 					img.set_pixel(x, y, Color("#ffd24a"))
-			img.set_pixel(8, 10, Color("#2a1c08"))
+			for x in range(6, 10):
+				img.set_pixel(x, 6, Color("#fff0a0"))
+			img.set_pixel(7, 8, Color("#3a2a08")); img.set_pixel(8, 8, Color("#3a2a08"))
+			img.set_pixel(8, 9, Color("#3a2a08"))
 		Blocks.FURNACE:
 			# Stone furnace with a glowing arched mouth.
 			for y in range(7, 14):

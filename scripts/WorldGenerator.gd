@@ -35,6 +35,8 @@ const BIOME_FOREST := 2
 var _terrain_noise  : FastNoiseLite
 var _cave_noise     : FastNoiseLite
 var _ore_noise      : FastNoiseLite
+var _vein_noise     : FastNoiseLite   # tighter, per-ore clusters (decorrelated samples)
+var _scatter_noise  : FastNoiseLite   # tiny lone-nugget pockets that reward exploring
 var _biome_noise    : FastNoiseLite
 var _liquid_noise   : FastNoiseLite   # --- ADDED: World & Exploration wave (liquids) ---
 
@@ -66,6 +68,21 @@ func _setup_noise() -> void:
 	_ore_noise.seed           = _seed + 2
 	_ore_noise.noise_type     = FastNoiseLite.TYPE_VALUE
 	_ore_noise.frequency      = 0.05
+
+	# Per-ore veins: a tighter VALUE field; each ore samples it at a unique offset so
+	# the metals form their OWN clusters instead of nesting on one noise (which made
+	# the underground read as a few sparse, samey bands).
+	_vein_noise = FastNoiseLite.new()
+	_vein_noise.seed           = _seed + 5
+	_vein_noise.noise_type     = FastNoiseLite.TYPE_VALUE
+	_vein_noise.frequency      = 0.085
+
+	# Scatter: small lone nuggets sprinkled through the stone so digging always turns
+	# up SOMETHING and the caves feel rewarding rather than dead.
+	_scatter_noise = FastNoiseLite.new()
+	_scatter_noise.seed        = _seed + 6
+	_scatter_noise.noise_type  = FastNoiseLite.TYPE_VALUE
+	_scatter_noise.frequency   = 0.16
 
 	# Biome distribution (very low frequency = wide bands)
 	_biome_noise = FastNoiseLite.new()
@@ -205,31 +222,36 @@ func _hellstone_or_deepstone(bx: int, by: int) -> int:
 
 
 func _ore_at(bx: int, by: int, depth: int) -> int:
-	var n := _ore_noise.get_noise_2d(float(bx), float(by))
-
-	# Each ore has a noise threshold and depth range
-	if depth >= 8  and depth <= 40  and n > 0.55:  return Blocks.COAL
-	if depth >= 12 and depth <= 60  and n > 0.60:  return Blocks.COPPER_ORE
-	if depth >= 20 and depth <= 80  and n > 0.62:  return Blocks.IRON_ORE
-	# --- ADDED: World & Exploration wave --- silver sits between iron and gold (depth 28-100)
-	if depth >= 28 and depth <= 100 and n > 0.635: return Blocks.SILVER_ORE
-	if depth >= 35 and depth <= 120 and n > 0.65:  return Blocks.GOLD_ORE
-	# --- ADDED: O Eco de Core-9 wave ---
-	# Aetherium veins use a decorrelated noise sample (offset) so they form their
-	# own clusters rather than tracking the metal bands. Raw spans broad depth
-	# (absolute rows ~120-340); pure only in the deep Abismo (rows ~340-500).
+	# Each metal samples the vein field at its OWN offset, so the ores form independent
+	# clusters with OVERLAPPING depth bands — a given depth can turn up several metals,
+	# which reads far richer than the old single-noise nested bands.
+	if depth >= 6  and depth <= 46  and _vein_noise.get_noise_2d(float(bx), float(by)) > 0.46:
+		return Blocks.COAL
+	if depth >= 10 and depth <= 72  and _vein_noise.get_noise_2d(float(bx) + 480.0, float(by) + 520.0) > 0.48:
+		return Blocks.COPPER_ORE
+	if depth >= 18 and depth <= 98  and _vein_noise.get_noise_2d(float(bx) - 520.0, float(by) + 880.0) > 0.50:
+		return Blocks.IRON_ORE
+	if depth >= 26 and depth <= 124 and _vein_noise.get_noise_2d(float(bx) + 880.0, float(by) - 540.0) > 0.54:
+		return Blocks.SILVER_ORE
+	if depth >= 34 and depth <= 160 and _vein_noise.get_noise_2d(float(bx) - 900.0, float(by) - 920.0) > 0.58:
+		return Blocks.GOLD_ORE
+	# Aetherium veins use a decorrelated sample so they form their own clusters. Raw
+	# spans a broad depth (rows ~120-340); pure only in the deep Abismo (rows ~340-500).
 	var an := _ore_noise.get_noise_2d(float(bx) - 2000.0, float(by) + 2000.0)
-	if by >= 340 and by <= 500 and an > 0.60: return Blocks.PURE_AETHERIUM_ORE
-	if by >= 120 and by <= 340 and an > 0.58: return Blocks.AETHERIUM_ORE
-	# --- ADDED: Bosses & Hardmode wave ---
-	# Hardmode ores only generate in chunks created AFTER the flesh-wall enables
-	# hardmode. Pre-hardmode worlds/saves never see these (defaults false). A
-	# second noise sample (offset) decorrelates them from the normal ore bands so
-	# they form their own veins deep underground.
+	if by >= 340 and by <= 500 and an > 0.40: return Blocks.PURE_AETHERIUM_ORE
+	if by >= 120 and by <= 340 and an > 0.46: return Blocks.AETHERIUM_ORE
+	# Hardmode ores only generate after the flesh-wall enables hardmode (defaults off),
+	# decorrelated so they form their own deep veins.
 	if Progression.hardmode:
 		var hn := _ore_noise.get_noise_2d(float(bx) + 1000.0, float(by) - 1000.0)
-		if depth >= 60  and depth <= 200 and hn > 0.58: return Blocks.MITHRIL_ORE
-		if depth >= 110               and hn > 0.62: return Blocks.ADAMANTITE_ORE
+		if depth >= 60  and depth <= 200 and hn > 0.42: return Blocks.MITHRIL_ORE
+		if depth >= 110               and hn > 0.48: return Blocks.ADAMANTITE_ORE
+	# Scatter: a sprinkle of lone, depth-appropriate nuggets so no dig is fruitless.
+	if _scatter_noise.get_noise_2d(float(bx), float(by)) > 0.74:
+		if depth >= 34: return Blocks.GOLD_ORE
+		if depth >= 18: return Blocks.IRON_ORE
+		if depth >= 10: return Blocks.COPPER_ORE
+		if depth >= 6:  return Blocks.COAL
 	return Blocks.AIR
 
 
