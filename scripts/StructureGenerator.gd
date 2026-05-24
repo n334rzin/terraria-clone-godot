@@ -138,6 +138,19 @@ const GARDEN_MAX_HALFW := 8
 const GARDEN_MIN_H := 4
 const GARDEN_MAX_H := 6
 
+# ── Act-III abyss flesh chambers (deep biomechanical hollow) ──────────────────
+# The "Abismo Senciente": a deep hollow whose walls are FLESH_STONE, veined with
+# red-glowing HELLSTONE and infected (cyan) Aetherium, hung with fleshy growths —
+# a menacing red-lit counterpart to the cyan geodes / green gardens. Reuses art.
+const FLESH_BAND_TOP := 320        # interior top row (deep, before the underworld)
+const FLESH_BAND_BOT := 430
+const FLESH_LATTICE      := 150
+const FLESH_SPAWN_CHANCE := 0.5
+const FLESH_MIN_HALFW := 5         # → 11- to 17-wide chamber
+const FLESH_MAX_HALFW := 8
+const FLESH_MIN_H := 4
+const FLESH_MAX_H := 6
+
 # Per-cell decay/detail salts (decorrelate the position hashes).
 const SALT_ROOF    := 11
 const SALT_CEIL    := 17
@@ -163,6 +176,8 @@ const SALT_GEODE_SHELL := 163
 const SALT_GEODE_ORE   := 167
 const SALT_GARDEN_SHELL := 173
 const SALT_GARDEN_FLORA := 179
+const SALT_FLESH_SHELL := 181
+const SALT_FLESH_GROW  := 191
 
 var _seed : int = 0
 var _gen  : WorldGenerator
@@ -276,6 +291,16 @@ func stamp_chunk(cp: Vector2i, data: PackedByteArray) -> Dictionary:
 			if not garden.is_empty():
 				_stamp_garden(garden, base_bx, base_by, data, walls, chests)
 
+	# Act-III abyss flesh chambers.
+	if base_by + CHUNK > FLESH_BAND_TOP - 2 and base_by < FLESH_BAND_BOT + FLESH_MAX_H + 4:
+		var flch := FLESH_MAX_HALFW + 3
+		var flgi0 := floori(float(base_bx - flch) / float(FLESH_LATTICE)) - 1
+		var flgi1 := floori(float(base_bx + CHUNK - 1 + flch) / float(FLESH_LATTICE)) + 1
+		for gi: int in range(flgi0, flgi1 + 1):
+			var flesh := _flesh_at(gi)
+			if not flesh.is_empty():
+				_stamp_flesh(flesh, base_bx, base_by, data, walls, chests)
+
 	return { "walls": walls, "chests": chests, "guardians": guardians }
 
 
@@ -376,6 +401,17 @@ func nearest_garden_center(from_bx: int) -> Vector2i:
 			var garden := _garden_at(gi)
 			if not garden.is_empty():
 				return Vector2i(int(garden["cx"]), (int(garden["y0"]) + int(garden["y1"])) / 2)
+	return Vector2i(-1, -1)
+
+
+## Nearest spawned flesh-chamber centre (cx, interior-centre row), for the harness.
+func nearest_flesh_center(from_bx: int) -> Vector2i:
+	var gi_c := floori(float(from_bx) / float(FLESH_LATTICE))
+	for r: int in range(0, 160):
+		for gi: int in [gi_c + r, gi_c - r]:
+			var flesh := _flesh_at(gi)
+			if not flesh.is_empty():
+				return Vector2i(int(flesh["cx"]), (int(flesh["y0"]) + int(flesh["y1"])) / 2)
 	return Vector2i(-1, -1)
 
 
@@ -1232,6 +1268,86 @@ func _stamp_garden(g: Dictionary, base_bx: int, base_by: int, data: PackedByteAr
 				_put(data, base_bx, base_by, ix + idir * dc, y1 - dr, Blocks.FLESH_STONE)
 
 	# 7) A chest tucked among the flora (placed last so it isn't overgrown; registered).
+	_put(data, base_bx, base_by, chest_col, y1, Blocks.CHEST)
+	if _in_chunk(base_bx, base_by, chest_col, y1):
+		chests.append(Vector2i(chest_col, y1))
+
+
+# ── Act-III abyss flesh chamber (deep biomechanical hollow) ───────────────────
+
+## Returns the flesh chamber at lattice cell `gi`, or {} if none. A deep hollow in
+## the Act-III band; pure function of (gi, world-seed).
+func _flesh_at(gi: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (hash(gi) * 15485863) ^ (_seed * 32452843) ^ 0x5A13
+	if rng.randf() >= FLESH_SPAWN_CHANCE:
+		return {}
+	var half_w := rng.randi_range(FLESH_MIN_HALFW, FLESH_MAX_HALFW)
+	var hh := rng.randi_range(FLESH_MIN_H, FLESH_MAX_H)
+	var margin := 20
+	var cx := gi * FLESH_LATTICE + rng.randi_range(margin, FLESH_LATTICE - margin)
+	var x0 := cx - half_w
+	var x1 := cx + half_w
+	if x0 < 6 or x1 >= WorldGenerator.WORLD_WIDTH - 6:
+		return {}
+	var y0 := rng.randi_range(FLESH_BAND_TOP, FLESH_BAND_BOT)   # interior top row
+	var y1 := y0 + hh - 1
+	if y1 + 2 >= WorldGenerator.WORLD_HEIGHT - 22:
+		return {}
+	var chest_col := cx + rng.randi_range(-2, 2)
+	return { "x0": x0, "x1": x1, "y0": y0, "y1": y1, "cx": cx, "chest_col": chest_col }
+
+
+func _stamp_flesh(g: Dictionary, base_bx: int, base_by: int, data: PackedByteArray,
+		walls: Array[Vector3i], chests: Array[Vector2i]) -> void:
+	var x0 := int(g["x0"]); var x1 := int(g["x1"])
+	var y0 := int(g["y0"]); var y1 := int(g["y1"]); var cx := int(g["cx"])
+	var chest_col := int(g["chest_col"])
+
+	# 1) Carve the chamber + dark deep-rock backing.
+	for col: int in range(x0, x1 + 1):
+		for row: int in range(y0, y1 + 1):
+			_put(data, base_bx, base_by, col, row, Blocks.AIR)
+			if _in_chunk(base_bx, base_by, col, row):
+				walls.append(Vector3i(col, row, WALL_DEEP))
+
+	# 2) FLESH_STONE shell, veined with red HELLSTONE + infected cyan Aetherium; breaches.
+	for col: int in range(x0 - 1, x1 + 2):
+		for row: int in range(y0 - 1, y1 + 2):
+			if col > x0 - 1 and col < x1 + 1 and row > y0 - 1 and row < y1 + 1:
+				continue                                   # interior (carved)
+			if _hash01(SALT_FLESH_SHELL, col, row) < 0.07:
+				continue                                   # breach open to the rock
+			var hv := _hash01(SALT_FLESH_SHELL, col + 300, row)
+			var mat := Blocks.FLESH_STONE
+			if hv < 0.12:
+				mat = Blocks.HELLSTONE                     # red-glow vein
+			elif hv < 0.18:
+				mat = Blocks.AETHERIUM_ORE                 # infected cyan vein
+			_put(data, base_bx, base_by, col, row, mat)
+
+	# 3) Floor growths: fleshy nodules (1-2 tall) + the odd red HELLSTONE pustule.
+	for col: int in range(x0 + 1, x1):
+		var h := _hash01(SALT_FLESH_GROW, col, y1)
+		if h < 0.30:
+			_put(data, base_bx, base_by, col, y1, Blocks.FLESH_STONE)
+			if h < 0.13:
+				_put(data, base_bx, base_by, col, y1 - 1, Blocks.FLESH_STONE)
+		elif h < 0.40:
+			_put(data, base_bx, base_by, col, y1, Blocks.HELLSTONE)
+
+	# 4) Hanging fleshy growths from the ceiling.
+	for col: int in range(x0 + 2, x1 - 1):
+		if _hash01(SALT_FLESH_GROW, col, y0) < 0.20:
+			_put(data, base_bx, base_by, col, y0, Blocks.FLESH_STONE)
+
+	# 5) A little light in the red gloom: two infected (cyan) glow-crystals on the
+	#    ceiling + a red HELLSTONE glow over the centre.
+	_put(data, base_bx, base_by, x0 + 2, y0, Blocks.GLOW_CRYSTAL)
+	_put(data, base_bx, base_by, x1 - 2, y0, Blocks.GLOW_CRYSTAL)
+	_put(data, base_bx, base_by, cx, y0, Blocks.HELLSTONE)
+
+	# 6) Deep-loot chest, placed last so growths don't bury it (registered).
 	_put(data, base_bx, base_by, chest_col, y1, Blocks.CHEST)
 	if _in_chunk(base_bx, base_by, chest_col, y1):
 		chests.append(Vector2i(chest_col, y1))
