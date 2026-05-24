@@ -39,6 +39,7 @@ func start(seed_val: int) -> void:
 	# Chest storage must exist before chunks generate (worldgen emits loot_chest).
 	_chests = ChestStorage.new()
 	Events.loot_chest.connect(_on_loot_chest)
+	Events.recall_requested.connect(_on_recall_requested)
 
 	# Find a safe spawn position and pre-generate surrounding chunks
 	var spawn_block := _generator.find_spawn()
@@ -239,6 +240,18 @@ func _setup_chests() -> void:
 
 
 ## Fills a worldgen treasure chest with depth-scaled loot (once per position).
+## Recall mirror: warp the player back to the world spawn (the village surface).
+## Reuses the same placement the initial spawn/respawn use; the per-frame
+## update_around repaints the home chunks as soon as the player lands there.
+func _on_recall_requested() -> void:
+	if not is_instance_valid(_player) or _player.is_dead:
+		return
+	_player.global_position = _spawn_pos
+	_player.velocity = Vector2.ZERO
+	Events.camera_shake.emit(3.0)
+	Events.toast.emit("O espelho o traz de volta à superfície.", Color("#9fe8ff"))
+
+
 func _on_loot_chest(pos: Vector2i) -> void:
 	if _chests.stores.has(pos):
 		return   # already filled this session or restored from save

@@ -77,6 +77,8 @@ signal camera_shake(strength: float)
 signal player_crit(world_pos: Vector2)   # emitted when the player lands a critical hit
 # Brief global time-freeze on a solid hit ("hitstop") so strikes feel weighty.
 signal hit_stop(duration: float)
+# --- ADDED: recall item --- the player used a recall mirror; World teleports them home.
+signal recall_requested()
 
 # ── Story choice ──────────────────────────────────────────────────────────────
 # --- ADDED: endgame binary-choice flow ---

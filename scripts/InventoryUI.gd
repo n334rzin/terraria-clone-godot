@@ -537,6 +537,9 @@ func _on_slot_click(item_id: String) -> void:
 		if _player.apply_mana_crystal():
 			_inventory.remove_item(item_id, 1)
 		return
+	if item_id == "recall_mirror":
+		Events.recall_requested.emit()   # reusable warp home (not consumed)
+		return
 	if d.has("slot"):
 		_equipment.equip(item_id)
 	elif d.get("type", "") == Items.TYPE_CONSUMABLE:

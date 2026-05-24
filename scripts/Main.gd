@@ -51,6 +51,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "gallery":
 		_run_gallery(args)
 		return
+	if args.size() > 0 and args[0] == "recall":
+		_run_recall(args)
+		return
 	if args.size() > 0 and args[0] == "map":
 		_run_map(args)
 		return
@@ -205,6 +208,7 @@ func _run_invui(args: Array) -> void:
 	inv.add_item("bone_fragment", 20)
 	inv.add_item("primal_totem", 1)
 	inv.add_item("bone_blade", 1)
+	inv.add_item("recall_mirror", 1)
 	var ui = _world._inv_ui
 	ui._toggle()                       # open the panel
 	await _settle(6)
@@ -1677,6 +1681,28 @@ func _run_gallery(args: Array) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	get_viewport().get_texture().get_image().save_png(dir + "/gallery.png")
 	print("GALLERY done abs=%s" % ProjectSettings.globalize_path(dir + "/gallery.png"))
+	get_tree().quit()
+
+
+## Recall-mirror behavioural test: warps the player far from spawn, fires
+## Events.recall_requested, and asserts they return to the spawn point.
+## Run WITHOUT --headless:  -- recall [seed]
+func _run_recall(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	await _settle(12)
+	var player = _world.get_player()
+	var bs := Blocks.BLOCK_SIZE
+	var spawn: Vector2 = _world._spawn_pos
+	player.global_position = spawn + Vector2(120.0 * bs, 80.0 * bs)
+	player.velocity = Vector2.ZERO
+	await _settle(8)
+	var away: float = player.global_position.distance_to(spawn)
+	Events.recall_requested.emit()
+	await _settle(8)
+	var back: float = player.global_position.distance_to(spawn)
+	var ok: bool = away > 100.0 and back < 32.0   # within ~2 blocks (player settles onto the ground)
+	print("RECALL | away_dist=%.0f back_dist=%.1f RESULT=%s" % [away, back, "PASS" if ok else "FAIL"])
 	get_tree().quit()
 
 

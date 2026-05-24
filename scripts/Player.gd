@@ -578,6 +578,10 @@ func _use_selected_consumable() -> void:
 		if apply_mana_crystal():
 			inventory.consume_slot(inventory.selected)
 		return
+	# Recall mirror — reusable warp home (World owns the spawn point). Not consumed.
+	if id == "recall_mirror":
+		Events.recall_requested.emit()
+		return
 
 	if d.get("type", "") != Items.TYPE_CONSUMABLE:
 		return

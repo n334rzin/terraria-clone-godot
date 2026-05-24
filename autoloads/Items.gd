@@ -906,6 +906,8 @@ func _build_items() -> void:
 	# Permanent upgrade crystals (used from the inventory; apply once, then consumed).
 	_add({ "id": "life_crystal", "name": "Cristal de Vida", "type": TYPE_SPECIAL, "stack": 99, "color": Color("#ff3a6a"), "bg": Color("#aa1133"), "lore": "Aumenta permanentemente a vida máxima em 20." })
 	_add({ "id": "mana_crystal", "name": "Cristal de Mana", "type": TYPE_SPECIAL, "stack": 99, "color": Color("#4488ff"), "bg": Color("#224488"), "lore": "Aumenta permanentemente a mana máxima em 20." })
+	# --- ADDED: recall item --- a reusable Magic-Mirror-style warp back to the surface spawn.
+	_add({ "id": "recall_mirror", "name": "Espelho de Retorno", "type": TYPE_SPECIAL, "stack": 1, "color": Color("#bfeaff"), "bg": Color("#5a8aa8"), "lore": "Um caco espelhado da Aethel. Use-o para voltar à superfície num lampejo de luz." })
 	# Fallen Stars rain at night; craft into a Mana Crystal at the workbench.
 	_add({ "id": "fallen_star", "name": "Estrela Cadente", "type": TYPE_MATERIAL, "stack": 50, "color": Color("#fff2a0"), "bg": Color("#ccaa44") })
 	# Smelted metal bars (parallel path; existing ore recipes left untouched).
@@ -998,6 +1000,7 @@ func _build_recipes() -> void:
 
 	# --- ADDED: gamefeel ---
 	RECIPES["grappling_hook"] = { "station": "anvil", "materials": { "iron_ore": 12 }, "yield": 1 }
+	RECIPES["recall_mirror"]  = { "station": "anvil", "materials": { "iron_bar": 5, "crystal_fragment": 3 }, "yield": 1 }
 
 	# --- ADDED: progression ---
 	# Mana Crystal from Fallen Stars at the workbench.
