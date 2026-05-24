@@ -99,6 +99,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "water":
 		_run_water(args)
 		return
+	if args.size() > 0 and args[0] == "shop":
+		_run_shop(args)
+		return
 	if args.size() > 0 and args[0] == "vault":
 		_run_vault(args)
 		return
@@ -825,6 +828,38 @@ func _run_mine(args: Array) -> void:
 	var path := dir + "/mine.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("MINE seed=%d -> mine (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Opens the NPC shop/talk panel (on the merchant if present, else the Guide) and
+## captures it, so its visual quality can be judged.  godot --path . -- shop [seed]
+func _run_shop(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	# Give the merchant its arrival condition so it moves in with a real shop.
+	if _world._inventory:
+		_world._inventory.add_item("coin", 100)
+	await get_tree().create_timer(8.0).timeout
+	await _settle(8)
+	var target = null
+	for n in get_tree().get_nodes_in_group("npcs"):
+		if n.npc_type == "merchant":
+			target = n
+			break
+	if target == null:
+		target = _world._npcs._guide
+	if target != null and is_instance_valid(target):
+		_world.get_player().global_position = target.global_position + Vector2(-20.0, 0.0)
+		_world.get_player().velocity = Vector2.ZERO
+		await _settle(4)
+		_world._npc_ui._open_nearest()
+		await _settle(8)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/shop.png")
+	print("SHOP done target=%s abs=%s" % [
+		str(target.npc_type if target else "<none>"), ProjectSettings.globalize_path(dir + "/shop.png")])
 	get_tree().quit()
 
 
