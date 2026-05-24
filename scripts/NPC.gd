@@ -357,6 +357,26 @@ func random_line() -> String:
 	return dialogue[randi() % dialogue.size()]
 
 
+## The Guide gives a NEXT-STEP hint based on progress (hints come FROM talking to an
+## NPC, not auto-popping toasts). Everyone else just chats their flavour lines.
+func contextual_line() -> String:
+	if npc_type != "guide":
+		return random_line()
+	if Progression.hardmode:
+		return "O mundo despertou. Minérios novos pulsam lá no fundo — desça e pegue-os."
+	match Progression.boss_count:
+		0:
+			if Progression.blocks_mined < 30:
+				return "Comece minerando: pedra e minério, com a PICARETA na mão. Cave pra baixo."
+			return "Fabrique equipamento melhor perto da bancada e da fornalha, então desça atrás do primeiro guardião."
+		1:
+			return "Um guardião caiu. Desça mais fundo — o próximo te espera nas profundezas."
+		2:
+			return "Falta o Olho, bem lá embaixo. Derrote-o e traga o Artefato de Luz à superfície."
+		_:
+			return "Você tem tudo que precisa, colono. O Núcleo aguarda."
+
+
 func _draw() -> void:
 	if _use_sprite:
 		return   # composed sprite handles the visuals

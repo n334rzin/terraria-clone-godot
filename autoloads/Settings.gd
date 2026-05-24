@@ -21,6 +21,10 @@ signal graphics_quality_changed(quality: String)
 # (new games are random until then). Persisted across runs.
 var game_beaten : bool = false
 
+# Set after the "how to play" card is shown once, so it never auto-pops again
+# (controls live in the pause menu afterward). Persisted across runs.
+var seen_intro : bool = false
+
 
 func _ready() -> void:
 	_ensure_buses()
@@ -48,6 +52,12 @@ func set_game_beaten(on: bool) -> void:
 	if game_beaten == on:
 		return
 	game_beaten = on
+	_save()
+
+func set_seen_intro(on: bool) -> void:
+	if seen_intro == on:
+		return
+	seen_intro = on
 	_save()
 
 func set_graphics_quality(q: String) -> void:
@@ -105,6 +115,7 @@ func _load() -> void:
 	var q := str(data.get("graphics_quality", graphics_quality))
 	graphics_quality = q if QUALITY_TIERS.has(q) else "high"
 	game_beaten = bool(data.get("game_beaten", game_beaten))
+	seen_intro = bool(data.get("seen_intro", seen_intro))
 
 
 func _save() -> void:
@@ -114,4 +125,5 @@ func _save() -> void:
 	f.store_string(JSON.stringify({
 		"master": master_vol, "music": music_vol, "sfx": sfx_vol, "fullscreen": fullscreen,
 		"graphics_quality": graphics_quality, "game_beaten": game_beaten,
+		"seen_intro": seen_intro,
 	}))

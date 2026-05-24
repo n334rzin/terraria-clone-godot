@@ -428,6 +428,12 @@ func _setup_onboarding() -> void:
 	var a := OS.get_cmdline_user_args()
 	if "shot" in a or "play" in a or "qa" in a or "gallery" in a or "find" in a or "map" in a or "town" in a or "combat" in a or "invui" in a or "caves" in a:
 		return   # keep capture / demo / QA shots unobstructed
+	# Show the "how to play" card ONLY on the player's first-ever run — afterward it
+	# would just be a tip popping up every new game (the controls live in the pause
+	# menu). This is the on-demand-not-auto-spam direction.
+	if Settings.seen_intro:
+		return
+	Settings.set_seen_intro(true)
 	var layer := CanvasLayer.new()
 	layer.layer = 9
 	add_child(layer)

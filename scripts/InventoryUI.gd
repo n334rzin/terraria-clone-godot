@@ -497,32 +497,36 @@ func _refresh_crafting() -> void:
 		names.append(st.capitalize())
 	_station_label.text = "Estações: " + ", ".join(names)
 
-	# Group craftable recipes by their station so the list reads as a crafting book.
+	# Group ALL recipes by station (including stations you're NOT near) so the crafting
+	# book shows the whole progression — locked groups are clearly marked, instead of
+	# silently hidden (which left players unaware the furnace/anvil tier even exists).
 	var groups : Dictionary = {}   # station -> Array[recipe_id]
 	for recipe_id in Items.RECIPES:
-		var recipe: Dictionary = Items.RECIPES[recipe_id]
-		var station: String = recipe.get("station", "")
-		if station != "" and not stations.has(station):
-			continue
 		# Apply the name search filter.
 		if _craft_filter != "" and not Items.item_name(recipe_id).to_lower().contains(_craft_filter):
 			continue
+		var station: String = Items.RECIPES[recipe_id].get("station", "")
 		if not groups.has(station):
 			groups[station] = []
 		groups[station].append(recipe_id)
 
 	var any := false
-	# Stable order: hand recipes first, then nearby stations in encounter order.
-	var order : Array = [""]
-	for st in stations:
-		order.append(st)
+	# Hands first, then the station tiers in progression order, then anything else.
+	var order : Array = ["", "workbench", "furnace", "anvil", "alchemy"]
+	for st in groups:
+		if not order.has(st):
+			order.append(st)
 	for station in order:
 		if not groups.has(station):
 			continue
 		any = true
-		_craft_list.add_child(_group_header(STATION_LABELS.get(station, station.capitalize())))
+		var near : bool = station == "" or stations.has(station)
+		var hdr : String = STATION_LABELS.get(station, station.capitalize())
+		if not near:
+			hdr += "  🔒 (fique perto)"
+		_craft_list.add_child(_group_header(hdr))
 		for recipe_id in groups[station]:
-			_craft_list.add_child(_make_recipe_row(recipe_id, Items.RECIPES[recipe_id]))
+			_craft_list.add_child(_make_recipe_row(recipe_id, Items.RECIPES[recipe_id], near))
 
 	if not any:
 		var note := Label.new()
@@ -542,9 +546,9 @@ func _group_header(text: String) -> Label:
 	return l
 
 
-func _make_recipe_row(recipe_id: String, recipe: Dictionary) -> Button:
+func _make_recipe_row(recipe_id: String, recipe: Dictionary, near: bool = true) -> Button:
 	var materials: Dictionary = recipe.get("materials", {})
-	var can := _inventory.has_materials(materials)
+	var can := _inventory.has_materials(materials) and near
 
 	# Build a have/need string per material so shortfalls are obvious.
 	var mat_parts := []

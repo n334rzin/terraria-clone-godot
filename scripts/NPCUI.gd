@@ -64,7 +64,7 @@ func _open_nearest() -> void:
 		_current_npc = best
 		_tab = "buy"
 		_root.visible = true
-		_line_label.text = "\"" + best.random_line() + "\""
+		_line_label.text = "\"" + best.contextual_line() + "\""
 		_refresh()
 		# Talking to a villager satisfies any "FALAR com X" story objective (e.g. the
 		# intro quest now asks the player to speak with the Guide).
