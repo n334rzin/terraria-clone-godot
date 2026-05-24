@@ -39,6 +39,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "caves":
 		_run_caves(args)
 		return
+	if args.size() > 0 and args[0] == "village":
+		_run_village(args)
+		return
 	if args.size() > 0 and args[0] == "combat":
 		_run_combat(args)
 		return
@@ -100,6 +103,39 @@ func _run_invui(args: Array) -> void:
 	get_tree().quit()
 
 
+## DIAGNOSTIC: grants every NPC-arrival condition + valid huts, then prints why
+## townsfolk do/don't move in (condition per type, valid-house per slot,
+## find_open_house result, final arrivals). Run WITHOUT --headless: -- village [seed]
+func _run_village(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0
+	Progression.boss_count = 2
+	Progression.blocks_mined = 100
+	var player = _world.get_player()
+	if _world._inventory:
+		_world._inventory.add_item("coin", 100)
+		_world._inventory.add_item("bow", 1)
+	await _settle(90)   # let the huts finish building
+	var npcs = _world._npcs
+	print("VILLAGE | mgr.player=%s coins=%d boss=%d mined=%d" % [
+		str(npcs.player != null), player.inventory.count_item("coin"),
+		Progression.boss_count, Progression.blocks_mined])
+	print("VILLAGE | slots=%s center=%d" % [str(npcs._house_slots), npcs._center_bx])
+	for sx in npcs._house_slots:
+		print("VILLAGE |   slot %d valid_house=%s" % [int(sx), str(npcs.is_valid_house(int(sx)))])
+	for t in npcs.ARRIVALS:
+		print("VILLAGE |   arrival '%s' cond=%s" % [str(t), str(npcs._condition_met(str(t)))])
+	print("VILLAGE | find_open_house=%d" % npcs._find_open_house())
+	# Wait by REAL time (not frames): the harness runs uncapped (~300fps), so a
+	# frame count would accumulate far too little game-time for arrival_t (4s) to
+	# elapse. A real-time timer gives several arrival checks regardless of fps.
+	await get_tree().create_timer(18.0).timeout
+	print("VILLAGE | AFTER WAIT npcs=%d arrived=%s" % [
+		get_tree().get_nodes_in_group("npcs").size(), str(npcs._arrived.keys())])
+	get_tree().quit()
+
+
 ## Wide surface shot of the spawn area so the assistant can see the NPC village,
 ## starter huts and townsfolk at once. Run WITHOUT --headless: -- town [seed] [zoom]
 func _run_town(args: Array) -> void:
@@ -107,7 +143,15 @@ func _run_town(args: Array) -> void:
 	var zoom   : float = float(args[2]) if args.size() > 2 else 0.55
 	_on_start_requested(seed_v)
 	Progression.play_time = 90.0
-	await _settle(40)   # let villagers build huts / NPCs arrive
+	# Unlock the townsfolk arrival conditions + wait by REAL time so the village
+	# populates for the shot. (Arrivals fire ~1 per 3.5s of GAME time; the harness
+	# runs uncapped, so a frame-count wait would accumulate far too little.)
+	Progression.boss_count = 2
+	Progression.blocks_mined = 100
+	if _world._inventory:
+		_world._inventory.add_item("coin", 100)
+		_world._inventory.add_item("bow", 1)
+	await get_tree().create_timer(20.0).timeout
 	if _world._camera:
 		_world._camera.zoom = Vector2(zoom, zoom)
 		_world._camera.position_smoothing_enabled = false
