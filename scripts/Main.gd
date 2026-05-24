@@ -346,8 +346,9 @@ func _run_find(args: Array) -> void:
 		_world._camera.zoom = Vector2(2.6, 2.6)
 	await _settle(20)
 	# Force full brightness for the capture: caves are intentionally dark in play,
-	# but for inspecting tile art we want the feature clearly lit.
-	if _world._lighting:
+	# but for inspecting tile art we want the feature clearly lit. Pass the `dark`
+	# token to KEEP real lighting (e.g. to see lava cast its own warm glow).
+	if not ("dark" in args) and _world._lighting:
 		_world._lighting.set_process(false)
 		for c in _world._lighting.get_children():
 			if c is CanvasModulate:

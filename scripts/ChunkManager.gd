@@ -77,6 +77,7 @@ var _fringe_source_id := -1
 # deep underground has glowing formations that light their surroundings, instead
 # of flat dark stone. Lights are tracked per cell and freed on mine / chunk unload.
 var _crystal_lights   : Dictionary = {}   # Vector2i → PointLight2D
+var _lava_lights      : Dictionary = {}   # Vector2i → PointLight2D (exposed lava-surface glow)
 var _crystal_light_tex: Texture2D
 
 # Physics layer index in the TileSet
@@ -137,6 +138,26 @@ func _free_crystal_light(cell: Vector2i) -> void:
 	if _crystal_lights.has(cell):
 		_crystal_lights[cell].queue_free()
 		_crystal_lights.erase(cell)
+
+
+## Warm additive glow for an exposed lava-surface cell (reuses the radial texture).
+func _spawn_lava_light(cell: Vector2i) -> void:
+	var light := PointLight2D.new()
+	light.texture       = _crystal_light_tex
+	light.color         = Color(1.0, 0.5, 0.18)
+	light.energy        = 1.15
+	light.texture_scale = 1.7
+	light.blend_mode    = Light2D.BLEND_MODE_ADD
+	light.global_position = Vector2(cell.x * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
+		cell.y * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5)
+	add_child(light)
+	_lava_lights[cell] = light
+
+
+func _free_lava_light(cell: Vector2i) -> void:
+	if _lava_lights.has(cell):
+		_lava_lights[cell].queue_free()
+		_lava_lights.erase(cell)
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
@@ -1216,6 +1237,7 @@ func _unpaint_chunk(cp: Vector2i) -> void:
 			_tilemap.erase_cell(OVERLAY_LAYER, cell)
 			_wall_tilemap.erase_cell(0, cell)
 			_free_crystal_light(cell)
+			_free_lava_light(cell)
 	_loaded[cp] = false
 	Events.emit_signal("chunk_unloaded", cp)
 
@@ -1229,6 +1251,15 @@ func _set_tile(bx: int, by: int, block_id: int) -> void:
 			_spawn_crystal_light(cell)
 	else:
 		_free_crystal_light(cell)
+	# Dynamic lava glow: a warm light on each EXPOSED lava-surface cell (air/water
+	# above) so lava pools cast orange light on the surrounding rock. Only surfaces
+	# are lit (not buried lava), which keeps the light count low.
+	var above := get_block(bx, by - 1)
+	if block_id == Blocks.LAVA and above != Blocks.LAVA and not Blocks.is_solid(above):
+		if not _lava_lights.has(cell):
+			_spawn_lava_light(cell)
+	else:
+		_free_lava_light(cell)
 	if block_id == Blocks.AIR:
 		_tilemap.erase_cell(0, cell)
 	elif _source_ids.has(block_id):
