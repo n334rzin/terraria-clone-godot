@@ -732,6 +732,9 @@ func _build_items() -> void:
 	_add({ "id": "sword",        "name": "Espada de Pedra",  "type": TYPE_WEAPON, "stack": 1, "damage": 15, "knockback": 6,  "attack_speed": 0.40, "color": Color("#8a8d92"), "bg": Color("#4a4d52") })
 	_add({ "id": "copper_sword", "name": "Espada de Cobre",  "type": TYPE_WEAPON, "stack": 1, "damage": 22, "knockback": 7,  "attack_speed": 0.35, "color": Color("#d97a32"), "bg": Color("#8a4a20") })
 	_add({ "id": "iron_sword",   "name": "Espada de Ferro",  "type": TYPE_WEAPON, "stack": 1, "damage": 32, "knockback": 8,  "attack_speed": 0.30, "color": Color("#aeb2bb"), "bg": Color("#5e626b") })
+	# --- ADDED: fossils wave --- a crude bone blade lashed to a haft: a heavy, high-
+	# knockback early-mid weapon, the combat payoff for fossil-dig bone_fragment.
+	_add({ "id": "bone_blade",   "name": "Lâmina de Osso",   "type": TYPE_WEAPON, "stack": 1, "damage": 26, "knockback": 10, "attack_speed": 0.40, "color": Color("#e6dcc0"), "bg": Color("#8a7d5c") })
 	_add({ "id": "gold_sword",   "name": "Espada de Ouro",   "type": TYPE_WEAPON, "stack": 1, "damage": 42, "knockback": 9,  "attack_speed": 0.28, "color": Color("#f0c020"), "bg": Color("#a08000") })
 	# --- ADDED: World & Exploration wave --- silver sword between iron (32) and gold (42)
 	_add({ "id": "silver_sword",  "name": "Espada de Prata",  "type": TYPE_WEAPON, "stack": 1, "damage": 37, "knockback": 8,  "attack_speed": 0.29, "color": Color("#cfe2ec"), "bg": Color("#7a96a8") })
@@ -931,6 +934,7 @@ func _build_recipes() -> void:
 	RECIPES["furnace"]        = { "station": "workbench", "materials": { "stone": 20, "coal_ore": 5, "plank": 4 }, "yield": 1 }
 	RECIPES["copper_pickaxe"] = { "station": "workbench", "materials": { "copper_ore": 12, "stone": 5 }, "yield": 1 }
 	RECIPES["copper_sword"]   = { "station": "workbench", "materials": { "copper_ore": 10, "stone": 3 }, "yield": 1 }
+	RECIPES["bone_blade"]     = { "station": "workbench", "materials": { "bone_fragment": 12, "wood": 8 }, "yield": 1 }
 	RECIPES["bow"]            = { "station": "workbench", "materials": { "wood": 14, "plank": 6, "wire": 2 }, "yield": 1 }
 	# --- ADDED: Combat & Classes wave --- arrows + campfire at the workbench.
 	RECIPES["wooden_arrow"]   = { "station": "workbench", "materials": { "wood": 1 }, "yield": 5 }

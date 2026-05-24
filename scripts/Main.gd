@@ -204,6 +204,7 @@ func _run_invui(args: Array) -> void:
 	# Fossil-dig-site loot, so the bone icon + the Totem Primal craft read in the review.
 	inv.add_item("bone_fragment", 20)
 	inv.add_item("primal_totem", 1)
+	inv.add_item("bone_blade", 1)
 	var ui = _world._inv_ui
 	ui._toggle()                       # open the panel
 	await _settle(6)
