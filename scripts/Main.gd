@@ -198,12 +198,13 @@ func _run_invui(args: Array) -> void:
 	inv.add_item("aetherium_core", 1)
 	inv.add_item("aetherium_raw", 14)
 	inv.add_item("crystal_fragment", 6)
-	# Fossil-dig-site loot, so the bone icon + any bone recipe read in the review.
+	# Fossil-dig-site loot, so the bone icon + the Totem Primal craft read in the review.
 	inv.add_item("bone_fragment", 20)
+	inv.add_item("primal_totem", 1)
 	var ui = _world._inv_ui
 	ui._toggle()                       # open the panel
 	await _settle(6)
-	ui._show_tooltip("aetherium_core", Vector2(940, 560))   # force the accessory tooltip (mana/crit + lore)
+	ui._show_tooltip("primal_totem", Vector2(940, 560))   # force the accessory tooltip (defense/HP/regen + lore)
 	await _settle(6)
 	var dir := "user://shots"
 	DirAccess.make_dir_recursive_absolute(dir)

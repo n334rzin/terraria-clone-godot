@@ -866,6 +866,9 @@ func _build_items() -> void:
 	# Aetherium accessory — a crafting payoff for the now-abundant Aetherium from geodes/
 	# gardens/flesh chambers, so the sentient ore is worth hauling up beyond the quests.
 	_add({ "id": "aetherium_core", "name": "Núcleo de Aetherium", "type": TYPE_SPECIAL, "stack": 1, "slot": "accessory", "mana_bonus": 30, "mana_regen_bonus": 1.5, "crit_bonus": 0.06, "color": Color("#34e0e8"), "bg": Color("#0e6a72"), "lore": "Um fragmento do minério senciente. Pulsa com a energia do Núcleo — e amplia a sua." })
+	# --- ADDED: fossils wave --- bone accessory: a survival payoff for the bone_fragment
+	# mined from fossil dig-sites (resilience of the creatures that endured the Corrupção).
+	_add({ "id": "primal_totem", "name": "Totem Primal", "type": TYPE_SPECIAL, "stack": 1, "slot": "accessory", "defense": 5, "maxhp_bonus": 20, "regen": 1.0, "color": Color("#e6dcc0"), "bg": Color("#8a7d5c"), "lore": "Osso da era primordial de Core-9. Quem o carrega herda a resiliência das criaturas que sobreviveram à Corrupção." })
 
 	# ---- Potions ----
 	_add({ "id": "potion_speed",   "name": "Elixir Veloz",        "type": TYPE_CONSUMABLE, "stack": 20, "buff_id": "alchemy_swift",  "color": Color("#44ffcc"), "bg": Color("#228866") })
@@ -974,6 +977,7 @@ func _build_recipes() -> void:
 	RECIPES["vitality_band"] = { "station": "anvil", "materials": { "gold_ore": 10, "crystal_fragment": 3 }, "yield": 1 }
 	RECIPES["iron_shield"]   = { "station": "anvil", "materials": { "iron_bar": 8 }, "yield": 1 }
 	RECIPES["aetherium_core"]= { "station": "anvil", "materials": { "aetherium_raw": 12, "crystal_fragment": 4 }, "yield": 1 }
+	RECIPES["primal_totem"]  = { "station": "anvil", "materials": { "bone_fragment": 15, "iron_bar": 4, "crystal_fragment": 2 }, "yield": 1 }
 	RECIPES["batwing_mount"]= { "station": "anvil", "materials": { "iron_ore": 10, "crystal_fragment": 2 }, "yield": 1 }
 	RECIPES["golem_saddle"] = { "station": "anvil", "materials": { "gold_ore": 12, "brass_fragment": 3, "advanced_iron": 2 }, "yield": 1 }
 
