@@ -105,6 +105,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "hitstun":
 		_run_hitstun(args)
 		return
+	if args.size() > 0 and args[0] == "oxygen":
+		_run_oxygen(args)
+		return
 	if args.size() > 0 and args[0] == "vault":
 		_run_vault(args)
 		return
@@ -177,6 +180,13 @@ func _run_invui(args: Array) -> void:
 	inv.move_slot(12, 0)   # backpack -> hotbar slot 0
 	print("MOVE test: slot0=%s x%d, slot12_empty=%s (want iron_bar x3, true)" % [
 		str(inv.get_slot(0)["id"]), int(inv.get_slot(0)["count"]), str(inv.get_slot(12)["id"] == "")])
+	# Drop test: simulate clicking the backdrop while holding slot 0 → it leaves inventory.
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = true
+	ui._move_src = 0
+	ui._on_backdrop_input(ev)
+	print("DROP test: slot0_empty=%s (want true)" % str(inv.get_slot(0)["id"] == ""))
 	get_tree().quit()
 
 
@@ -831,6 +841,35 @@ func _run_mine(args: Array) -> void:
 	var path := dir + "/mine.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("MINE seed=%d -> mine (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Drowning check: seals a water column, drops the player in, and confirms oxygen
+## drains to 0 and then HP starts falling (drowning damage).  godot --path . -- oxygen
+func _run_oxygen(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	await _settle(12)
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var bx : int = int(player.global_position.x / Blocks.BLOCK_SIZE)
+	var surf : int = int(_world._generator.get_surface_row(bx))
+	# Sealed water column: stone floor + side walls so the water can't fall/spill.
+	cm.set_block(bx, surf, Blocks.STONE)
+	for dy in range(1, 6):
+		cm.set_block(bx - 1, surf - dy, Blocks.STONE)
+		cm.set_block(bx + 1, surf - dy, Blocks.STONE)
+		cm.set_block(bx, surf - dy, Blocks.WATER)
+	player.global_position = Vector2(bx * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5, (surf - 1) * Blocks.BLOCK_SIZE)
+	player.velocity = Vector2.ZERO
+	await _settle(4)
+	var oxy0 : float = player.oxygen
+	var hp0 : int = player.hp
+	await get_tree().create_timer(2.0).timeout
+	var oxy_mid : float = player.oxygen
+	await get_tree().create_timer(Player.MAX_OXYGEN + 2.0).timeout
+	print("OXYGEN: oxy %.1f -> %.1f (2s) -> %.1f, hp %d -> %d (want drains then hp drops)" % [
+		oxy0, oxy_mid, player.oxygen, hp0, player.hp])
 	get_tree().quit()
 
 
