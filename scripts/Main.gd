@@ -84,6 +84,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "structure":
 		_run_structure(args)
 		return
+	if args.size() > 0 and args[0] == "camp":
+		_run_camp(args)
+		return
 	if args.size() > 0 and args[0] == "lab":
 		_run_lab(args)
 		return
@@ -694,6 +697,40 @@ func _run_structure(args: Array) -> void:
 	var path := dir + "/structure.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("STRUCTURE seed=%d -> house (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Abandoned-camp showcase — nearest surface scavenger camp to spawn, in daylight.
+## Run WITHOUT --headless:  -- camp [seed]
+func _run_camp(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var bs := Blocks.BLOCK_SIZE
+	var spawn_bx := int(player.global_position.x / bs)
+	var center: Vector2i = cm._structures.nearest_camp_center(spawn_bx)
+	if center.x < 0:
+		print("CAMP: no camp found near spawn (seed %d)" % seed_v)
+		get_tree().quit()
+		return
+	player.global_position = Vector2(center.x * bs + 8, (center.y - 3) * bs)
+	player.velocity = Vector2.ZERO
+	await _settle(34)
+	if _world._camera:
+		_world._camera.zoom = Vector2(1.8, 1.8)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
+	await _settle(26)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir + "/camp.png"
+	get_viewport().get_texture().get_image().save_png(path)
+	print("CAMP seed=%d -> camp (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
 	get_tree().quit()
 
 

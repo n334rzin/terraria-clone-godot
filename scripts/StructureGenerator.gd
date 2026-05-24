@@ -165,6 +165,19 @@ const FOSSIL_MAX_HALFW := 9
 const FOSSIL_MIN_H := 5
 const FOSSIL_MAX_H := 6
 
+# ── Surface abandoned camps (a scavenger's last shelter) ──────────────────────
+# A tiny open-roofed camp: a plank canopy on posts, a dead campfire on scorched
+# ground, a supply cache, and a grave-cross. The premise's "others who tried and
+# failed", as an intimate roadside find distinct from the cottage ruins / wrecks.
+const CAMP_BAND_MIN := 44
+const CAMP_BAND_MAX := 112
+const CAMP_LATTICE      := 138
+const CAMP_SPAWN_CHANCE := 0.5
+const CAMP_MIN_HALFW := 2          # → 5- to 7-wide canopy
+const CAMP_MAX_HALFW := 3
+const CAMP_ROOF_H := 3             # canopy height above the highest ground
+const CAMP_MAX_SLOPE := 4
+
 # Per-cell decay/detail salts (decorrelate the position hashes).
 const SALT_ROOF    := 11
 const SALT_CEIL    := 17
@@ -194,6 +207,7 @@ const SALT_FLESH_SHELL := 181
 const SALT_FLESH_GROW  := 191
 const SALT_FOSSIL_SHELL := 197
 const SALT_FOSSIL_BONE  := 199
+const SALT_CAMP_SCATTER := 211
 
 var _seed : int = 0
 var _gen  : WorldGenerator
@@ -327,6 +341,16 @@ func stamp_chunk(cp: Vector2i, data: PackedByteArray) -> Dictionary:
 			if not fossil.is_empty():
 				_stamp_fossil(fossil, base_bx, base_by, data, walls)
 
+	# Surface abandoned camps.
+	if base_by + CHUNK > CAMP_BAND_MIN and base_by < CAMP_BAND_MAX:
+		var careach := CAMP_MAX_HALFW + 4
+		var cagi0 := floori(float(base_bx - careach) / float(CAMP_LATTICE)) - 1
+		var cagi1 := floori(float(base_bx + CHUNK - 1 + careach) / float(CAMP_LATTICE)) + 1
+		for gi: int in range(cagi0, cagi1 + 1):
+			var camp := _camp_at(gi)
+			if not camp.is_empty():
+				_stamp_camp(camp, base_bx, base_by, data, walls, chests)
+
 	return { "walls": walls, "chests": chests, "guardians": guardians }
 
 
@@ -449,6 +473,17 @@ func nearest_fossil_center(from_bx: int) -> Vector2i:
 			var fossil := _fossil_at(gi)
 			if not fossil.is_empty():
 				return Vector2i(int(fossil["cx"]), (int(fossil["y0"]) + int(fossil["y1"])) / 2)
+	return Vector2i(-1, -1)
+
+
+## Nearest spawned abandoned-camp centre (cx, base ground row), for the harness.
+func nearest_camp_center(from_bx: int) -> Vector2i:
+	var gi_c := floori(float(from_bx) / float(CAMP_LATTICE))
+	for r: int in range(0, 160):
+		for gi: int in [gi_c + r, gi_c - r]:
+			var camp := _camp_at(gi)
+			if not camp.is_empty():
+				return Vector2i(int(camp["cx"]), int(camp["base_y"]))
 	return Vector2i(-1, -1)
 
 
@@ -1391,6 +1426,102 @@ func _stamp_flesh(g: Dictionary, base_bx: int, base_by: int, data: PackedByteArr
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
+## ── Surface abandoned camp (a scavenger's last shelter) ──────────────────────
+
+## Returns the camp at lattice cell `gi`, or {} if none. A small surface shelter
+## on fairly flat ground, clear of the town. Pure function of (gi, world-seed).
+func _camp_at(gi: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (hash(gi) * 48271) ^ (_seed * 2891336453) ^ 0xCA77
+	if rng.randf() >= CAMP_SPAWN_CHANCE:
+		return {}
+	var half_w := rng.randi_range(CAMP_MIN_HALFW, CAMP_MAX_HALFW)
+	var margin := 10
+	var cx := gi * CAMP_LATTICE + rng.randi_range(margin, CAMP_LATTICE - margin)
+	var left := cx - half_w
+	var right := cx + half_w
+	if left - 3 < 6 or right + 3 >= WorldGenerator.WORLD_WIDTH - 6:
+		return {}
+	if absi(cx - WorldGenerator.WORLD_WIDTH / 2) < TOWN_EXCLUSION:
+		return {}
+	# Never stack on the other surface set-pieces (cottage ruins / ship wrecks):
+	# their lattices don't coordinate with this one, so reject overlapping sites.
+	var hc := floori(float(cx) / float(HOUSE_LATTICE))
+	for hgi: int in [hc - 1, hc, hc + 1]:
+		var h := _house_at(hgi)
+		if not h.is_empty() and absi(int(h["cx"]) - cx) < 16:
+			return {}
+	var sc := floori(float(cx) / float(SHIP_LATTICE))
+	for sgi: int in [sc - 1, sc, sc + 1]:
+		var sh := _ship_at(sgi)
+		if not sh.is_empty() and absi(int(sh["cx"]) - cx) < 22:
+			return {}
+	# Need fairly flat ground under the footprint (+ the fire/grave to each side).
+	var smin := 1000000
+	var smax := -1000000
+	for bx: int in range(left - 3, right + 4):
+		var s := _gen.get_surface_row(bx)
+		if s < smin: smin = s
+		if s > smax: smax = s
+	if smax - smin > CAMP_MAX_SLOPE:
+		return {}
+	var fire_right := rng.randf() < 0.5
+	return { "left": left, "right": right, "cx": cx, "base_y": smin, "fire_right": fire_right }
+
+
+func _stamp_camp(c: Dictionary, base_bx: int, base_by: int, data: PackedByteArray,
+		walls: Array[Vector3i], chests: Array[Vector2i]) -> void:
+	var left := int(c["left"]); var right := int(c["right"])
+	var base_y := int(c["base_y"]); var fire_right := bool(c["fire_right"])
+	var roof_y := base_y - CAMP_ROOF_H
+
+	# 1) Clear overhanging terrain/trees above the camp (incl. the fire/grave columns).
+	for col: int in range(left - 3, right + 4):
+		for ry: int in range(roof_y - 1, _gen.get_surface_row(col)):
+			_put(data, base_bx, base_by, col, ry, Blocks.AIR)
+
+	# 2) Flat PLANK canopy roof + a one-tile overhang each side.
+	for col: int in range(left - 1, right + 2):
+		_put(data, base_bx, base_by, col, roof_y, Blocks.PLANK)
+
+	# 3) WOOD corner posts, stilted down to each post column's ground.
+	for px: int in [left, right]:
+		for ry: int in range(roof_y + 1, _gen.get_surface_row(px)):
+			_put(data, base_bx, base_by, px, ry, Blocks.WOOD)
+
+	# 4) Canvas back-wall (WALL_WOOD) under the canopy, so it reads as a shelter.
+	for col: int in range(left, right + 1):
+		for ry: int in range(roof_y + 1, base_y):
+			if _in_chunk(base_bx, base_by, col, ry):
+				walls.append(Vector3i(col, ry, WALL_WOOD))
+
+	# 5) Supply cache under the canopy: a CHEST (registered) + a POT on the ground.
+	var cs_col := left + 1
+	var cs_row := _gen.get_surface_row(cs_col) - 1
+	_put(data, base_bx, base_by, cs_col, cs_row, Blocks.CHEST)
+	if _in_chunk(base_bx, base_by, cs_col, cs_row):
+		chests.append(Vector2i(cs_col, cs_row))
+	var pot_col := right - 1
+	if pot_col != cs_col:
+		_put(data, base_bx, base_by, pot_col, _gen.get_surface_row(pot_col) - 1, Blocks.POT)
+
+	# 6) A dead campfire on a scorched (ASH) patch, just in front of the shelter.
+	var fire_x := (right + 3) if fire_right else (left - 3)
+	_put(data, base_bx, base_by, fire_x, _gen.get_surface_row(fire_x) - 1, Blocks.CAMPFIRE)
+	for ax: int in [fire_x - 1, fire_x, fire_x + 1]:
+		if _hash01(SALT_CAMP_SCATTER, ax, base_y) < 0.8:
+			_put(data, base_bx, base_by, ax, _gen.get_surface_row(ax), Blocks.ASH)
+
+	# 7) A simple planted memorial on the far side — a marker post crowned with a
+	#    sprig of leaves. The camper who never left. (A 4-block cross read as a blob
+	#    at this tile scale; a post + sprig reads cleaner and adds a spot of green.)
+	var grave_x := (left - 3) if fire_right else (right + 3)
+	var gsurf := _gen.get_surface_row(grave_x)
+	_put(data, base_bx, base_by, grave_x, gsurf - 1, Blocks.WOOD)
+	_put(data, base_bx, base_by, grave_x, gsurf - 2, Blocks.WOOD)
+	_put(data, base_bx, base_by, grave_x, gsurf - 3, Blocks.LEAVES)
+
 
 ## ── Mid-depth fossil dig-site (petrified skeleton pocket) ─────────────────────
 
