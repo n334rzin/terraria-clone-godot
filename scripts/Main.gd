@@ -170,10 +170,15 @@ func _run_invui(args: Array) -> void:
 			["iron_bar", 18], ["gold_bar", 9], ["health_potion", 8], ["coin", 240],
 			["iron_sword", 1], ["gold_pickaxe", 1], ["energy_staff", 1]]:
 		inv.add_item(entry[0], entry[1])
+	# Equip a full set + accessories so the equipment-totals line shows real numbers.
+	for gear in ["gold_helmet", "gold_chest", "gold_legs", "speed_boots", "lucky_charm"]:
+		inv.add_item(gear, 1)
+		_world._equipment.equip(gear)
+	inv.add_item("potion_speed", 5)
 	var ui = _world._inv_ui
 	ui._toggle()                       # open the panel
 	await _settle(6)
-	ui._show_tooltip("iron_sword", Vector2(940, 560))   # force a rich tooltip (off the item grid)
+	ui._show_tooltip("potion_speed", Vector2(940, 560))   # force a buff-potion tooltip (effect + duration)
 	await _settle(6)
 	var dir := "user://shots"
 	DirAccess.make_dir_recursive_absolute(dir)

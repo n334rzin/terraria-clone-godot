@@ -13,6 +13,7 @@ var _equipment   : Equipment
 var _root        : Control
 var _backpack_grid : GridContainer
 var _equip_row   : HBoxContainer
+var _equip_totals : Label   # summed defence / stat bonuses from worn gear
 var _craft_list  : VBoxContainer
 var _station_label : Label
 var _search_field : LineEdit
@@ -114,6 +115,14 @@ func _build() -> void:
 	_equip_row = HBoxContainer.new()
 	_equip_row.add_theme_constant_override("separation", 3)
 	left.add_child(_equip_row)
+
+	# Summed defence + stat bonuses from worn gear (so the loadout's payoff is legible).
+	_equip_totals = Label.new()
+	_equip_totals.add_theme_font_size_override("font_size", 12)
+	_equip_totals.add_theme_color_override("font_color", Color("#bfe9c8"))
+	_equip_totals.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_equip_totals.custom_minimum_size = Vector2(380, 0)
+	left.add_child(_equip_totals)
 
 	var sep := HSeparator.new()
 	left.add_child(sep)
@@ -258,6 +267,16 @@ func _build_tooltip_for(item_id: String) -> void:
 	for s in stats:
 		_tip_box.add_child(_tip_line(s, 13, Color("#d6e4ff")))
 
+	# Consumable buff: show its effect + duration (read from Buffs.DEFS) so potions
+	# read clearly instead of being mystery drinks.
+	if d.has("buff_id"):
+		var bdef: Dictionary = Buffs.DEFS.get(String(d["buff_id"]), {})
+		if not bdef.is_empty():
+			var eff := _buff_effect_text(bdef)
+			if eff != "":
+				_tip_box.add_child(_tip_line(eff, 13, Color("#b9ffd0")))
+			_tip_box.add_child(_tip_line("Duração: %ds" % int(round(float(bdef.get("duration", 0.0)))), 12, Color("#9fd6b3")))
+
 	# Sell value (if any).
 	var sv := Items.sell_value(item_id)
 	if sv > 0:
@@ -269,6 +288,26 @@ func _build_tooltip_for(item_id: String) -> void:
 		sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_tip_box.add_child(sep)
 		_tip_box.add_child(_tip_line(str(d["lore"]), 12, Color("#c2a8e6")))
+
+
+## Human-readable PT-BR effect summary for a Buffs.DEFS entry (used in potion tooltips).
+func _buff_effect_text(bdef: Dictionary) -> String:
+	var p: Array[String] = []
+	if float(bdef.get("hp_per_sec", 0.0)) > 0.0:
+		p.append("Regenera %d vida/s" % int(round(float(bdef["hp_per_sec"]))))
+	if float(bdef.get("defense", 0.0)) != 0.0:
+		p.append("+%d defesa" % int(round(float(bdef["defense"]))))
+	if float(bdef.get("move", 1.0)) != 1.0:
+		p.append("%+d%% velocidade" % int(round((float(bdef["move"]) - 1.0) * 100.0)))
+	if float(bdef.get("mine", 1.0)) != 1.0:
+		p.append("%+d%% mineração" % int(round((float(bdef["mine"]) - 1.0) * 100.0)))
+	if float(bdef.get("ranged_mult", 1.0)) != 1.0:
+		p.append("%+d%% dano à distância" % int(round((float(bdef["ranged_mult"]) - 1.0) * 100.0)))
+	if float(bdef.get("magic_mult", 1.0)) != 1.0:
+		p.append("%+d%% dano mágico" % int(round((float(bdef["magic_mult"]) - 1.0) * 100.0)))
+	if float(bdef.get("maxhp_mult", 0.0)) != 0.0:
+		p.append("%+d%% vida máxima" % int(round(float(bdef["maxhp_mult"]) * 100.0)))
+	return "  ·  ".join(p)
 
 
 func _show_tooltip(item_id: String, at: Vector2) -> void:
@@ -309,6 +348,40 @@ func _refresh_equip() -> void:
 		if id != "":
 			btn.pressed.connect(_equipment.unequip.bind(slot_key))
 		_equip_row.add_child(btn)
+	_refresh_equip_totals()
+
+
+## Summed defence + stat bonuses from the worn gear, so the loadout's payoff is clear.
+func _refresh_equip_totals() -> void:
+	if _equip_totals == null or _equipment == null:
+		return
+	var parts: Array[String] = []
+	var defv := _equipment.total_defense()
+	if defv != 0:
+		parts.append("Defesa %d" % defv)
+	var hpb := _equipment.max_hp_bonus()
+	if hpb != 0:
+		parts.append("+%d vida máx." % hpb)
+	var mineb := _equipment.mine_bonus()
+	if mineb != 0.0:
+		parts.append("+%d%% mineração" % int(round(mineb * 100.0)))
+	var moveb := _equipment.move_bonus()
+	if moveb != 0.0:
+		parts.append("+%d%% velocidade" % int(round(moveb * 100.0)))
+	var critb := _equipment.crit_bonus()
+	if critb != 0.0:
+		parts.append("+%d%% crítico" % int(round(critb * 100.0)))
+	var manab := _equipment.mana_bonus()
+	if manab != 0:
+		parts.append("+%d mana" % manab)
+	var regenb := _equipment.regen_bonus()
+	if regenb != 0.0:
+		parts.append("+%.1f vida/s" % regenb)
+	var jumpb := _equipment.jump_bonus()
+	if jumpb != 0.0:
+		parts.append("+%d%% pulo" % int(round(jumpb * 100.0)))
+	_equip_totals.text = ("Sem bônus de equipamento." if parts.is_empty()
+		else "Bônus: " + "   ·   ".join(parts))
 
 
 func _refresh_backpack() -> void:
