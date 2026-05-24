@@ -1115,6 +1115,9 @@ func _apply_structures(cp: Vector2i, data: PackedByteArray) -> void:
 	for c: Vector2i in chests:
 		if not changes.has(c):
 			Events.loot_chest.emit(c)
+	var guardians: Array = res["guardians"]
+	for g: Vector2i in guardians:
+		Events.vault_guardian.emit(g)
 
 
 func _paint_chunk(cp: Vector2i) -> void:

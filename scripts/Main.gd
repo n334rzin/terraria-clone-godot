@@ -63,6 +63,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "mine":
 		_run_mine(args)
 		return
+	if args.size() > 0 and args[0] == "vault":
+		_run_vault(args)
+		return
 	_show_menu()
 
 
@@ -526,6 +529,54 @@ func _run_mine(args: Array) -> void:
 	var path := dir + "/mine.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("MINE seed=%d -> mine (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Boss-vault showcase — locates the nearest deep vault, teleports the player in,
+## waits REAL time so EnemyManager's proximity check wakes the guardian constructs
+## (game-time, not frames — same gotcha as the village arrivals), then captures it
+## and reports how many guardians woke. Run WITHOUT --headless:  -- vault [seed] [bright]
+func _run_vault(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var bs := Blocks.BLOCK_SIZE
+	var spawn_bx := int(player.global_position.x / bs)
+	var center: Vector2i = cm._structures.nearest_vault_center(spawn_bx)
+	if center.x < 0:
+		print("VAULT: no vault found near spawn (seed %d)" % seed_v)
+		get_tree().quit()
+		return
+	player.global_position = Vector2(center.x * bs + 8, center.y * bs)
+	player.velocity = Vector2.ZERO
+	player.hp = 100000                                   # survive the guardians for the shot
+	await _settle(40)                                    # generate chunks (emits vault_guardian)
+	await get_tree().create_timer(1.4).timeout           # let the proximity check wake them
+	var woke := get_tree().get_nodes_in_group("enemies").size()
+	for e in get_tree().get_nodes_in_group("enemies"):   # freeze for a clean portrait
+		e.set_physics_process(false)
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
+	if _world._camera:
+		_world._camera.zoom = Vector2(1.3, 1.3)
+		_world._camera.position_smoothing_enabled = false
+	await _settle(22)
+	if "bright" in args:
+		if _world._lighting:
+			_world._lighting.set_process(false)
+			for c in _world._lighting.get_children():
+				if c is CanvasModulate:
+					c.color = Color(1, 1, 1)
+		await _settle(12)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir + "/vault.png"
+	get_viewport().get_texture().get_image().save_png(path)
+	print("VAULT seed=%d -> vault (%d,%d) guardians_awake=%d abs=%s" % [seed_v, center.x, center.y, woke, ProjectSettings.globalize_path(path)])
 	get_tree().quit()
 
 

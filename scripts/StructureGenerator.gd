@@ -28,6 +28,7 @@ const CHUNK := WorldGenerator.CHUNK_SIZE
 # Background wall types for interior backing. Mirror ChunkManager.WALL_* (kept as
 # literals to avoid a circular preload between the two scripts).
 const WALL_SILICON := 2
+const WALL_DEEP    := 4
 const WALL_WOOD    := 5
 
 # ── Surface band (abandoned houses) ───────────────────────────────────────────
@@ -67,6 +68,16 @@ const MINE_MAX_LEN := 30
 const MINE_H := 5                  # interior height (head-room under the timbers)
 const MINE_FRAME_SPACING := 5      # columns between support frames
 
+# ── Deep band (boss-gated vaults) ─────────────────────────────────────────────
+const VAULT_BAND_TOP := 238        # interior top row (deep → high-tier loot)
+const VAULT_BAND_BOT := 420
+const VAULT_LATTICE      := 220    # rarer/special (world is ~1024 wide → ~4 sites)
+const VAULT_SPAWN_CHANCE := 0.6
+const VAULT_MIN_HALFW := 4         # interior half-width → 9- to 13-wide chamber
+const VAULT_MAX_HALFW := 6
+const VAULT_MIN_H := 5
+const VAULT_MAX_H := 7
+
 # Per-cell decay/detail salts (decorrelate the position hashes).
 const SALT_ROOF    := 11
 const SALT_CEIL    := 17
@@ -79,6 +90,8 @@ const SALT_LABRUBBLE := 89
 const SALT_MINEBEAM := 97
 const SALT_MINEPOST := 101
 const SALT_MINEORE  := 103
+const SALT_VAULTCRACK := 107
+const SALT_VAULTGEM   := 109
 
 var _seed : int = 0
 var _gen  : WorldGenerator
@@ -98,6 +111,7 @@ func _init(generator: WorldGenerator) -> void:
 func stamp_chunk(cp: Vector2i, data: PackedByteArray) -> Dictionary:
 	var walls: Array[Vector3i] = []
 	var chests: Array[Vector2i] = []
+	var guardians: Array[Vector2i] = []
 	var base_bx := cp.x * CHUNK
 	var base_by := cp.y * CHUNK
 
@@ -131,7 +145,17 @@ func stamp_chunk(cp: Vector2i, data: PackedByteArray) -> Dictionary:
 			if not mine.is_empty():
 				_stamp_mine(mine, base_bx, base_by, data, walls, chests)
 
-	return { "walls": walls, "chests": chests }
+	# Deep boss-gated vaults.
+	if base_by + CHUNK > VAULT_BAND_TOP - 2 and base_by < VAULT_BAND_BOT + VAULT_MAX_H + 4:
+		var vreach := VAULT_MAX_HALFW + 3
+		var vgi0 := floori(float(base_bx - vreach) / float(VAULT_LATTICE)) - 1
+		var vgi1 := floori(float(base_bx + CHUNK - 1 + vreach) / float(VAULT_LATTICE)) + 1
+		for gi: int in range(vgi0, vgi1 + 1):
+			var vault := _vault_at(gi)
+			if not vault.is_empty():
+				_stamp_vault(vault, base_bx, base_by, data, walls, chests, guardians)
+
+	return { "walls": walls, "chests": chests, "guardians": guardians }
 
 
 ## Nearest spawned house centre (cx, floor_row) to a column, for the dev harness.
@@ -165,6 +189,17 @@ func nearest_mine_center(from_bx: int) -> Vector2i:
 			var mine := _mine_at(gi)
 			if not mine.is_empty():
 				return Vector2i(int(mine["cx"]), int(mine["ty"]) + MINE_H / 2)
+	return Vector2i(-1, -1)
+
+
+## Nearest spawned vault centre (cx, interior-centre row) to a column, for the harness.
+func nearest_vault_center(from_bx: int) -> Vector2i:
+	var gi_c := floori(float(from_bx) / float(VAULT_LATTICE))
+	for r: int in range(0, 96):
+		for gi: int in [gi_c + r, gi_c - r]:
+			var vault := _vault_at(gi)
+			if not vault.is_empty():
+				return Vector2i(int(vault["cx"]), (int(vault["y0"]) + int(vault["y1"])) / 2)
 	return Vector2i(-1, -1)
 
 
@@ -501,6 +536,73 @@ func _mine_ore(bx: int, by: int) -> int:
 	if r < 0.8:
 		return Blocks.COPPER_ORE
 	return Blocks.IRON_ORE
+
+
+# ── Boss-gated vault (deep treasure chamber) ──────────────────────────────────
+
+## Returns the vault at lattice cell `gi`, or {} if none spawns there. A deep,
+## fortified chamber holding a hoard, guarded by a construct that wakes on approach.
+func _vault_at(gi: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (hash(gi) * 2246822519) ^ (_seed * 668265263) ^ 0x7A17
+	if rng.randf() >= VAULT_SPAWN_CHANCE:
+		return {}
+	var half_w := rng.randi_range(VAULT_MIN_HALFW, VAULT_MAX_HALFW)
+	var hh := rng.randi_range(VAULT_MIN_H, VAULT_MAX_H)
+	var margin := 24
+	var cx := gi * VAULT_LATTICE + rng.randi_range(margin, VAULT_LATTICE - margin)
+	var x0 := cx - half_w
+	var x1 := cx + half_w
+	if x0 < 8 or x1 >= WorldGenerator.WORLD_WIDTH - 8:
+		return {}
+	var y0 := rng.randi_range(VAULT_BAND_TOP, VAULT_BAND_BOT)   # interior top row
+	var y1 := y0 + hh - 1
+	if y1 + 3 >= WorldGenerator.WORLD_HEIGHT - 22:
+		return {}
+	return { "x0": x0, "x1": x1, "y0": y0, "y1": y1, "cx": cx }
+
+
+func _stamp_vault(vault: Dictionary, base_bx: int, base_by: int, data: PackedByteArray,
+		walls: Array[Vector3i], chests: Array[Vector2i], guardians: Array[Vector2i]) -> void:
+	var x0 := int(vault["x0"]); var x1 := int(vault["x1"])
+	var y0 := int(vault["y0"]); var y1 := int(vault["y1"]); var cx := int(vault["cx"])
+
+	# 1) Carve the chamber + dark deep-rock backing.
+	for col: int in range(x0, x1 + 1):
+		for row: int in range(y0, y1 + 1):
+			_put(data, base_bx, base_by, col, row, Blocks.AIR)
+			if _in_chunk(base_bx, base_by, col, row):
+				walls.append(Vector3i(col, row, WALL_DEEP))
+
+	# 2) Thick OBSIDIAN vault shell (2 blocks deep → reads as fortified), with the
+	#    odd cracked breach that lets the inner glow leak out into the rock.
+	for col: int in range(x0 - 2, x1 + 3):
+		for row: int in range(y0 - 2, y1 + 3):
+			if col >= x0 and col <= x1 and row >= y0 and row <= y1:
+				continue                                   # interior (carved)
+			if _hash01(SALT_VAULTCRACK, col, row) < 0.05:
+				continue                                   # cracked-open breach
+			_put(data, base_bx, base_by, col, row, Blocks.OBSIDIAN)
+
+	# 3) The hoard — three strong chests on the floor (deep → top loot tier + the
+	#    rare treasure roll; registered so World fills them).
+	for dx: int in [-2, 0, 2]:
+		var ccol := cx + dx
+		_put(data, base_bx, base_by, ccol, y1, Blocks.CHEST)
+		if _in_chunk(base_bx, base_by, ccol, y1):
+			chests.append(Vector2i(ccol, y1))
+
+	# 4) Aetherium glow-crystals lighting the chamber (and leaking through breaches).
+	_put(data, base_bx, base_by, x0 + 1, y0, Blocks.GLOW_CRYSTAL)
+	_put(data, base_bx, base_by, x1 - 1, y0, Blocks.GLOW_CRYSTAL)
+	_put(data, base_bx, base_by, x0 + 1, y1, Blocks.GLOW_CRYSTAL)
+	_put(data, base_bx, base_by, x1 - 1, y1, Blocks.GLOW_CRYSTAL)
+
+	# 5) Guardian marker at the chamber's floor centre. EnemyManager wakes the
+	#    guardian construct(s) when the player gets close (handled once, by the
+	#    cell's home chunk).
+	if _in_chunk(base_bx, base_by, cx, y1):
+		guardians.append(Vector2i(cx, y1))
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

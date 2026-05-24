@@ -21,12 +21,20 @@ var drop_manager
 
 var _timer : float = GRACE_PERIOD   # start with a grace period (no instant spawn)
 
+# Boss-gated vaults: worldgen emits Events.vault_guardian with each vault's floor
+# centre; we wake its guardian construct(s) once the player gets close.
+const VAULT_TRIGGER_BLOCKS := 7
+var _pending_vaults : Array[Vector2i] = []
+var _triggered_vaults : Dictionary = {}   # Vector2i → true (woken; never re-wakes)
+
 
 func setup(cm, plyr, gen: WorldGenerator, dm) -> void:
 	chunk_manager = cm
 	player        = plyr
 	generator     = gen
 	drop_manager  = dm
+	if not Events.vault_guardian.is_connected(_on_vault_guardian):
+		Events.vault_guardian.connect(_on_vault_guardian)
 
 
 func _process(dt: float) -> void:
@@ -37,6 +45,7 @@ func _process(dt: float) -> void:
 		_timer = SPAWN_INTERVAL
 		_try_spawn()
 	_despawn_far()
+	_check_vaults()
 
 
 func _enemy_count() -> int:
@@ -117,3 +126,32 @@ func _despawn_far() -> void:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if e.global_position.distance_to(player.global_position) > limit:
 			e.queue_free()
+
+
+# ── Boss-gated vault guardians ────────────────────────────────────────────────
+
+func _on_vault_guardian(pos: Vector2i) -> void:
+	if _triggered_vaults.has(pos) or pos in _pending_vaults:
+		return
+	_pending_vaults.append(pos)
+
+
+## Wakes a vault's guardian construct(s) once the player enters its chamber.
+func _check_vaults() -> void:
+	if _pending_vaults.is_empty():
+		return
+	var pbx := floori(player.global_position.x / Blocks.BLOCK_SIZE)
+	var pby := floori(player.global_position.y / Blocks.BLOCK_SIZE)
+	for i: int in range(_pending_vaults.size() - 1, -1, -1):
+		var v: Vector2i = _pending_vaults[i]
+		if absi(v.x - pbx) <= VAULT_TRIGGER_BLOCKS and absi(v.y - pby) <= VAULT_TRIGGER_BLOCKS:
+			_pending_vaults.remove_at(i)
+			_triggered_vaults[v] = true
+			_wake_guardians(v)
+
+
+## Spawns the guardian constructs flanking the hoard and announces them.
+func _wake_guardians(v: Vector2i) -> void:
+	_spawn("scrap_sentinel", v.x - 3, v.y)
+	_spawn("scrap_sentinel", v.x + 3, v.y)
+	Events.toast.emit("Os guardiões do cofre despertam!", Color(1.0, 0.5, 0.3))
