@@ -223,6 +223,9 @@ func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO, crit: bool = fal
 	Events.hit_fx.emit(global_position, _color)
 	Events.damage_number.emit(global_position + Vector2(0, -h * 0.5), amount,
 		Color("#ff8a3d") if crit else Color("#ffe066"))
+	# Juice: a brief hitstop + small shake so the strike lands with weight.
+	Events.hit_stop.emit(0.08 if crit else 0.05)
+	Events.camera_shake.emit(4.0 if crit else 2.5)
 	var kdir := signf(global_position.x - from_pos.x)
 	if kdir == 0.0:
 		kdir = 1.0
@@ -230,6 +233,8 @@ func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO, crit: bool = fal
 	if not flies:
 		velocity.y = -150.0
 	if hp <= 0:
+		Events.camera_shake.emit(5.5)        # a bigger pop on the kill
+		Events.hit_fx.emit(global_position, _color)
 		_die()
 
 

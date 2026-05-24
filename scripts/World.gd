@@ -70,6 +70,7 @@ func start(seed_val: int) -> void:
 	add_child(MiningIndicator.new())
 	_setup_onboarding()
 	Events.camera_shake.connect(_on_camera_shake)
+	Events.hit_stop.connect(_on_hit_stop)
 
 	Progression.start_run(seed_val)
 	Events.game_started.emit(seed_val)
@@ -511,6 +512,22 @@ func _process(delta: float) -> void:
 
 func _on_camera_shake(strength: float) -> void:
 	_shake = maxf(_shake, strength)
+
+
+# Brief "hitstop": dip the global time scale so a landed hit reads with weight,
+# then restore on a REAL-time timer (ignore_time_scale) so it can't get stuck slow.
+# Debounced so a flurry of same-frame hits doesn't stack into a long freeze.
+var _hitstop := false
+
+func _on_hit_stop(duration: float) -> void:
+	if _hitstop:
+		return
+	_hitstop = true
+	Engine.time_scale = 0.06
+	var t := get_tree().create_timer(maxf(duration, 0.02), true, false, true)
+	t.timeout.connect(func() -> void:
+		Engine.time_scale = 1.0
+		_hitstop = false)
 
 
 func _update_shake(delta: float) -> void:

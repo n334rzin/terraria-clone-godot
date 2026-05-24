@@ -50,7 +50,8 @@ func _on_block_broken(world_pos: Vector2i, _id: int) -> void:
 
 
 func _on_hit(world_pos: Vector2, color: Color) -> void:
-	_burst(world_pos, color, 8, 130.0, false)
+	_burst(world_pos, color, 12, 165.0, false)                  # colored debris/sparks
+	_burst(world_pos, Color(2.6, 2.6, 2.8), 6, 95.0, false)     # bright HDR impact flash (blooms)
 
 
 func _burst(pos: Vector2, color: Color, amount: int, speed: float, gravity: bool) -> void:

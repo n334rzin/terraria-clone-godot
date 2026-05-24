@@ -58,6 +58,8 @@ signal item_pickup
 signal camera_shake(strength: float)
 # --- ADDED: gamefeel ---
 signal player_crit(world_pos: Vector2)   # emitted when the player lands a critical hit
+# Brief global time-freeze on a solid hit ("hitstop") so strikes feel weighty.
+signal hit_stop(duration: float)
 
 # ── Story choice ──────────────────────────────────────────────────────────────
 # --- ADDED: endgame binary-choice flow ---
