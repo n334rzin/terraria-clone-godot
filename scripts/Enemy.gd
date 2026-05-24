@@ -28,6 +28,20 @@ var ranged   : bool  = false # fires hostile projectiles instead of charging
 var _shoot_cd: float = 0.0
 var _dead    : bool  = false
 
+var _use_sprite : bool = false
+var _sprite     : AnimatedSprite2D
+
+# Humanoid enemies reuse the protagonist's body (HeroSprite) as CORRUPTED
+# colonists/security: cohesive with the cast yet clearly hostile (glowing eyes /
+# red visor / decayed palette). Preloaded (CLI-safe). Other kinds keep their
+# procedural biomech _draw art.
+const HERO_SPRITE := preload("res://scripts/HeroSprite.gd")
+const ENEMY_KITS := {
+	"zombie":            { "suit": Color("#3a4a30"), "scarf": Color("#33402b"), "accent": Color("#7ce0a0"), "face": true,  "pack": false, "skin": Color("#74805a"), "hair": Color("#2a2618"), "eye_glow": Color(1.5, 2.8, 1.6) },
+	"cyber_infiltrator": { "suit": Color("#2c333d"), "scarf": Color("#6a1f2c"), "accent": Color("#ff4a4a"), "face": false, "pack": false, "visor": Color(2.0, 0.45, 0.45) },
+	"caster":            { "suit": Color("#3a2450"), "scarf": Color("#5a2a6a"), "accent": Color("#e060ff"), "face": false, "pack": false, "visor": Color(1.7, 0.5, 2.3) },
+}
+
 
 func setup(mgr, enemy_kind: String, pos: Vector2) -> void:
 	_mgr  = mgr
@@ -84,6 +98,44 @@ func _ready() -> void:
 	var col := CollisionShape2D.new()
 	col.shape = shape
 	add_child(col)
+	if ENEMY_KITS.has(kind):
+		_setup_enemy_sprite()
+
+
+## Humanoid enemies render as a HeroSprite (corrupted-colonist kit) instead of the
+## procedural _draw art, so they match the cast while reading as threats.
+func _setup_enemy_sprite() -> void:
+	var parts := HERO_SPRITE.compose(ENEMY_KITS[kind])
+	if parts.is_empty():
+		return
+	var frames := SpriteFrames.new()
+	frames.remove_animation("default")
+	var defs := { "idle": ["idle"], "walk": ["walk1", "walk2"], "attack": ["mine1", "mine2"] }
+	for an in defs:
+		frames.add_animation(an)
+		frames.set_animation_loop(an, an != "attack")
+		frames.set_animation_speed(an, 9.0)
+		for pose in defs[an]:
+			frames.add_frame(an, parts[pose])
+	_sprite = AnimatedSprite2D.new()
+	_sprite.sprite_frames  = frames
+	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var disp := float(h) + 10.0
+	var s := disp / float(parts["h"])
+	_sprite.scale    = Vector2(s, s)
+	_sprite.position = Vector2(0, h * 0.5 - disp * 0.5 + 1.0)   # feet at the box bottom
+	_sprite.play("idle")
+	add_child(_sprite)
+	_use_sprite = true
+
+
+func _update_enemy_sprite() -> void:
+	var an := "walk" if absf(velocity.x) > 8.0 else "idle"
+	if _sprite.animation != an:
+		_sprite.play(an)
+	if absf(velocity.x) > 4.0:
+		_sprite.flip_h = velocity.x < 0.0
+	_sprite.modulate = Color(2.2, 1.3, 1.3) if _flash > 0.0 else Color(1, 1, 1)
 
 
 func _physics_process(dt: float) -> void:
@@ -127,6 +179,8 @@ func _physics_process(dt: float) -> void:
 
 	move_and_slide()
 	_contact_damage()
+	if _use_sprite:
+		_update_enemy_sprite()
 	queue_redraw()
 
 
@@ -193,15 +247,21 @@ const AETHER := Color(0.25, 2.2, 2.7)
 const RUST   := Color(0.34, 0.18, 0.11)   # oxidised fused metal
 
 func _draw() -> void:
-	var c := _color if _flash <= 0.0 else Color(2.0, 2.0, 2.2)   # bright flash, tame bloom
-	var dark := c.darkened(0.45)
-	var lite := c.lightened(0.4)
-	var face := Vector2(signf(velocity.x) if absf(velocity.x) > 1.0 else 1.0, 0.15)
-
 	# Soft contact shadow on the ground so grounded creatures read as planted, not
 	# floating cut-outs (skip the bat — it flies, a shadow under it looks wrong).
 	if kind != "bat":
 		Art.ellipse(self, Vector2(0, h * 0.5 - 0.5), w * 0.46, h * 0.12, Color(0, 0, 0, 0.22))
+
+	# Humanoid enemies are drawn by their AnimatedSprite (HeroSprite); only the
+	# remaining procedural creatures draw their body here.
+	if _use_sprite:
+		_draw_hp_bar()
+		return
+
+	var c := _color if _flash <= 0.0 else Color(2.0, 2.0, 2.2)   # bright flash, tame bloom
+	var dark := c.darkened(0.45)
+	var lite := c.lightened(0.4)
+	var face := Vector2(signf(velocity.x) if absf(velocity.x) > 1.0 else 1.0, 0.15)
 
 	match kind:
 		"bat":              _draw_bat(c, dark, lite)

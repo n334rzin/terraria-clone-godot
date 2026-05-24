@@ -55,6 +55,7 @@ static func _resolve_kit(o: Dictionary) -> Dictionary:
 	var scarf: Color = o.get("scarf", SCARF)
 	var skin: Color = o.get("skin", Color(0.80, 0.60, 0.46))
 	var hair: Color = o.get("hair", Color(0.28, 0.18, 0.11))
+	var visor: Color = o.get("visor", VISOR)
 	return {
 		"suit":   suit,
 		"suit_d": o.get("suit_d", suit.darkened(0.34)),
@@ -69,6 +70,10 @@ static func _resolve_kit(o: Dictionary) -> Dictionary:
 		"skin_d": skin.darkened(0.22),
 		"hair":   hair,
 		"hair_l": hair.lightened(0.20),
+		"visor":  visor,
+		"visor_hi": Color(visor.r * 1.5, visor.g * 1.5, visor.b * 1.5),
+		# Hostile glowing eyes for corrupted humanoids (alpha 0 = normal dark eyes).
+		"eye_glow": o.get("eye_glow", Color(0, 0, 0, 0)),
 	}
 
 
@@ -151,8 +156,12 @@ static func _render(p: Dictionary, k: Dictionary) -> Image:
 		_rect(img, 14, 6 + bob, 2, 7, k["skin_d"])       # shaded cheek
 		_px(img, 6, 3 + bob, Color(0, 0, 0, 0))
 		_px(img, 16, 3 + bob, Color(0, 0, 0, 0))
-		_px(img, 11, 8 + bob, OUTLINE)                   # eyes (toward front)
-		_px(img, 14, 8 + bob, OUTLINE)
+		if k["eye_glow"].a > 0.0:                         # corrupted: glowing eyes
+			_disc(img, 11, 8 + bob, 1, k["eye_glow"])
+			_disc(img, 14, 8 + bob, 1, k["eye_glow"])
+		else:
+			_px(img, 11, 8 + bob, OUTLINE)               # normal eyes (toward front)
+			_px(img, 14, 8 + bob, OUTLINE)
 		_rect(img, 9, 12 + bob, 5, 1, k["skin_d"])       # jaw shade
 	else:
 		_rect(img, 6, 4 + bob, 11, 9, HOOD)
@@ -163,9 +172,9 @@ static func _render(p: Dictionary, k: Dictionary) -> Image:
 		_px(img, 16, 4 + bob, Color(0, 0, 0, 0))
 		_px(img, 16, 12 + bob, Color(0, 0, 0, 0))
 		_rect(img, 8, 11 + bob, 7, 2, HOOD_D)            # breather shadow
-		_rect(img, 8, 8 + bob, 8, 2, VISOR)              # visor slit
-		_rect(img, 9, 8 + bob, 3, 1, VISOR_HI)
-		_px(img, 14, 8 + bob, VISOR_HI)
+		_rect(img, 8, 8 + bob, 8, 2, k["visor"])         # visor slit
+		_rect(img, 9, 8 + bob, 3, 1, k["visor_hi"])
+		_px(img, 14, 8 + bob, k["visor_hi"])
 		_rect(img, 8, 7 + bob, 8, 1, HOOD_D)             # brow shadow
 
 	# Front arm + gloved hand.
