@@ -577,6 +577,18 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 						img.set_pixel(vx, vy, vein)
 					vx += rng.randi_range(-1, 1)
 					vy += rng.randi_range(0, 1)
+		Blocks.FOSSIL:
+			# Petrified bone: a pale ivory matrix laced with darker hairline fractures
+			# and a few porous pits, so it reads as old bone, not a flat tan block.
+			_draw_cracks(img, rng, _shade(base, -0.22), 3)
+			for _i in range(rng.randi_range(4, 7)):       # porous pits
+				var fpx := rng.randi_range(1, S - 2)
+				var fpy := rng.randi_range(1, S - 2)
+				img.set_pixel(fpx, fpy, _shade(base, -0.16))
+			for _i in range(rng.randi_range(3, 5)):       # bright bone glints
+				img.set_pixel(rng.randi_range(0, S - 1), rng.randi_range(0, S - 1), _shade(base, 0.16))
+			for fx in range(S):                           # faint top rim-light
+				img.set_pixel(fx, 0, _shade(base, 0.10))
 		Blocks.DOOR_CLOSED:
 			# A real framed wooden door, not a plain plank block.
 			var dframe := _shade(base, -0.30)

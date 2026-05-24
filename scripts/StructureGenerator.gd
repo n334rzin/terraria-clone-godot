@@ -151,6 +151,20 @@ const FLESH_MAX_HALFW := 8
 const FLESH_MIN_H := 4
 const FLESH_MAX_H := 6
 
+# ── Mid-depth fossil dig-sites (petrified creature skeleton) ──────────────────
+# A small carved pocket exposing the petrified skeleton of an ancient Core-9
+# creature, half-excavated by Aethel surveyors (a wall data-terminal + lamp
+# crystals). Mid-depth + uncommon: a memorable "what IS that?" landmark you mine
+# for bone. Reuses the geode/garden pattern; bones are the new FOSSIL block.
+const FOSSIL_BAND_TOP := 140       # interior top row (mid-depth)
+const FOSSIL_BAND_BOT := 320
+const FOSSIL_LATTICE      := 156   # uncommon landmark (≈ garden/flesh frequency)
+const FOSSIL_SPAWN_CHANCE := 0.5
+const FOSSIL_MIN_HALFW := 7        # → 15- to 19-wide pocket (room for the skeleton)
+const FOSSIL_MAX_HALFW := 9
+const FOSSIL_MIN_H := 5
+const FOSSIL_MAX_H := 6
+
 # Per-cell decay/detail salts (decorrelate the position hashes).
 const SALT_ROOF    := 11
 const SALT_CEIL    := 17
@@ -178,6 +192,8 @@ const SALT_GARDEN_SHELL := 173
 const SALT_GARDEN_FLORA := 179
 const SALT_FLESH_SHELL := 181
 const SALT_FLESH_GROW  := 191
+const SALT_FOSSIL_SHELL := 197
+const SALT_FOSSIL_BONE  := 199
 
 var _seed : int = 0
 var _gen  : WorldGenerator
@@ -301,6 +317,16 @@ func stamp_chunk(cp: Vector2i, data: PackedByteArray) -> Dictionary:
 			if not flesh.is_empty():
 				_stamp_flesh(flesh, base_bx, base_by, data, walls, chests)
 
+	# Mid-depth fossil dig-sites.
+	if base_by + CHUNK > FOSSIL_BAND_TOP - 2 and base_by < FOSSIL_BAND_BOT + FOSSIL_MAX_H + 4:
+		var foch := FOSSIL_MAX_HALFW + 3
+		var fogi0 := floori(float(base_bx - foch) / float(FOSSIL_LATTICE)) - 1
+		var fogi1 := floori(float(base_bx + CHUNK - 1 + foch) / float(FOSSIL_LATTICE)) + 1
+		for gi: int in range(fogi0, fogi1 + 1):
+			var fossil := _fossil_at(gi)
+			if not fossil.is_empty():
+				_stamp_fossil(fossil, base_bx, base_by, data, walls)
+
 	return { "walls": walls, "chests": chests, "guardians": guardians }
 
 
@@ -412,6 +438,17 @@ func nearest_flesh_center(from_bx: int) -> Vector2i:
 			var flesh := _flesh_at(gi)
 			if not flesh.is_empty():
 				return Vector2i(int(flesh["cx"]), (int(flesh["y0"]) + int(flesh["y1"])) / 2)
+	return Vector2i(-1, -1)
+
+
+## Nearest spawned fossil dig-site centre (cx, interior-centre row), for the harness.
+func nearest_fossil_center(from_bx: int) -> Vector2i:
+	var gi_c := floori(float(from_bx) / float(FOSSIL_LATTICE))
+	for r: int in range(0, 160):
+		for gi: int in [gi_c + r, gi_c - r]:
+			var fossil := _fossil_at(gi)
+			if not fossil.is_empty():
+				return Vector2i(int(fossil["cx"]), (int(fossil["y0"]) + int(fossil["y1"])) / 2)
 	return Vector2i(-1, -1)
 
 
@@ -1354,6 +1391,112 @@ func _stamp_flesh(g: Dictionary, base_bx: int, base_by: int, data: PackedByteArr
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
+## ── Mid-depth fossil dig-site (petrified skeleton pocket) ─────────────────────
+
+## Returns the fossil dig-site at lattice cell `gi`, or {} if none. A mid-depth
+## pocket; pure function of (gi, world-seed).
+func _fossil_at(gi: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (hash(gi) * 27644437) ^ (_seed * 50331653) ^ 0xF055
+	if rng.randf() >= FOSSIL_SPAWN_CHANCE:
+		return {}
+	var half_w := rng.randi_range(FOSSIL_MIN_HALFW, FOSSIL_MAX_HALFW)
+	var hh := rng.randi_range(FOSSIL_MIN_H, FOSSIL_MAX_H)
+	var margin := 20
+	var cx := gi * FOSSIL_LATTICE + rng.randi_range(margin, FOSSIL_LATTICE - margin)
+	var x0 := cx - half_w
+	var x1 := cx + half_w
+	if x0 < 6 or x1 >= WorldGenerator.WORLD_WIDTH - 6:
+		return {}
+	var y0 := rng.randi_range(FOSSIL_BAND_TOP, FOSSIL_BAND_BOT)   # interior top row
+	var y1 := y0 + hh - 1
+	if y1 + 3 >= WorldGenerator.WORLD_HEIGHT - 22:
+		return {}
+	var face_right := rng.randf() < 0.5
+	return { "x0": x0, "x1": x1, "y0": y0, "y1": y1, "cx": cx, "face_right": face_right }
+
+
+func _stamp_fossil(f: Dictionary, base_bx: int, base_by: int, data: PackedByteArray,
+		walls: Array[Vector3i]) -> void:
+	var x0 := int(f["x0"]); var x1 := int(f["x1"])
+	var y0 := int(f["y0"]); var y1 := int(f["y1"])
+	var face_right := bool(f["face_right"])
+
+	# 1) Carve the pocket + dark deep-rock backing (the pale bones pop against it).
+	for col: int in range(x0, x1 + 1):
+		for row: int in range(y0, y1 + 1):
+			_put(data, base_bx, base_by, col, row, Blocks.AIR)
+			if _in_chunk(base_bx, base_by, col, row):
+				walls.append(Vector3i(col, row, WALL_DEEP))
+
+	# 2) STONE shell ring (floor/ceiling/walls), the odd crack + a few loose bone
+	#    chips embedded in the rock, so the whole pocket reads as a fossil bed.
+	for col: int in range(x0 - 1, x1 + 2):
+		for row: int in range(y0 - 1, y1 + 2):
+			if col > x0 - 1 and col < x1 + 1 and row > y0 - 1 and row < y1 + 1:
+				continue                                   # interior (carved)
+			if _hash01(SALT_FOSSIL_SHELL, col, row) < 0.05:
+				continue                                   # breach open to the rock
+			var sm := Blocks.STONE
+			if _hash01(SALT_FOSSIL_BONE, col, row) < 0.06:
+				sm = Blocks.FOSSIL                          # loose bone chip in the wall
+			_put(data, base_bx, base_by, col, row, sm)
+
+	# 3) The petrified skeleton, laid along the floor (exposed spine + ribs sunk into
+	#    the stone) — built deterministically so it reads as one creature.
+	_stamp_skeleton(f, base_bx, base_by, data)
+
+	# 4) Aethel survey kit: a wall data-terminal (the dig log) + two lamp crystals on
+	#    the ceiling, so the site reads as a half-finished excavation, and is lit.
+	var term_col := (x1 + 1) if face_right else (x0 - 1)
+	_put(data, base_bx, base_by, term_col, (y0 + y1) / 2, Blocks.DATA_TERMINAL)
+	_put(data, base_bx, base_by, x0 + 1, y0, Blocks.GLOW_CRYSTAL)
+	_put(data, base_bx, base_by, x1 - 1, y0, Blocks.GLOW_CRYSTAL)
+
+
+## Lays the petrified skeleton along the dig-site floor. dir/skull_x let it face
+## either way; offsets are measured from the skull so the shape stays coherent.
+func _stamp_skeleton(f: Dictionary, base_bx: int, base_by: int, data: PackedByteArray) -> void:
+	var x0 := int(f["x0"]); var x1 := int(f["x1"]); var y0 := int(f["y0"]); var y1 := int(f["y1"])
+	var face_right := bool(f["face_right"])
+	var dir := 1 if face_right else -1
+	var skull_x := (x0 + 1) if face_right else (x1 - 1)
+	var floor_y := y1                                   # spine rests on the chamber floor
+	var body_len := x1 - x0 - 2                         # tail-tip offset from the skull
+	var ceil_room := y1 - y0                            # air rows above the spine
+
+	# Spine backbone resting on the floor (skull base → tail).
+	for o: int in range(2, body_len):
+		_put(data, base_bx, base_by, skull_x + dir * o, floor_y, Blocks.FOSSIL)
+
+	# Skull: a raised cranium dome with a hollow eye socket + a jaw line, so the head
+	# reads distinctly from the ribcage. Shape (X = bone, . = socket):
+	#   dome  X X .   /   face  X . X   /   jaw  X X X
+	_put(data, base_bx, base_by, skull_x,           floor_y,     Blocks.FOSSIL)   # jaw back
+	_put(data, base_bx, base_by, skull_x,           floor_y - 1, Blocks.FOSSIL)   # cheek
+	_put(data, base_bx, base_by, skull_x,           floor_y - 2, Blocks.FOSSIL)   # dome back
+	_put(data, base_bx, base_by, skull_x + dir,     floor_y - 2, Blocks.FOSSIL)   # dome top
+	# eye socket at (skull_x + dir, floor_y - 1) is left as dark backing
+	_put(data, base_bx, base_by, skull_x + dir,     floor_y,     Blocks.FOSSIL)   # jaw
+	_put(data, base_bx, base_by, skull_x + dir * 2, floor_y - 1, Blocks.FOSSIL)   # brow/snout
+	_put(data, base_bx, base_by, skull_x + dir * 2, floor_y,     Blocks.FOSSIL)   # snout
+
+	# Ribcage: ribs arch UP from the spine into the open pocket, rounded (taller in
+	# the middle), so the cage is fully visible instead of buried in the floor.
+	var mid := body_len / 2
+	var rib_cap := mini(ceil_room - 1, 3)
+	var o2 := 3
+	while o2 <= body_len - 2:
+		var closeness := 1.0 - absf(float(o2 - mid)) / maxf(1.0, float(mid))
+		var rib_h := 1 + int(round(closeness * float(rib_cap)))
+		for k: int in range(1, rib_h + 1):
+			_put(data, base_bx, base_by, skull_x + dir * o2, floor_y - k, Blocks.FOSSIL)
+		o2 += 2
+
+	# Tail: a short low taper trailing past the spine end along the floor.
+	_put(data, base_bx, base_by, skull_x + dir * body_len, floor_y, Blocks.FOSSIL)
+
 
 func _in_chunk(base_bx: int, base_by: int, bx: int, by: int) -> bool:
 	return bx >= base_bx and bx < base_bx + CHUNK and by >= base_by and by < base_by + CHUNK

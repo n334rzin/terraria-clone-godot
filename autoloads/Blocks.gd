@@ -84,6 +84,9 @@ const WINDOW             = 43   # solid, glows warm; counts as a wall for housin
 # Terracotta roof shingle — a distinct warm-red roof material so cottage roofs read
 # as roofs (unified colour) instead of more brown plank blending into the walls.
 const ROOF               = 44   # solid décor shingle for hut roofs
+# --- ADDED: fossils wave --- petrified bone of an ancient Core-9 creature, found
+# embedded in mid-depth rock (the fossil dig-site structure). Mines to bone_fragment.
+const FOSSIL             = 45   # pale petrified bone in dark matrix; sturdy
 
 const BLOCK_SIZE := 16  # pixels per block tile
 
@@ -168,6 +171,9 @@ const DATA: Dictionary = {
 	WINDOW:             { "name": "Janela",                   "color": Color("#ffd98a"), "hardness": 4,  "solid": true,  "light": 4, "min_tier": 0, "tool": "axe",     "drop": "",               "emissive": true  },
 	# --- ADDED: village-polish wave --- terracotta roof shingle.
 	ROOF:               { "name": "Telhado",                  "color": Color("#b0492b"), "hardness": 4,  "solid": true,  "light": 0, "min_tier": 0, "tool": "axe",     "drop": "",               "emissive": false },
+	# --- ADDED: fossils wave --- sturdy petrified bone; sits between stone (8) and iron
+	# ore (14) in hardness, gated to a copper pickaxe (tier 1). Drops bone_fragment.
+	FOSSIL:             { "name": "Fóssil",                   "color": Color("#d8cba0"), "hardness": 13, "solid": true,  "light": 0, "min_tier": 1, "tool": "pickaxe", "drop": "bone_fragment",  "emissive": false },
 }
 
 # Blocks that don't block light

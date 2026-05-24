@@ -96,6 +96,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "flesh":
 		_run_flesh(args)
 		return
+	if args.size() > 0 and args[0] == "fossil":
+		_run_fossil(args)
+		return
 	if args.size() > 0 and args[0] == "mine":
 		_run_mine(args)
 		return
@@ -195,6 +198,8 @@ func _run_invui(args: Array) -> void:
 	inv.add_item("aetherium_core", 1)
 	inv.add_item("aetherium_raw", 14)
 	inv.add_item("crystal_fragment", 6)
+	# Fossil-dig-site loot, so the bone icon + any bone recipe read in the review.
+	inv.add_item("bone_fragment", 20)
 	var ui = _world._inv_ui
 	ui._toggle()                       # open the panel
 	await _settle(6)
@@ -1061,6 +1066,51 @@ func _run_flesh(args: Array) -> void:
 	var path := dir + "/flesh.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("FLESH seed=%d -> flesh (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Fossil dig-site showcase — nearest mid-depth petrified-skeleton pocket to spawn.
+## Lamp crystals + the survey terminal light it; add `bright` to force full
+## brightness. Run WITHOUT --headless: -- fossil [seed] [bright]
+func _run_fossil(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var bs := Blocks.BLOCK_SIZE
+	var spawn_bx := int(player.global_position.x / bs)
+	var center: Vector2i = cm._structures.nearest_fossil_center(spawn_bx)
+	if center.x < 0:
+		print("FOSSIL: no fossil dig-site found near spawn (seed %d)" % seed_v)
+		get_tree().quit()
+		return
+	player.global_position = Vector2(center.x * bs + 8, center.y * bs)
+	player.velocity = Vector2.ZERO
+	await _settle(36)
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
+	var _beat_ui = StoryManager.get_node_or_null("StoryBeatUI")
+	if _beat_ui:
+		_beat_ui.visible = false
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.0, 2.0)
+		_world._camera.position_smoothing_enabled = false
+	await _settle(24)
+	if "bright" in args:
+		if _world._lighting:
+			_world._lighting.set_process(false)
+			for c in _world._lighting.get_children():
+				if c is CanvasModulate:
+					c.color = Color(1, 1, 1)
+		await _settle(12)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir + "/fossil.png"
+	get_viewport().get_texture().get_image().save_png(path)
+	print("FOSSIL seed=%d -> fossil (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
 	get_tree().quit()
 
 

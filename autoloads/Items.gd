@@ -315,6 +315,8 @@ func _make_icon(id: String) -> Texture2D:
 		_draw_torch(img)
 	elif id == "campfire":
 		_draw_campfire(img)
+	elif id == "bone_fragment":
+		_draw_bone(img, col, bg, lite)
 	elif id == "chest":
 		_draw_chest(img, col, bg, lite)
 	elif id == "workbench" or id == "furnace" or id == "anvil" or id == "alchemy_table":
@@ -442,6 +444,18 @@ func _draw_cube(img: Image, col: Color, bg: Color, lite: Color) -> void:
 	_rect(img, 6, 9, 21, 4, lite)                # top light band
 	_rect(img, 6, 23, 21, 4, bg)                 # bottom shadow
 	_rect(img, 23, 9, 4, 18, bg.lerp(col, 0.5))  # right side
+
+func _draw_bone(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	# A classic bone: a shaft running corner-to-corner with a twin knob at each end.
+	var dark := bg.lerp(col, 0.35)
+	_disc(img, 8, 25, 3, col)                    # lower-left knob pair
+	_disc(img, 12, 28, 3, col)
+	_disc(img, 24, 7, 3, col)                    # upper-right knob pair
+	_disc(img, 20, 4, 3, col)
+	_tline(img, 10, 26, 22, 6, 4, col)           # shaft
+	_tline(img, 11, 24, 21, 7, 1, lite)          # top-edge shine
+	_disc(img, 12, 29, 1, dark)                  # soft underside shading
+	_disc(img, 9, 27, 1, dark)
 
 
 ## Material-distinct block icon: a shaded cube base + a per-material surface, so
@@ -811,6 +825,9 @@ func _build_items() -> void:
 	_add({ "id": "aetherium_raw",  "name": "Aetherium Bruto", "type": TYPE_MATERIAL, "stack": 99, "color": Color("#34e0e8"), "bg": Color("#0e6a72") })
 	_add({ "id": "aetherium_pure", "name": "Aetherium Puro",  "type": TYPE_MATERIAL, "stack": 99, "color": Color("#bdf6ff"), "bg": Color("#3aa6c0") })
 	_add({ "id": "data_terminal",  "name": "Terminal de Dados","type": TYPE_SPECIAL,  "stack": 10, "color": Color("#46e87a"), "bg": Color("#155a2c"), "lore": "Um chip de dados recuperado das profundezas. Ainda guarda os ecos do Núcleo." })
+	# --- ADDED: fossils wave --- petrified bone chipped from a fossil dig-site. The
+	# remains of the great creatures that roamed Core-9 long before the colony came.
+	_add({ "id": "bone_fragment", "name": "Fragmento Fóssil", "type": TYPE_MATERIAL, "stack": 99, "color": Color("#e6dcc0"), "bg": Color("#8a7d5c"), "lore": "Osso petrificado de uma criatura primordial de Core-9. Resistiu a eras — e à Corrupção." })
 
 	# ---- Crafting materials ----
 	_add({ "id": "wire", "name": "Fio Elétrico", "type": TYPE_MATERIAL, "stack": 50, "color": Color("#44cc44"), "bg": Color("#228822") })
