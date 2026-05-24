@@ -121,6 +121,10 @@ func _connect_events() -> void:
 	# Bosses
 	Events.boss_spawned.connect(func(_n, _h): _play("boss"); _boss_active = true)
 	Events.boss_defeated.connect(func(_b): _play("win"); _boss_active = false)
+	# Hardmode awakening — the big turn deserves the dramatic boss sting, not just the
+	# generic toast ding it shared before.
+	if Events.has_signal("hardmode_started"):
+		Events.hardmode_started.connect(func(): _play("boss"))
 
 	# UI feedback — toasts double as a generic "ding" cue.
 	Events.toast.connect(func(_t, _c): _play("ui"))

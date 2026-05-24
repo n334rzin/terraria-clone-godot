@@ -12,6 +12,15 @@ func _ready() -> void:
 	Events.damage_number.connect(_on_damage_number)
 	Events.player_landed.connect(_on_landed)
 	Events.player_dashed.connect(_on_dashed)
+	Events.player_jumped.connect(_on_jumped)
+
+
+## A little dust kick at the feet on jump — the player jumps constantly, so this is
+## the most-felt missing bit of juice. Player is found via group (no Player.gd edit).
+func _on_jumped() -> void:
+	var p = get_tree().get_first_node_in_group("player")
+	if p != null and is_instance_valid(p):
+		_burst(p.global_position + Vector2(6.0, 23.0), Color(0.82, 0.78, 0.66, 0.7), 5, 46.0, true)
 
 
 func _on_damage_number(world_pos: Vector2, amount: int, color: Color) -> void:
