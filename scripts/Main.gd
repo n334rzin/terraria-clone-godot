@@ -1257,10 +1257,12 @@ func _run_hitstun(args: Array) -> void:
 	var vx_mid : float = e.velocity.x if is_instance_valid(e) else 0.0
 	var stun_mid : float = e._hitstun if is_instance_valid(e) else 0.0
 	print("HITSTUN: vx_mid=%.0f stun_mid=%.2f (gate works if stun_mid>0 AND vx_mid>0)" % [vx_mid, stun_mid])
-	await get_tree().create_timer(0.3).timeout
+	await get_tree().create_timer(0.06).timeout   # t≈0.12s: still INSIDE the ~0.17s hitstun
 	var dx : float = e.global_position.x - x0 if is_instance_valid(e) else 0.0
-	# Enemy spawned to the RIGHT of the player, hit from the player → should be flung
-	# further right (dx > 0) and have had a hitstun window.
+	# Enemy spawned to the RIGHT of the player, hit from the player → flung further right
+	# (dx > 0). Measure INSIDE the stun window: once the stun ends the slime resumes
+	# chasing LEFT toward the player, which nets dx negative — correct AI, not a bug. The
+	# old 0.3s wait measured after the stun, so it mislabeled working knockback as a fail.
 	print("HITSTUN: vx_after=%.0f hitstun=%.2f moved_dx=%.1f (want vx>0, hitstun>0, dx>0)" % [
 		vx_after, stun_after, dx])
 	get_tree().quit()
