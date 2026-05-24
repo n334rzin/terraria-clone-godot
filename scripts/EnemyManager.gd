@@ -8,11 +8,10 @@
 class_name EnemyManager
 extends Node2D
 
-const MAX_ENEMIES    := 4       # fewer at once — they should trickle in
-const SPAWN_INTERVAL := 9.0      # slower cadence
+const MAX_ENEMIES    := 4       # base surface cap at dusk — ramps up toward midnight
+const SPAWN_INTERVAL := 9.0      # base cadence at dusk — shortens toward midnight
 const GRACE_PERIOD   := 32.0     # no spawns right after the world loads (calmer intro)
 const DESPAWN_BLOCKS := 46       # despawn beyond this many blocks from player
-const DAY_DURATION   := 180.0
 
 var chunk_manager
 var player
@@ -47,8 +46,12 @@ func _process(dt: float) -> void:
 		return
 	_timer -= dt
 	if _timer <= 0.0:
-		_timer = SPAWN_INTERVAL
-		_try_spawn()
+		# Night ramps up GRADUALLY: at dusk spawns trickle (full interval), and the
+		# deeper into the night it gets the faster they come — so darkness feels like
+		# rising pressure instead of a flat switch flipping on.
+		var np := _night_progress()
+		_timer = SPAWN_INTERVAL * (1.0 - 0.6 * np)   # 9s at dusk → ~3.6s at midnight
+		_try_spawn(np)
 	_despawn_far()
 	_check_vaults()
 	_update_combat_state()
@@ -59,14 +62,23 @@ func _enemy_count() -> int:
 
 
 func _is_night() -> bool:
-	var t := fmod(Progression.play_time / DAY_DURATION, 1.0)
+	var t := fmod(Progression.play_time / Lighting.DAY_DURATION, 1.0)
 	var day_light := 0.5 - 0.5 * cos(t * TAU)
 	return day_light < 0.35
 
 
-func _try_spawn() -> void:
-	# Hardmode allows a couple more enemies on screen at once for extra pressure.
-	var cap := MAX_ENEMIES + (3 if Progression.hardmode else 0)
+## 0 at dusk/dawn (day_light = 0.35), ramping to 1 at deepest midnight (day_light = 0).
+## Drives both the spawn cadence and the on-screen cap so night builds progressively.
+func _night_progress() -> float:
+	var t := fmod(Progression.play_time / Lighting.DAY_DURATION, 1.0)
+	var day_light := 0.5 - 0.5 * cos(t * TAU)
+	return clampf((0.35 - day_light) / 0.35, 0.0, 1.0)
+
+
+func _try_spawn(np: float = 0.0) -> void:
+	# Surface cap grows with how deep into the night it is (4 at dusk → 8 at midnight);
+	# hardmode adds a few more on top for extra pressure.
+	var cap := MAX_ENEMIES + int(round(np * 4.0)) + (3 if Progression.hardmode else 0)
 	if _enemy_count() >= cap:
 		return
 

@@ -81,6 +81,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "mine":
 		_run_mine(args)
 		return
+	if args.size() > 0 and args[0] == "digtest":
+		_run_digtest(args)
+		return
 	if args.size() > 0 and args[0] == "vault":
 		_run_vault(args)
 		return
@@ -126,7 +129,7 @@ func _run_ending(args: Array) -> void:
 func _run_invui(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 7
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	await _settle(20)
 	var inv = _world._inventory
 	# A varied loadout so tooltips/rarity colours and craft have/need read clearly.
@@ -156,7 +159,7 @@ func _run_invui(args: Array) -> void:
 func _run_village(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 7
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	Progression.boss_count = 2
 	Progression.blocks_mined = 100
 	var player = _world.get_player()
@@ -222,7 +225,7 @@ func _run_town(args: Array) -> void:
 	var seed_v : int   = int(args[1]) if args.size() > 1 else 7
 	var zoom   : float = float(args[2]) if args.size() > 2 else 0.55
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	# Unlock the townsfolk arrival conditions + wait by REAL time so the village
 	# populates for the shot. (Arrivals fire ~1 per 3.5s of GAME time; the harness
 	# runs uncapped, so a frame-count wait would accumulate far too little.)
@@ -265,7 +268,7 @@ func _run_town(args: Array) -> void:
 func _run_combat(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 7
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	var player = _world.get_player()
 	var inv = player.inventory
 	await _settle(20)
@@ -359,7 +362,7 @@ func _run_find(args: Array) -> void:
 		"silver": target = Blocks.SILVER_ORE
 		_:        target = Blocks.WATER
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	var player = _world.get_player()
 	var cm = _world._chunk_manager
 	var gen = _world._generator
@@ -426,7 +429,7 @@ func _run_caves(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 777
 	var ddepth : int = int(args[2]) if args.size() > 2 else 42
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	var player = _world.get_player()
 	var cm = _world._chunk_manager
 	var gen = _world._generator
@@ -484,7 +487,7 @@ func _run_caves(args: Array) -> void:
 func _run_structure(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 7
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	var player = _world.get_player()
 	var cm = _world._chunk_manager
 	var bs := Blocks.BLOCK_SIZE
@@ -520,7 +523,7 @@ func _run_structure(args: Array) -> void:
 func _run_ship(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 7
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	var player = _world.get_player()
 	var cm = _world._chunk_manager
 	var bs := Blocks.BLOCK_SIZE
@@ -555,7 +558,7 @@ func _run_ship(args: Array) -> void:
 func _run_temple(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 7
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	var player = _world.get_player()
 	var cm = _world._chunk_manager
 	var bs := Blocks.BLOCK_SIZE
@@ -597,7 +600,7 @@ func _run_temple(args: Array) -> void:
 func _run_city(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 7
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	var player = _world.get_player()
 	var cm = _world._chunk_manager
 	var bs := Blocks.BLOCK_SIZE
@@ -642,7 +645,7 @@ func _run_city(args: Array) -> void:
 func _run_sand(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 7
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	var player = _world.get_player()
 	var cm = _world._chunk_manager
 	var gen = _world._generator
@@ -697,7 +700,7 @@ func _run_sand(args: Array) -> void:
 func _run_music(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 7
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	var player = _world.get_player()
 	var gen = _world._generator
 	var bs := Blocks.BLOCK_SIZE
@@ -723,7 +726,7 @@ func _run_music(args: Array) -> void:
 func _run_lab(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 7
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	var player = _world.get_player()
 	var cm = _world._chunk_manager
 	var bs := Blocks.BLOCK_SIZE
@@ -766,7 +769,7 @@ func _run_lab(args: Array) -> void:
 func _run_mine(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 7
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	var player = _world.get_player()
 	var cm = _world._chunk_manager
 	var bs := Blocks.BLOCK_SIZE
@@ -802,6 +805,28 @@ func _run_mine(args: Array) -> void:
 	get_tree().quit()
 
 
+## Mining-differentiation check: prints the effective mining speed of each STARTER
+## tool on stone / wood / ore, so we can confirm the HELD tool now actually matters
+## (pickaxe digs stone+ore, axe chops wood, the wrong tool is slow, a non-tool is
+## bare-handed). Headless is fine.  godot --path . -- digtest [seed]
+func _run_digtest(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	var player = _world.get_player()
+	var inv = player.inventory
+	await _settle(8)
+	var probes := { "stone": Blocks.STONE, "wood": Blocks.WOOD,
+					"copper_ore": Blocks.COPPER_ORE, "dirt": Blocks.DIRT }
+	# "dirt" stands in for "holding a non-tool" (a placeable block) → bare hands.
+	for held in ["pickaxe", "axe", "sword", "dirt"]:
+		_select(inv, held)
+		var line := "DIGTEST held=%-8s" % held
+		for pname in probes:
+			line += " %s=%.2f" % [pname, player._mining_speed_for(probes[pname])]
+		print(line)
+	get_tree().quit()
+
+
 ## Boss-vault showcase — locates the nearest deep vault, teleports the player in,
 ## waits REAL time so EnemyManager's proximity check wakes the guardian constructs
 ## (game-time, not frames — same gotcha as the village arrivals), then captures it
@@ -809,7 +834,7 @@ func _run_mine(args: Array) -> void:
 func _run_vault(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 7
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	var player = _world.get_player()
 	var cm = _world._chunk_manager
 	var bs := Blocks.BLOCK_SIZE
@@ -915,7 +940,7 @@ func _run_map(args: Array) -> void:
 func _run_gallery(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 777
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	var player = _world.get_player()
 	var cm = _world._chunk_manager
 	var gen = _world._generator
@@ -960,13 +985,13 @@ func _run_qa(args: Array) -> void:
 	var px := int(player.global_position.x / bs)
 	player.hp = 100000   # survive contact damage during the tour
 
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	await _settle(70); _qa_save(vp, dir, "01_surface_day")
 
 	Progression.play_time = 0.0
 	await _settle(50); _qa_save(vp, dir, "02_surface_night")
 
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	await _tp_carve(player, cm, gen.get_surface_row(px) + 70, px)
 	await _settle(55); player.hp = 100000; _qa_save(vp, dir, "03_cave")
 
@@ -1019,7 +1044,7 @@ func _run_play(args: Array) -> void:
 	var dur    : float = float(args[1]) if args.size() > 1 else 5.0
 	var seed_v : int   = int(args[2]) if args.size() > 2 else 777
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	var player = _world.get_player()
 	var inv = player.inventory
 	var gen = _world._generator
@@ -1068,7 +1093,7 @@ func _run_walk(args: Array) -> void:
 	var dur    : float = float(args[1]) if args.size() > 1 else 12.0
 	var seed_v : int   = int(args[2]) if args.size() > 2 else 777
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	var player = _world.get_player()
 	var bs := Blocks.BLOCK_SIZE
 	player.hp = 100000
@@ -1155,7 +1180,7 @@ func _run_walk(args: Array) -> void:
 func _run_doors(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 7
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	var player = _world.get_player()
 	var npcs = _world._npcs
 	var cm = _world._chunk_manager
@@ -1228,7 +1253,7 @@ func _run_doors(args: Array) -> void:
 func _run_bossflee(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 7
 	_on_start_requested(seed_v)
-	Progression.play_time = 90.0
+	Progression.play_time = 210.0
 	var player = _world.get_player()
 	var em = _world._enemies
 	var bs := Blocks.BLOCK_SIZE
@@ -1255,27 +1280,33 @@ func _run_bossflee(args: Array) -> void:
 func _run_bubble(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 7
 	_on_start_requested(seed_v)
-	Progression.play_time = 54.0   # bright morning — sun off to the side, carry-light off
 	var player = _world.get_player()
 	var bs := Blocks.BLOCK_SIZE
 	if _world._camera:
 		_world._camera.zoom = Vector2(2.6, 2.6)
 		_world._camera.position_smoothing_enabled = false
-	# Flat full-bright but GLOW STAYS ON — we must see the balloon under the real bloom
-	# (disabling glow before hid the bubble blowing out into a white blob).
+	# WORST CASE for bloom, tested under the REAL render: deep NIGHT (dark ambient +
+	# the carry-light and the house's torches/windows all blazing additively) with the
+	# NPC standing INSIDE its lit house. This is exactly the condition that blew the
+	# old balloon out into a white blob; lighting + glow stay fully ON (never disable
+	# them — that is what hid the bug before).
 	if _world._lighting:
-		_world._lighting.set_process(false)
-		if _world._lighting._modulate:
-			_world._lighting._modulate.color = Color(1, 1, 1)
-	await get_tree().create_timer(2.0).timeout    # let the village build
+		Progression.play_time = Lighting.DAY_DURATION   # t=0 → midnight (darkest)
+	await get_tree().create_timer(8.0).timeout    # let the guide raise + light its house
 	await _settle(8)
 	var _beat_ui = StoryManager.get_node_or_null("StoryBeatUI")   # hide the act card so only the bubble shows
 	if _beat_ui:
 		_beat_ui.visible = false
 	var npc = get_tree().get_first_node_in_group("npcs")
 	if npc != null:
-		player.global_position = npc.global_position + Vector2(-2.0 * bs, 0.0)
+		# Plant the NPC INSIDE its own (lit) house and the player right beside it, so the
+		# balloon pops in the brightest interior light the game can throw at it.
+		var hbx : int = int(npc.home_bx)
+		var surf : int = _world._generator.get_surface_row(hbx)
+		npc.global_position = Vector2(hbx * bs + bs * 0.5, (surf - 2) * bs)
+		player.global_position = npc.global_position + Vector2(-1.5 * bs, 0.0)
 		player.velocity = Vector2.ZERO
+		await _settle(4)
 		npc.say("Bem-vindo a Core-9, colono. O Núcleo ainda pulsa lá embaixo.")
 	await _settle(10)
 	var dir := "user://shots"
@@ -1375,7 +1406,7 @@ func _run_capture(args: Array) -> void:
 
 	if scene == "world":
 		_on_start_requested(seed_v)
-		Progression.play_time = 90.0   # midday, so terrain colours are lit
+		Progression.play_time = 210.0   # midday, so terrain colours are lit
 	else:
 		_show_menu()
 

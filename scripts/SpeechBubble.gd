@@ -7,8 +7,8 @@ extends Node2D
 
 const MAX_WIDTH := 138.0          # wrap width in px (world space)
 const PAD       := Vector2(7.0, 5.0)
-const HOLD      := 2.8            # seconds fully visible
-const FADE      := 0.55          # seconds to fade out
+const HOLD      := 3.8            # seconds fully visible (slower, lets dialogue breathe)
+const FADE      := 0.7           # seconds to fade out
 const RISE      := 26.0          # bubble bottom sits this far above the NPC origin
 const TAIL_DROP := 10.0          # how far the tail dips toward the mouth
 const FONT_SIZE := 13
@@ -29,6 +29,13 @@ var _font : Font
 func _ready() -> void:
 	z_index = 50
 	z_as_relative = false            # always render above world tiles / other NPCs
+	# UNSHADED so the dynamic 2D lights (torches, windows, the player's carry-light)
+	# can NOT additively push the parchment fill past the bloom threshold (1.0) and
+	# blow the balloon out into a glowing white blob inside a lit house. The bubble
+	# always renders at its authored tone, well below glare — no matter the lighting.
+	var mat := CanvasItemMaterial.new()
+	mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	material = mat
 	_font = ThemeDB.fallback_font
 	visible = false
 

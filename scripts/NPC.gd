@@ -44,7 +44,7 @@ var home_bx     : int   = -999999   # block-x of this villager's house; wanders 
 var _sprite     : AnimatedSprite2D
 var _use_sprite : bool = false
 var _bubble                       # SpeechBubble — comic balloon above the head
-var _chatter_cd : float = 4.0     # throttles ambient idle lines
+var _chatter_cd : float = 9.0     # throttles ambient idle lines (calm, not chatty)
 
 # ── Combat / help tuning (per role, set in _configure) ─────────────────────────
 var _atk_range    : float = 190.0
@@ -282,7 +282,7 @@ func _physics_process(dt: float) -> void:
 	# player is nearby and nothing's attacking — gives the village a lived-in feel.
 	_chatter_cd -= dt
 	if _chatter_cd <= 0.0:
-		_chatter_cd = randf_range(11.0, 20.0)
+		_chatter_cd = randf_range(18.0, 34.0)
 		if foe == null and _player != null and not _player.is_dead \
 		   and _player.global_position.distance_to(global_position) < 150.0:
 			say(random_line())
@@ -433,6 +433,8 @@ class NPCManager extends Node2D:
 	var _house_slots : Array = []    # building plots (block-x) the townsfolk build on
 	var _plot_of : Dictionary = {}   # npc_type -> the plot block-x they built on
 	var _arrival_t : float = 2.5     # throttles arrival checks
+	var _guide                       # the Guide NPC (raises its cabin after a beat)
+	const GUIDE_BUILD_DELAY := 5.0   # seconds of bare ground before the Guide builds
 
 	# The villagers narrate their own slow attempt at sealing the Core. Pure
 	# flavour — it never wins the game for the player, just adds living lore.
@@ -447,16 +449,17 @@ class NPCManager extends Node2D:
 		"Se você não selar o Núcleo, nós tentaremos — mas somos lentos.",
 	]
 	var _saga_i : int = 0
-	var _saga_t : float = 12.0
+	var _saga_t : float = 20.0
 
 	func setup(cm, gen: WorldGenerator, plyr = null) -> void:
 		chunk_manager = cm
 		generator     = gen
 		player        = plyr
 
-	## Only the Guide is present at world start — and even the Guide RAISES ITS OWN
-	## cabin rather than spawning into a prefab. Everyone else must EARN their way in
-	## (see _check_arrivals) and each newcomer builds their own themed home on a free
+	## Only the Guide is present at world start — and the world begins with NO houses at
+	## all. The Guide greets the player on the open ground, then a few seconds later
+	## breaks ground and raises its OWN cabin in view. Everyone else must EARN their way
+	## in (see _check_arrivals) and each newcomer builds their own themed home on a free
 	## plot, so the town literally grows out of empty ground as you play.
 	func spawn_village(center_bx: int) -> void:
 		_center_bx = center_bx
@@ -464,17 +467,28 @@ class NPCManager extends Node2D:
 		# houses never overlap (each hut is ≤ 9 tiles wide; plots sit ≥ 12 apart).
 		_house_slots = [center_bx - 13, center_bx + 15, center_bx - 27,
 						center_bx + 29, center_bx - 41]
-		# The Guide greets the player from a few tiles to the SIDE (never on their head)
-		# and immediately breaks ground on its own cabin just past the spawn column.
+		# The Guide greets the player from a few tiles to the SIDE (never on their head).
 		var guide_plot : int = center_bx + 7
-		var guide := _spawn_npc("guide", guide_plot)
+		_guide = _spawn_npc("guide", guide_plot)
 		_arrived["guide"] = true
 		_plot_of["guide"] = guide_plot
-		guide.say(HOUSE_THEMES["guide"]["line"])
-		_build_house_staged(guide_plot, "guide")
-		# A warm campfire marks the town square so the (initially houseless) spawn still
-		# reads as a deliberate settlement site rather than barren ground.
+		_guide.say("Bem-vindo a Core-9, colono.")
+		# The spawn starts as bare ground — the Guide raises its cabin a few seconds in,
+		# so the very first thing the player sees is the town being BUILT, not a prefab.
+		_delayed_guide_build(guide_plot)
+		# A warm campfire marks the town square so the (still houseless) spawn reads as a
+		# deliberate settlement site rather than barren ground.
 		_add_town_center()
+
+	## After a short beat (the player gets to see the empty ground + meet the Guide), the
+	## Guide announces it and raises its own cabin in view.
+	func _delayed_guide_build(plot: int) -> void:
+		await get_tree().create_timer(GUIDE_BUILD_DELAY).timeout
+		if chunk_manager == null or not is_inside_tree():
+			return
+		if is_instance_valid(_guide):
+			_guide.say(HOUSE_THEMES["guide"]["line"])
+		_build_house_staged(plot, "guide")
 
 	## A campfire at the spawn column marks the future town square before any houses
 	## exist. Each house brings its OWN street lamppost as it is built (see
@@ -910,7 +924,7 @@ class NPCManager extends Node2D:
 			_check_arrivals()
 		_saga_t -= dt
 		if _saga_t <= 0.0:
-			_saga_t = 32.0
+			_saga_t = 50.0
 			Events.toast.emit(SAGA[_saga_i % SAGA.size()], Color("#bfae8a"))
 			_saga_i += 1
 

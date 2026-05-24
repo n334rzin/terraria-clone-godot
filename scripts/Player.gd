@@ -794,33 +794,27 @@ func _emit_mining(target: Vector2i, frac: float) -> void:
 	Events.mining_progress.emit(target, frac)
 
 
-## Best effective mining speed using owned tools; 0.0 = tier-locked (can't mine).
+## Effective mining speed of the tool the player is HOLDING, so the pickaxe and the
+## axe actually feel distinct (dig with the pick, chop with the axe) instead of the
+## game silently auto-picking your best owned tool. 0.0 = can't mine this block with
+## what's in hand (wrong tier, or not holding a fit tool).
 func _mining_speed_for(block_id: int) -> float:
 	var required := Blocks.get_min_tier(block_id)
 	var preferred := Blocks.get_tool(block_id)
 
-	var best := 0.0
-	# Bare hands (tier 0) only if no tier requirement
-	if required <= 0:
-		best = BARE_HAND_SPEED * (1.0 if preferred == "any" else 0.5)
-
-	if inventory != null:
-		for s in inventory.slots:
-			if s["id"] == "":
-				continue
-			var d := Items.get_item(s["id"])
-			var kind : String = d.get("tool_kind", "")
-			if kind == "":
-				continue
-			if int(d.get("pick_tier", 0)) < required:
-				continue
-			var penalty := 1.0
-			if preferred != "any" and kind != preferred:
-				penalty = 0.15
-			var eff := float(d.get("mine_speed", 1.0)) * penalty
-			if eff > best:
-				best = eff
-	return best
+	var held : Dictionary = Items.get_item(inventory.selected_item()) if inventory != null else {}
+	var kind : String = held.get("tool_kind", "")
+	if kind == "":
+		# Not holding a tool: bare hands — only untiered blocks, and slowly.
+		if required > 0:
+			return 0.0
+		return BARE_HAND_SPEED * (1.0 if preferred == "any" else 0.5)
+	if int(held.get("pick_tier", 0)) < required:
+		return 0.0                       # the held tool is too weak for this block
+	var penalty := 1.0
+	if preferred != "any" and kind != preferred:
+		penalty = 0.4                    # wrong tool for the job: slow, but not punishing
+	return float(held.get("mine_speed", 1.0)) * penalty
 
 
 func _is_weapon_selected() -> bool:

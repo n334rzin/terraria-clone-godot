@@ -12,7 +12,7 @@
 class_name Lighting
 extends Node2D
 
-const DAY_DURATION  := 180.0   # seconds for a full day+night
+const DAY_DURATION  := 420.0   # seconds for a full day+night (leisurely, not arcade-fast)
 const CAVE_DEPTH    := 40.0    # blocks below surface for full darkness
 
 const COL_DAY        := Color(1.00, 0.98, 0.92)
