@@ -159,9 +159,12 @@ func _process_anchored(delta: float) -> void:
 			SWING_ACCEL * delta)
 		_player.velocity.y = move_toward(_player.velocity.y, 0.0, SWING_ACCEL * delta)
 
-	# Jumping off the rope detaches and lets the jump impulse carry.
+	# Jumping off the rope detaches AND leaps: while anchored the player's own jump
+	# handler is skipped (the grappling branch returns early), so without applying the
+	# impulse here you'd just let go and drop. Give the leap directly.
 	if Input.is_action_just_pressed("jump"):
 		detach()
+		_player.velocity.y = Player.JUMP_VELOCITY
 
 
 # ── Draw ─────────────────────────────────────────────────────────────────────

@@ -73,6 +73,17 @@ func _close() -> void:
 	_current_npc = null
 
 
+func _process(_dt: float) -> void:
+	# Auto-close the shop if its NPC is gone or the player walks away (like ChestUI),
+	# so it can't linger open — and you can't keep buying/selling from across the map.
+	if not _root.visible:
+		return
+	if _current_npc == null or not is_instance_valid(_current_npc):
+		_close()
+	elif _current_npc.global_position.distance_to(_player.global_position) > TALK_RANGE + 32.0:
+		_close()
+
+
 # ── Build ──────────────────────────────────────────────────────────────────────
 
 func _build() -> void:
