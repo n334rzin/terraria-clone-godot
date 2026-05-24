@@ -5,8 +5,8 @@
 ##     time-of-day brightness AND how deep the player is below the surface
 ##     (caves stay dark even at noon).
 ##   • The player carries a soft PointLight2D that brightens in the dark.
-##   • Emissive placeable blocks (torch/furnace/alchemy) spawn a PointLight2D
-##     when placed and remove it when broken.
+##   • Placed emissive blocks (torch/furnace/window…) are lit by ChunkManager,
+##     which ties each light to the chunk lifecycle so none leak on unload.
 ##   • The sky ColorRect is tinted to match the cycle.
 
 class_name Lighting
@@ -30,7 +30,6 @@ var _modulate     : CanvasModulate
 var _player_light : PointLight2D
 var _sun          : DirectionalLight2D
 var _light_tex    : Texture2D
-var _torch_lights : Dictionary = {}   # Vector2i → PointLight2D
 var _env          : Environment       # post-processing: bloom + colour grading
 
 
@@ -91,9 +90,6 @@ func _ready() -> void:
 	we.environment = env
 	add_child(we)
 
-	Events.block_placed.connect(_on_block_placed)
-	Events.block_broken.connect(_on_block_broken)
-
 
 func _process(_dt: float) -> void:
 	if _player == null or _generator == null:
@@ -140,32 +136,6 @@ func _process(_dt: float) -> void:
 		_env.adjustment_contrast   = lerpf(1.08, 1.20, cave)
 		_env.adjustment_saturation = lerpf(1.05, 1.0, cave) + deep * 0.10
 		_env.glow_intensity        = lerpf(0.85, 1.15, maxf(cave, 1.0 - day_light))
-
-
-# ── Dynamic block lights ──────────────────────────────────────────────────────
-
-func _on_block_placed(world_pos: Vector2i, block_id: int) -> void:
-	if not Blocks.is_emissive(block_id):
-		return
-	if _torch_lights.has(world_pos):
-		return
-	var light := PointLight2D.new()
-	light.texture       = _light_tex
-	light.color         = Blocks.get_color(block_id).lerp(Color(1, 0.85, 0.5), 0.4)
-	light.energy        = 1.2
-	light.texture_scale = 1.3
-	light.blend_mode    = Light2D.BLEND_MODE_ADD
-	light.global_position = Vector2(
-		world_pos.x * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
-		world_pos.y * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5)
-	add_child(light)
-	_torch_lights[world_pos] = light
-
-
-func _on_block_broken(world_pos: Vector2i, _block_id: int) -> void:
-	if _torch_lights.has(world_pos):
-		_torch_lights[world_pos].queue_free()
-		_torch_lights.erase(world_pos)
 
 
 # ── Light texture ─────────────────────────────────────────────────────────────

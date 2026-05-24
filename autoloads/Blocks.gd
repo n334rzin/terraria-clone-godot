@@ -75,6 +75,15 @@ const METAL_HULL         = 39   # riveted metal plate; the crashed-ship hull
 # --- ADDED: structures wave (mine rails) ---
 const RAIL               = 40   # non-solid mine-cart track laid on a floor (décor)
 const MINECART           = 41   # non-solid ore-cart prop; salvages to scrap ore
+# --- ADDED: movement-feel wave --- walk-through tree trunk (Terraria-style: you
+# pass freely through trees and chop them, instead of bonking into a solid pole).
+const TREE_TRUNK         = 42   # non-solid trunk; chops for wood like WOOD
+# --- ADDED: village-polish wave --- warm lit window pane for huts (solid wall +
+# emissive glow so cottages read as cosy lived-in homes, not dark plank crates).
+const WINDOW             = 43   # solid, glows warm; counts as a wall for housing
+# Terracotta roof shingle — a distinct warm-red roof material so cottage roofs read
+# as roofs (unified colour) instead of more brown plank blending into the walls.
+const ROOF               = 44   # solid décor shingle for hut roofs
 
 const BLOCK_SIZE := 16  # pixels per block tile
 
@@ -153,10 +162,16 @@ const DATA: Dictionary = {
 	# --- ADDED: structures wave (mine rails) --- non-solid track + salvageable ore cart.
 	RAIL:               { "name": "Trilho",                   "color": Color("#6a6a72"), "hardness": 3,  "solid": false, "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "",               "emissive": false },
 	MINECART:           { "name": "Vagão de Minério",         "color": Color("#5a5a64"), "hardness": 4,  "solid": false, "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "iron_ore",       "emissive": false },
+	# --- ADDED: movement-feel wave --- non-solid so you walk through forests freely.
+	TREE_TRUNK:         { "name": "Tronco",                   "color": Color("#634425"), "hardness": 6,  "solid": false, "light": 0, "min_tier": 0, "tool": "axe",     "drop": "wood",           "emissive": false },
+	# --- ADDED: village-polish wave --- lit window; solid wall that glows warm.
+	WINDOW:             { "name": "Janela",                   "color": Color("#ffd98a"), "hardness": 4,  "solid": true,  "light": 4, "min_tier": 0, "tool": "axe",     "drop": "",               "emissive": true  },
+	# --- ADDED: village-polish wave --- terracotta roof shingle.
+	ROOF:               { "name": "Telhado",                  "color": Color("#b0492b"), "hardness": 4,  "solid": true,  "light": 0, "min_tier": 0, "tool": "axe",     "drop": "",               "emissive": false },
 }
 
 # Blocks that don't block light
-const TRANSPARENT := [AIR, WATER, LEAVES, TORCH_BLOCK, LAVA, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART]
+const TRANSPARENT := [AIR, WATER, LEAVES, TORCH_BLOCK, LAVA, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART, TREE_TRUNK]
 
 
 func _field(id: int, key: String, fallback):

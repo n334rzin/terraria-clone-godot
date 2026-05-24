@@ -78,6 +78,17 @@ var _fringe_source_id := -1
 # of flat dark stone. Lights are tracked per cell and freed on mine / chunk unload.
 var _crystal_lights   : Dictionary = {}   # Vector2i → PointLight2D
 var _lava_lights      : Dictionary = {}   # Vector2i → PointLight2D (exposed lava-surface glow)
+# PLACED emissive blocks (torches/campfires/furnaces/windows the player or village
+# put down — tracked in `changes`) each get a warm PointLight2D. Managed here, per
+# cell, so they're freed on chunk unload and re-made on reload — no leak. (Previously
+# Lighting created these on block_placed but only freed them on block_broken, so a
+# light survived forever once its chunk evicted.)
+var _block_lights     : Dictionary = {}   # Vector2i → PointLight2D
+# Emissive blocks that should NOT cast a placed point-light (ores glow via HDR bloom
+# only; crystal/lava have their own dedicated light lifecycle above).
+const _NO_BLOCK_LIGHT := [Blocks.GLOW_CRYSTAL, Blocks.LAVA, Blocks.HELLSTONE,
+	Blocks.AETHERIUM_ORE, Blocks.PURE_AETHERIUM_ORE, Blocks.DATA_TERMINAL,
+	Blocks.MITHRIL_ORE, Blocks.ADAMANTITE_ORE]
 var _crystal_light_tex: Texture2D
 
 # Physics layer index in the TileSet
@@ -158,6 +169,28 @@ func _free_lava_light(cell: Vector2i) -> void:
 	if _lava_lights.has(cell):
 		_lava_lights[cell].queue_free()
 		_lava_lights.erase(cell)
+
+
+## Warm point-light for a PLACED emissive block (torch/campfire/furnace/window…).
+## Colour is the block's own hue warmed toward lamplight; brighter blocks (per the
+## block's `light` field) glow a little stronger.
+func _spawn_block_light(cell: Vector2i, block_id: int) -> void:
+	var light := PointLight2D.new()
+	light.texture       = _crystal_light_tex
+	light.color         = Blocks.get_color(block_id).lerp(Color(1.0, 0.85, 0.5), 0.4)
+	light.energy        = clampf(0.7 + float(Blocks.get_light_emission(block_id)) * 0.06, 0.7, 1.5)
+	light.texture_scale = 1.3
+	light.blend_mode    = Light2D.BLEND_MODE_ADD
+	light.global_position = Vector2(cell.x * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
+		cell.y * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5)
+	add_child(light)
+	_block_lights[cell] = light
+
+
+func _free_block_light(cell: Vector2i) -> void:
+	if _block_lights.has(cell):
+		_block_lights[cell].queue_free()
+		_block_lights.erase(cell)
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
@@ -398,7 +431,7 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 						img.set_pixel(xx, yy, _shade(img.get_pixel(xx, yy), -0.10))
 			for _i in range(rng.randi_range(6, 10)):   # light flecks (mica glint)
 				img.set_pixel(rng.randi_range(0, S - 1), rng.randi_range(0, S - 1), _shade(base, 0.12))
-		Blocks.WOOD:
+		Blocks.WOOD, Blocks.TREE_TRUNK:
 			for gx in [3, 4, 10, 11]:
 				for y in range(S):
 					img.set_pixel(gx, y, _shade(base, -0.12 + rng.randf_range(-0.03, 0.03)))
@@ -515,6 +548,36 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 				img.set_pixel(1, y, _shade(base, -0.14))
 			for x in range(S):
 				img.set_pixel(x, 0, ojamb)
+		Blocks.WINDOW:
+			# Lit window: warm HDR glass (blooms like lamplight) split by a dark wood
+			# cross-frame, with a soft shine in each pane. Reads as a cosy home.
+			var wframe := Color("#3a2a16")
+			var glass := Color(2.1, 1.62, 0.82)
+			var glow_hi := Color(2.9, 2.3, 1.3)
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, glass)
+			for i in range(S):
+				img.set_pixel(0, i, wframe); img.set_pixel(S - 1, i, wframe)
+				img.set_pixel(i, 0, wframe); img.set_pixel(i, S - 1, wframe)
+			for i in range(S):                          # cross mullion
+				img.set_pixel(7, i, wframe); img.set_pixel(8, i, wframe)
+				img.set_pixel(i, 7, wframe); img.set_pixel(i, 8, wframe)
+			for p in [[3, 3], [11, 3], [3, 11], [11, 11]]:   # pane shine
+				img.set_pixel(p[0], p[1], glow_hi)
+				img.set_pixel(p[0] + 1, p[1], glow_hi)
+		Blocks.ROOF:
+			# Terracotta shingles: overlapping horizontal courses (sunlit lip + a shadow
+			# line beneath) with offset vertical seams, so the roof reads as tiled.
+			for sy in range(0, S, 4):
+				for x in range(S):
+					img.set_pixel(x, sy, _shade(base, 0.18))            # sunlit course lip
+					if sy + 3 < S:
+						img.set_pixel(x, sy + 3, _shade(base, -0.24))   # shadow under course
+				var off : int = 2 if ((sy / 4) % 2 == 0) else 5         # brick-offset seams
+				for x in range(off, S, 5):
+					for y in range(sy + 1, mini(sy + 3, S)):
+						img.set_pixel(x, y, _shade(base, -0.14))
 		Blocks.CAMPFIRE:
 			# Logs + an HDR teardrop flame that blooms via the WorldEnvironment.
 			for y in range(S):
@@ -706,7 +769,7 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 
 	# Emissive blocks glow from a hot core fading outward. Campfire/torch are skipped
 	# — they draw their own HDR flame art, which the WorldEnvironment bloom lights.
-	if Blocks.is_emissive(block_id) and block_id != Blocks.CAMPFIRE and block_id != Blocks.TORCH_BLOCK and block_id != Blocks.GLOW_CRYSTAL:
+	if Blocks.is_emissive(block_id) and block_id != Blocks.CAMPFIRE and block_id != Blocks.TORCH_BLOCK and block_id != Blocks.GLOW_CRYSTAL and block_id != Blocks.WINDOW:
 		var hot := _shade(base, 0.30)
 		var cx := S * 0.5
 		for y in range(S):
@@ -825,7 +888,7 @@ func _wall_base_color(wt: int) -> Color:
 		WALL_SILICON: return Color("#232e27")
 		WALL_FLESH:   return Color("#311619")
 		WALL_DEEP:    return Color("#3a1c12")
-		WALL_WOOD:    return Color("#43301c")
+		WALL_WOOD:    return Color("#54412a")
 	return Color("#222222")
 
 
@@ -1313,6 +1376,7 @@ func _unpaint_chunk(cp: Vector2i) -> void:
 			_wall_tilemap.erase_cell(0, cell)
 			_free_crystal_light(cell)
 			_free_lava_light(cell)
+			_free_block_light(cell)
 	_loaded[cp] = false
 	Events.emit_signal("chunk_unloaded", cp)
 
@@ -1335,6 +1399,14 @@ func _set_tile(bx: int, by: int, block_id: int) -> void:
 			_spawn_lava_light(cell)
 	else:
 		_free_lava_light(cell)
+	# Placed emissive blocks (in `changes`) cast a warm light. Gated to player/village
+	# placements so worldgen ores stay bloom-only; freed/re-made with the chunk so the
+	# light never outlives its block.
+	if changes.has(cell) and Blocks.is_emissive(block_id) and not (block_id in _NO_BLOCK_LIGHT):
+		if not _block_lights.has(cell):
+			_spawn_block_light(cell, block_id)
+	else:
+		_free_block_light(cell)
 	if block_id == Blocks.AIR:
 		_tilemap.erase_cell(0, cell)
 	elif _source_ids.has(block_id):

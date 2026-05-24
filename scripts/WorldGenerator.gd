@@ -282,7 +282,7 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 		for dy in range(1, trunk_h + 1):
 			var wy := local_surf - dy
 			if wy >= 0:
-				data[wy * CHUNK_SIZE + local_x] = Blocks.WOOD
+				data[wy * CHUNK_SIZE + local_x] = Blocks.TREE_TRUNK
 
 		# Rounded leafy crown (a soft blob, much fuller than the old 3×3 tuft) sitting
 		# atop the trunk, so trees read as proper full canopies. Corners are rounded
@@ -301,7 +301,7 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 				if nx * nx + ny * ny > 1.15:
 					continue                       # round the crown's corners off
 				var cell: int = data[ly * CHUNK_SIZE + lx]
-				if cell == Blocks.AIR or cell == Blocks.WOOD:
+				if cell == Blocks.AIR or cell == Blocks.TREE_TRUNK:
 					data[ly * CHUNK_SIZE + lx] = Blocks.LEAVES
 
 

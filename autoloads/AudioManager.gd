@@ -152,7 +152,7 @@ func _on_enemy_killed(_kind: String) -> void:
 ## Pick a material-flavoured mining sound from the broken block's id.
 func _mine_sound_for(block_id: int) -> String:
 	match block_id:
-		Blocks.WOOD, Blocks.PLANK, Blocks.LEAVES, Blocks.WORKBENCH, Blocks.CHEST:
+		Blocks.WOOD, Blocks.TREE_TRUNK, Blocks.PLANK, Blocks.LEAVES, Blocks.WORKBENCH, Blocks.CHEST:
 			return "mine_wood"
 		Blocks.SAND, Blocks.ASH:
 			return "mine_sand"

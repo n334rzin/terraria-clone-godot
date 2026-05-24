@@ -420,6 +420,20 @@ class NPCManager extends Node2D:
 				_build_house_now(sx)
 			else:
 				_build_queue.append(sx)
+		_add_village_decor()
+
+	## Lampposts down the village street: a short WOOD post topped with a torch in the
+	## gap beside each hut, so the settlement is warmly lit and looks tended at night.
+	## Each torch casts a real, chunk-tied light (see ChunkManager block lights).
+	func _add_village_decor() -> void:
+		if chunk_manager == null:
+			return
+		for sx in _house_slots:
+			var lx : int = int(sx) + 5            # in the gap just past the hut's wall
+			var surf : int = generator.get_surface_row(lx)
+			for dy in range(1, 4):
+				chunk_manager.set_block(lx, surf - dy, Blocks.WOOD)   # post
+			chunk_manager.set_block(lx, surf - 4, Blocks.TORCH_BLOCK)  # lamp on top
 
 	func _spawn_npc(type: String, bx: int) -> NPC:
 		var surf := generator.get_surface_row(bx)
@@ -480,6 +494,16 @@ class NPCManager extends Node2D:
 					blocks.append([cell, Blocks.DOOR_CLOSED])
 				else:
 					blocks.append([cell, Blocks.PLANK])
+
+		# ── A warm lit WINDOW set into each side wall (eye level, skipping the
+		# doorway). Windows are solid so the room still seals for is_valid_house();
+		# appended AFTER the planks so they overwrite that wall cell. The glow makes
+		# the cottages read as cosy lived-in homes instead of dark plank crates. ─────
+		for wx in [left, right]:
+			var win_row : int = floor_y - 2
+			if Vector2i(wx, win_row) in doors:
+				win_row = floor_y - 3          # door occupies this cell → set window higher
+			blocks.append([Vector2i(wx, win_row), Blocks.WINDOW])
 
 		# ── Believable roof, resting ON the solid ceiling row (decor only — it sits
 		# OUTSIDE the flood-filled interior, so is_valid_house() is unaffected). The
@@ -543,34 +567,41 @@ class NPCManager extends Node2D:
 			"roof": roof, "furniture": furniture,
 		}
 
-	## Lays a decorative plank/wood roof on top of the solid ceiling row at `ceil_y`
-	## spanning walls [left, right] centred on `cx`. Every cell here is purely
+	## Lays a decorative PITCHED GABLE roof on top of the solid ceiling row at
+	## `ceil_y`, spanning walls [left, right] centred on `cx`. A WOOD eave course
+	## (overhanging both walls) carries a PLANK body that narrows to a WOOD ridge —
+	## a real house silhouette instead of a flat-topped box. Every cell is purely
 	## cosmetic and sits ABOVE the sealed interior, so it never affects validation.
-	## Three silhouettes keep the skyline varied:
-	##   0 — stepped gable rising to a central ridge, with a little chimney,
-	##   1 — pitched plank eaves overhanging both walls, topped by a wood ridge,
-	##   2 — flat parapet with corner posts and a rooftop lantern (torch).
+	## The variant adds a rooftop flourish for skyline variety:
+	##   0 — a brick-ish chimney rising from the gable end,
+	##   1 — a clean ridge cap,
+	##   2 — a glowing rooftop lantern at the peak.
 	func _add_roof(blocks: Array, cx: int, left: int, right: int, ceil_y: int, roof: int) -> void:
+		# Overhanging WOOD eave course (a brown fascia board under the red roof).
+		for x in range(left - 1, right + 2):
+			blocks.append([Vector2i(x, ceil_y - 1), Blocks.WOOD])
+		# Pitched body in uniform terracotta ROOF shingle, narrowing one tile per side
+		# each course toward the ridge — a clean red gable instead of banded planks.
+		var ridge_y : int = ceil_y - 1
+		for r in range(1, 4):
+			var y : int = ceil_y - 1 - r
+			var x0 : int = left + (r - 1)
+			var x1 : int = right - (r - 1)
+			if x0 > x1:
+				break
+			for x in range(x0, x1 + 1):
+				blocks.append([Vector2i(x, y), Blocks.ROOF])
+			ridge_y = y
+		# Rooftop flourish.
 		match roof:
-			0:   # stepped gable → centre ridge + chimney
-				blocks.append([Vector2i(left,  ceil_y - 1), Blocks.PLANK])
-				blocks.append([Vector2i(right, ceil_y - 1), Blocks.PLANK])
-				for x in range(left + 1, right):
-					blocks.append([Vector2i(x, ceil_y - 1), Blocks.WOOD])
-				blocks.append([Vector2i(cx, ceil_y - 2), Blocks.WOOD])
-				blocks.append([Vector2i(cx, ceil_y - 3), Blocks.PLANK])   # chimney stack
-			1:   # pitched plank eaves + wood ridge beam
-				blocks.append([Vector2i(left - 1,  ceil_y),     Blocks.PLANK])
-				blocks.append([Vector2i(right + 1, ceil_y),     Blocks.PLANK])
-				blocks.append([Vector2i(left,      ceil_y - 1), Blocks.WOOD])
-				blocks.append([Vector2i(right,     ceil_y - 1), Blocks.WOOD])
-				for x in range(left + 1, right):
-					blocks.append([Vector2i(x, ceil_y - 1), Blocks.PLANK])
-				blocks.append([Vector2i(cx, ceil_y - 2), Blocks.WOOD])
-			_:   # flat parapet + corner posts + rooftop lantern
-				blocks.append([Vector2i(left,  ceil_y - 1), Blocks.WOOD])
-				blocks.append([Vector2i(right, ceil_y - 1), Blocks.WOOD])
-				blocks.append([Vector2i(cx,    ceil_y - 1), Blocks.TORCH_BLOCK])
+			0:   # chimney rising from near the gable end
+				var chx : int = left + 1
+				blocks.append([Vector2i(chx, ceil_y - 3), Blocks.PLANK])
+				blocks.append([Vector2i(chx, ceil_y - 4), Blocks.WOOD])
+			2:   # glowing rooftop lantern at the ridge peak
+				blocks.append([Vector2i(cx, ridge_y - 1), Blocks.TORCH_BLOCK])
+			_:   # clean wood ridge cap
+				blocks.append([Vector2i(cx, ridge_y - 1), Blocks.WOOD])
 
 	## Builds a hut INSTANTLY (used for the first starter huts at world start, and
 	## for each queued plot when its build tick fires).

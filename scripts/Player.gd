@@ -17,6 +17,12 @@ const PLACE_REACH   := 5
 const BARE_HAND_SPEED := 0.4     # mine speed with no tool
 const COYOTE_TIME   := 0.10
 const HARD_LAND_VY  := 520.0      # downward speed above which a landing shakes the camera
+# Movement feel: ground accel/decel give weight without feeling sluggish; a short
+# jump buffer forgives early presses; step assist auto-climbs 1-block ledges.
+const GROUND_ACCEL    := 1800.0   # px/s² toward target speed while steering
+const GROUND_DECEL    := 2400.0   # px/s² toward 0 when no input (snappier stop)
+const AIR_ACCEL       := 1100.0   # weaker mid-air steering
+const JUMP_BUFFER_TIME := 0.12    # press jump up to this early before landing
 
 # Per-level growth — the concrete payoff for the XP grind.
 const HP_PER_LEVEL  := 8         # +max HP each level
@@ -69,6 +75,7 @@ var _mine_timer  : float = 0.0
 var _mine_target : Vector2i = Vector2i(-9999, -9999)
 var _mine_emit   : float = -2.0   # last mining frac emitted (change guard)
 var _coyote_timer: float = 0.0
+var _jump_buffer : float = 0.0
 var _was_on_floor: bool = true
 var _facing      : int = 1
 var _invuln      : float = 0.0
@@ -107,6 +114,12 @@ func _ready() -> void:
 	col.shape    = shape
 	col.position = Vector2(W * 0.5, H * 0.5)
 	add_child(col)
+
+	# Movement feel: snap to the floor while walking so the body hugs slopes/steps
+	# and doesn't "float" off small downhill bumps. Constant-speed slide on slopes.
+	floor_snap_length = 10.0
+	floor_stop_on_slope = true
+	floor_constant_speed = true
 
 	add_to_group("player")
 	_setup_sprite()
@@ -340,11 +353,15 @@ func _physics_process(delta: float) -> void:
 		queue_redraw()
 		return
 	_apply_gravity(delta)
-	_handle_movement()
-	_handle_jump()
+	_handle_movement(delta)
+	_handle_jump(delta)
 	_handle_dash()
+	# Variable jump height: releasing jump early cuts the rise short (tap = small hop).
+	if Input.is_action_just_released("jump") and velocity.y < 0.0:
+		velocity.y *= 0.45
 	var fall_vy := velocity.y          # downward speed before the floor zeroes it
 	move_and_slide()
+	_step_assist()                     # auto-climb 1-block ledges so terrain feels fluid
 
 	if is_on_floor():
 		if not _was_on_floor and fall_vy >= 0.0:
@@ -623,11 +640,22 @@ func _invoke_timers(delta: float) -> void:
 	_dash_cd     = max(0.0, _dash_cd - delta)
 
 
-func _handle_movement() -> void:
+func _handle_movement(delta: float) -> void:
 	if _knockback_t > 0.0:
 		return   # preserve knockback velocity
 	var dir := Input.get_axis("move_left", "move_right")
-	velocity.x = dir * WALK_SPEED * _move_mult()
+	var target := dir * WALK_SPEED * _move_mult()
+	# Ease toward the target so starts/stops have a little weight instead of snapping
+	# the velocity instantly (which read as stiff/robotic). Air steering is weaker
+	# so a committed jump keeps momentum; on the ground stops are crisp.
+	var accel: float
+	if not is_on_floor():
+		accel = AIR_ACCEL
+	elif dir != 0.0:
+		accel = GROUND_ACCEL
+	else:
+		accel = GROUND_DECEL
+	velocity.x = move_toward(velocity.x, target, accel * delta)
 	if dir != 0.0:
 		_facing = signi(int(dir))
 
@@ -637,13 +665,20 @@ func apply_knockback(v: Vector2) -> void:
 	_knockback_t = 0.18
 
 
-func _handle_jump() -> void:
-	if Input.is_action_just_pressed("jump") and _coyote_timer > 0.0:
+func _handle_jump(delta: float) -> void:
+	# Jump buffer: remember a press for a short window so a jump fired just before
+	# landing still triggers on touchdown (forgiving, less "ate my input").
+	if Input.is_action_just_pressed("jump"):
+		_jump_buffer = JUMP_BUFFER_TIME
+	else:
+		_jump_buffer = maxf(0.0, _jump_buffer - delta)
+	if _jump_buffer > 0.0 and _coyote_timer > 0.0:
 		# --- ADDED: Combat & Classes wave --- accessory jump_bonus (cloud_anklet).
 		var jump_mult := mount_jump_mult
 		if equipment: jump_mult *= (1.0 + equipment.jump_bonus())
 		velocity.y = JUMP_VELOCITY * jump_mult
 		_coyote_timer = 0.0
+		_jump_buffer = 0.0
 		Events.player_jumped.emit()
 
 
@@ -657,6 +692,42 @@ func _handle_dash() -> void:
 	if not is_on_floor():
 		velocity.y = minf(velocity.y, -40.0)
 	Events.player_dashed.emit(global_position + Vector2(W * 0.5, H * 0.5))
+
+
+## Auto-climbs a single-block ledge so walking bumpy terrain feels fluid instead
+## of snagging on every 1-tile step (CharacterBody2D has no built-in step-up).
+## Runs right after move_and_slide: if grounded and pressed against a wall that is
+## exactly one tile tall with clear space above, lift the body one tile so its
+## momentum carries it onto the ledge.
+func _step_assist() -> void:
+	if _chunk_manager == null or grappling or _knockback_t > 0.0:
+		return
+	if not is_on_floor() or not is_on_wall():
+		return
+	var dir := Input.get_axis("move_left", "move_right")
+	if dir == 0.0:
+		return
+	var side := signi(int(dir))
+	var bs := float(Blocks.BLOCK_SIZE)
+	# Column just past the body's leading edge; floor row directly beneath the feet.
+	var ahead_col := floori((global_position.x + W * 0.5 + side * (W * 0.5 + 2.0)) / bs)
+	var floor_row := floori((global_position.y + H) / bs)
+	# Climbable step = solid one tile up, with two tiles of air above it for the body.
+	if not Blocks.is_solid(_chunk_manager.get_block(ahead_col, floor_row - 1)):
+		return
+	if Blocks.is_solid(_chunk_manager.get_block(ahead_col, floor_row - 2)):
+		return   # step is taller than one block — a real wall, don't climb
+	if Blocks.is_solid(_chunk_manager.get_block(ahead_col, floor_row - 3)):
+		return
+	# Head room in our own column so we don't climb into a ceiling.
+	var here_col := floori((global_position.x + W * 0.5) / bs)
+	if Blocks.is_solid(_chunk_manager.get_block(here_col, floor_row - 3)):
+		return
+	global_position.y -= bs
+	velocity.y = 0.0
+	# The wall hit just zeroed horizontal speed; restore forward momentum so climbing
+	# a staircase flows continuously instead of stuttering (re-accelerating) per step.
+	velocity.x = float(side) * maxf(absf(velocity.x), WALK_SPEED * 0.6)
 
 
 # ── Mining / placement ─────────────────────────────────────────────────────────

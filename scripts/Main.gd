@@ -24,6 +24,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "play":
 		_run_play(args)
 		return
+	if args.size() > 0 and args[0] == "walk":
+		_run_walk(args)
+		return
 	if args.size() > 0 and args[0] == "qa":
 		_run_qa(args)
 		return
@@ -1002,6 +1005,95 @@ func _run_play(args: Array) -> void:
 		if Input.is_action_pressed(a):
 			Input.action_release(a)
 	print("PLAY done frames=%d saved=%d abs=%s" % [fi, saved, ProjectSettings.globalize_path(dir)])
+	get_tree().quit()
+
+
+## Pure traversal test: walks the player across natural surface terrain WITHOUT
+## mining, so it actually exercises step-assist over 1-block ledges. Saves a frame
+## sequence AND detects "snags" — stretches where the player is grounded, pressing
+## into the walk, yet barely advances — so fluidity is measured, not just eyeballed.
+##   godot --path . -- walk [seconds] [seed]
+func _run_walk(args: Array) -> void:
+	var dur    : float = float(args[1]) if args.size() > 1 else 12.0
+	var seed_v : int   = int(args[2]) if args.size() > 2 else 777
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0
+	var player = _world.get_player()
+	var bs := Blocks.BLOCK_SIZE
+	player.hp = 100000
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.2, 2.2)
+	var vp := get_viewport()
+	var dir := "user://shots/walk"
+	DirAccess.make_dir_recursive_absolute(dir)
+	await _settle(8)
+	# The player spawns IN the village; its solid house walls aren't terrain and would
+	# pin the test against a building. Teleport WELL past the huts (village spans
+	# center±28) onto open ground, then let chunks stream + the body settle, so the
+	# walk genuinely exercises natural hills and 1-block ledges.
+	var gen := _world._generator
+	var center_bx := int(player.global_position.x / bs)
+	var dest_bx := center_bx + 64
+	player.global_position = Vector2(dest_bx * bs + bs * 0.5, (gen.get_surface_row(dest_bx) - 4) * bs)
+	player.velocity = Vector2.ZERO
+	await _settle(40)   # stream the chunks at the new spot + drop to the ground
+	# Deterministic step-assist proof: pass the literal `stairs` token to flatten a
+	# corridor and lay a 1-block ascending staircase. If step-assist works the player
+	# climbs all 10 steps with ZERO snags; if it's broken it snags on the first step.
+	if "stairs" in args:
+		var cm = _world._chunk_manager
+		var base_row: int = gen.get_surface_row(dest_bx)
+		for c in range(dest_bx - 2, dest_bx + 32):
+			for r in range(base_row - 14, base_row):
+				cm.set_block(c, r, Blocks.AIR)
+			cm.set_block(c, base_row, Blocks.STONE)
+		for i in range(10):
+			var sc := dest_bx + 5 + i
+			for r in range(base_row - 1, base_row - 2 - i, -1):
+				cm.set_block(sc, r, Blocks.STONE)
+		player.global_position = Vector2(dest_bx * bs + bs * 0.5, (base_row - 3) * bs)
+		player.velocity = Vector2.ZERO
+		await _settle(12)
+	var start_x: float = player.global_position.x
+	_press("move_right")
+	var start := Time.get_ticks_msec()
+	var fi := 0
+	var saved := 0
+	var snags := 0
+	var window_x: float = player.global_position.x   # x at the start of the current sample window
+	var window_t := 0.0
+	var jump_t := 0.0                           # auto-hop occasionally to clear 2+ walls
+	while true:
+		await RenderingServer.frame_post_draw
+		var e := float(Time.get_ticks_msec() - start) / 1000.0
+		if e >= dur:
+			break
+		# Snag detection: every ~0.6s, if grounded but advanced < ~18px, count a snag
+		# and give a forgiving hop (a real player would jump a tall wall).
+		window_t += get_process_delta_time()
+		if window_t >= 0.6:
+			var moved : float = player.global_position.x - window_x
+			if player.is_on_floor() and moved < 18.0:
+				snags += 1
+				print("WALK snag #%d at block x=%d (moved %.1fpx in %.2fs)" % [
+					snags, int(player.global_position.x / bs), moved, window_t])
+				_press("jump")
+				jump_t = 0.12
+			window_x = player.global_position.x
+			window_t = 0.0
+		if jump_t > 0.0:
+			jump_t -= get_process_delta_time()
+			if jump_t <= 0.0:
+				_release("jump")
+		fi += 1
+		if fi % 10 == 0:
+			vp.get_texture().get_image().save_png("%s/%02d.png" % [dir, saved])
+			saved += 1
+	_release("move_right")
+	_release("jump")
+	var dist_blocks := int((player.global_position.x - start_x) / bs)
+	print("WALK done frames=%d saved=%d dist=%d blocks snags=%d abs=%s" % [
+		fi, saved, dist_blocks, snags, ProjectSettings.globalize_path(dir)])
 	get_tree().quit()
 
 
