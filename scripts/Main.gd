@@ -187,10 +187,15 @@ func _run_invui(args: Array) -> void:
 		inv.add_item(gear, 1)
 		_world._equipment.equip(gear)
 	inv.add_item("potion_speed", 5)
+	# Aetherium accessory + its craft mats, so the new "Núcleo de Aetherium" shows in
+	# the pack and reads as craftable in the anvil group.
+	inv.add_item("aetherium_core", 1)
+	inv.add_item("aetherium_raw", 14)
+	inv.add_item("crystal_fragment", 6)
 	var ui = _world._inv_ui
 	ui._toggle()                       # open the panel
 	await _settle(6)
-	ui._show_tooltip("potion_speed", Vector2(940, 560))   # force a buff-potion tooltip (effect + duration)
+	ui._show_tooltip("aetherium_core", Vector2(940, 560))   # force the accessory tooltip (mana/crit + lore)
 	await _settle(6)
 	var dir := "user://shots"
 	DirAccess.make_dir_recursive_absolute(dir)

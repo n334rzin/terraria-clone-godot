@@ -262,6 +262,10 @@ func _build_tooltip_for(item_id: String) -> void:
 	if d.has("mine_bonus"): stats.append("+%d%% mineração" % int(round(float(d["mine_bonus"]) * 100.0)))
 	if d.has("move_bonus"): stats.append("+%d%% velocidade" % int(round(float(d["move_bonus"]) * 100.0)))
 	if d.has("crit_bonus"): stats.append("+%d%% crítico" % int(round(float(d["crit_bonus"]) * 100.0)))
+	if d.has("mana_bonus"): stats.append("+%d mana máx." % int(d["mana_bonus"]))
+	if d.has("mana_regen_bonus"): stats.append("+%.1f mana/s" % float(d["mana_regen_bonus"]))
+	if d.has("regen"): stats.append("+%.1f vida/s" % float(d["regen"]))
+	if d.has("jump_bonus"): stats.append("+%d%% pulo" % int(round(float(d["jump_bonus"]) * 100.0)))
 	if d.get("ammo_kind", "") != "" and d.has("proj_bonus") and int(d["proj_bonus"]) > 0:
 		stats.append("+%d dano de projétil" % int(d["proj_bonus"]))
 	for s in stats:
