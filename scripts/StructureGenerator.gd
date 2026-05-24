@@ -114,6 +114,17 @@ const CITY_ROOM_W := 6             # interior width per dwelling
 const CITY_MIN_H := 5
 const CITY_MAX_H := 6
 
+# ── Mid-depth crystal geodes (small landmark pockets) ─────────────────────────
+# A round hollow lined with cyan glow-crystals and an Aetherium seam on the floor —
+# a frequent "ooh, what's that glow?" find you break into while mining. Small +
+# common (tight lattice), unlike the big set-piece structures above.
+const GEODE_BAND_TOP := 120        # interior centre row (mid-depth)
+const GEODE_BAND_BOT := 340
+const GEODE_LATTICE      := 96     # one candidate per ~96 columns → stumble-into frequency
+const GEODE_SPAWN_CHANCE := 0.5
+const GEODE_MIN_R := 3             # radius → 7-wide pocket
+const GEODE_MAX_R := 4             # radius → 9-wide pocket
+
 # Per-cell decay/detail salts (decorrelate the position hashes).
 const SALT_ROOF    := 11
 const SALT_CEIL    := 17
@@ -135,6 +146,8 @@ const SALT_TEMPLEGLOW  := 137
 const SALT_TEMPLECRACK := 139
 const SALT_CITYCRACK   := 149
 const SALT_CITYDECOR   := 151
+const SALT_GEODE_SHELL := 163
+const SALT_GEODE_ORE   := 167
 
 var _seed : int = 0
 var _gen  : WorldGenerator
@@ -228,6 +241,16 @@ func stamp_chunk(cp: Vector2i, data: PackedByteArray) -> Dictionary:
 			if not city.is_empty():
 				_stamp_city(city, base_bx, base_by, data, walls, chests)
 
+	# Mid-depth crystal geodes (small + common).
+	if base_by + CHUNK > GEODE_BAND_TOP - (GEODE_MAX_R + 3) and base_by < GEODE_BAND_BOT + GEODE_MAX_R + 3:
+		var grch := GEODE_MAX_R + 2
+		var ggi0 := floori(float(base_bx - grch) / float(GEODE_LATTICE)) - 1
+		var ggi1 := floori(float(base_bx + CHUNK - 1 + grch) / float(GEODE_LATTICE)) + 1
+		for gi: int in range(ggi0, ggi1 + 1):
+			var geode := _geode_at(gi)
+			if not geode.is_empty():
+				_stamp_geode(geode, base_bx, base_by, data, walls)
+
 	return { "walls": walls, "chests": chests, "guardians": guardians }
 
 
@@ -306,6 +329,17 @@ func nearest_city_center(from_bx: int) -> Vector2i:
 			var city := _city_at(gi)
 			if not city.is_empty():
 				return Vector2i(int(city["cx"]), (int(city["y0"]) + int(city["y1"])) / 2)
+	return Vector2i(-1, -1)
+
+
+## Nearest spawned geode centre (cx, cy) to a column, for the harness.
+func nearest_geode_center(from_bx: int) -> Vector2i:
+	var gi_c := floori(float(from_bx) / float(GEODE_LATTICE))
+	for r: int in range(0, 160):
+		for gi: int in [gi_c + r, gi_c - r]:
+			var geode := _geode_at(gi)
+			if not geode.is_empty():
+				return Vector2i(int(geode["cx"]), int(geode["cy"]))
 	return Vector2i(-1, -1)
 
 
@@ -1033,6 +1067,57 @@ func _stamp_city(c: Dictionary, base_bx: int, base_by: int, data: PackedByteArra
 	for col: int in range(x0 + 1, x1):
 		if _hash01(SALT_CITYDECOR, col + 50, y0 - 1) < 0.06:
 			_put(data, base_bx, base_by, col, y0 - 1, Blocks.AETHERIUM_ORE)
+
+
+# ── Mid-depth crystal geode (small lined pocket) ──────────────────────────────
+
+## Returns the geode at lattice cell `gi`, or {} if none. A small round hollow at a
+## mid-depth row; pure function of (gi, world-seed).
+func _geode_at(gi: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (hash(gi) * 99991) ^ (_seed * 2654435761) ^ 0x6EDE
+	if rng.randf() >= GEODE_SPAWN_CHANCE:
+		return {}
+	var r := rng.randi_range(GEODE_MIN_R, GEODE_MAX_R)
+	var margin := 12
+	var cx := gi * GEODE_LATTICE + rng.randi_range(margin, GEODE_LATTICE - margin)
+	if cx - r - 2 < 6 or cx + r + 2 >= WorldGenerator.WORLD_WIDTH - 6:
+		return {}
+	var cy := rng.randi_range(GEODE_BAND_TOP, GEODE_BAND_BOT)
+	if cy + r + 2 >= WorldGenerator.WORLD_HEIGHT - 22:
+		return {}
+	return { "cx": cx, "cy": cy, "r": r }
+
+
+func _stamp_geode(g: Dictionary, base_bx: int, base_by: int, data: PackedByteArray,
+		walls: Array[Vector3i]) -> void:
+	var cx := int(g["cx"]); var cy := int(g["cy"]); var r := int(g["r"])
+	var rf := float(r)
+
+	# 1) Hollow the disc to AIR + dark deep-rock backing (so it reads as a pocket).
+	for col: int in range(cx - r - 1, cx + r + 2):
+		for row: int in range(cy - r - 1, cy + r + 2):
+			if Vector2(col - cx, row - cy).length() <= rf + 0.5:
+				_put(data, base_bx, base_by, col, row, Blocks.AIR)
+				if _in_chunk(base_bx, base_by, col, row):
+					walls.append(Vector3i(col, row, WALL_DEEP))
+
+	# 2) OBSIDIAN shell ring, veined with the odd Aetherium glint.
+	for col: int in range(cx - r - 2, cx + r + 3):
+		for row: int in range(cy - r - 2, cy + r + 3):
+			var d := Vector2(col - cx, row - cy).length()
+			if d > rf + 0.5 and d <= rf + 1.6:
+				var mat := Blocks.AETHERIUM_ORE if _hash01(SALT_GEODE_SHELL, col, row) < 0.16 else Blocks.OBSIDIAN
+				_put(data, base_bx, base_by, col, row, mat)
+
+	# 3) ~5 glow-crystals studding the inner wall (cyan light; count kept low for perf).
+	for off: Vector2i in [Vector2i(0, -r + 1), Vector2i(-r + 1, 0), Vector2i(r - 1, 0),
+			Vector2i(-1, r - 1), Vector2i(1, r - 1)]:
+		_put(data, base_bx, base_by, cx + off.x, cy + off.y, Blocks.GLOW_CRYSTAL)
+
+	# 4) An Aetherium seam across the pocket floor — the reward for breaking in.
+	for dx: int in [-1, 0, 1]:
+		_put(data, base_bx, base_by, cx + dx, cy + r, Blocks.AETHERIUM_ORE)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

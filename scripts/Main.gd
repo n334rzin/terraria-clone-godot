@@ -87,6 +87,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "lab":
 		_run_lab(args)
 		return
+	if args.size() > 0 and args[0] == "geode":
+		_run_geode(args)
+		return
 	if args.size() > 0 and args[0] == "mine":
 		_run_mine(args)
 		return
@@ -915,6 +918,47 @@ func _run_lab(args: Array) -> void:
 	var path := dir + "/lab.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("LAB seed=%d -> lab (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Crystal-geode showcase — nearest mid-depth geode to spawn; cyan glow-crystals light
+## it. Add `bright` to force full brightness. Run WITHOUT --headless: -- geode [seed] [bright]
+func _run_geode(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var bs := Blocks.BLOCK_SIZE
+	var spawn_bx := int(player.global_position.x / bs)
+	var center: Vector2i = cm._structures.nearest_geode_center(spawn_bx)
+	if center.x < 0:
+		print("GEODE: no geode found near spawn (seed %d)" % seed_v)
+		get_tree().quit()
+		return
+	player.global_position = Vector2(center.x * bs + 8, center.y * bs)
+	player.velocity = Vector2.ZERO
+	await _settle(36)
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.4, 2.4)
+		_world._camera.position_smoothing_enabled = false
+	await _settle(24)
+	if "bright" in args:
+		if _world._lighting:
+			_world._lighting.set_process(false)
+			for c in _world._lighting.get_children():
+				if c is CanvasModulate:
+					c.color = Color(1, 1, 1)
+		await _settle(12)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir + "/geode.png"
+	get_viewport().get_texture().get_image().save_png(path)
+	print("GEODE seed=%d -> geode (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
 	get_tree().quit()
 
 
