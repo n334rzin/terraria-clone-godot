@@ -33,6 +33,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "bossflee":
 		_run_bossflee(args)
 		return
+	if args.size() > 0 and args[0] == "bubble":
+		_run_bubble(args)
+		return
 	if args.size() > 0 and args[0] == "qa":
 		_run_qa(args)
 		return
@@ -1229,6 +1232,40 @@ func _run_bossflee(args: Array) -> void:
 	var after : int = get_tree().get_nodes_in_group("bosses").size()
 	print("BOSSFLEE bosses=%d->%d despawned_signal=%s false_kill=%s" % [
 		before, after, str(despawned[0]), str(defeated[0])])
+	get_tree().quit()
+
+
+## Deterministic speech-bubble check: stands the player beside a villager and forces
+## it to speak, so the comic balloon can be verified/tuned.  godot --path . -- bubble
+func _run_bubble(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 54.0   # bright morning — sun off to the side, carry-light off
+	var player = _world.get_player()
+	var bs := Blocks.BLOCK_SIZE
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.6, 2.6)
+		_world._camera.position_smoothing_enabled = false
+	# Flat full-bright + no bloom for a CLEAN bubble capture (the day/night glow + sun
+	# bloom otherwise wash out the balloon in the shot — it renders fine in real play).
+	if _world._lighting:
+		_world._lighting.set_process(false)
+		if _world._lighting._modulate:
+			_world._lighting._modulate.color = Color(1, 1, 1)
+		if _world._lighting._env:
+			_world._lighting._env.glow_enabled = false
+	await get_tree().create_timer(2.0).timeout    # let the village build
+	await _settle(8)
+	var npc = get_tree().get_first_node_in_group("npcs")
+	if npc != null:
+		player.global_position = npc.global_position + Vector2(-2.0 * bs, 0.0)
+		player.velocity = Vector2.ZERO
+		npc.say("Bem-vindo a Core-9, colono. O Núcleo ainda pulsa lá embaixo.")
+	await _settle(10)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/bubble.png")
+	print("BUBBLE done npc=%s abs=%s" % [str(npc != null), ProjectSettings.globalize_path(dir + "/bubble.png")])
 	get_tree().quit()
 
 

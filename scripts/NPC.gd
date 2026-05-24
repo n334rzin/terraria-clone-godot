@@ -42,6 +42,8 @@ var _wander_dir : float = 0.0
 var _wander_t   : float = 0.0
 var _sprite     : AnimatedSprite2D
 var _use_sprite : bool = false
+var _bubble                       # SpeechBubble — comic balloon above the head
+var _chatter_cd : float = 4.0     # throttles ambient idle lines
 
 # ── Combat / help tuning (per role, set in _configure) ─────────────────────────
 var _atk_range    : float = 190.0
@@ -180,6 +182,15 @@ func _ready() -> void:
 	col.position = Vector2(0, 0)
 	add_child(col)
 	_setup_sprite()
+	_bubble = SPEECH_BUBBLE.new()
+	add_child(_bubble)
+
+
+## Pops a comic speech balloon above the NPC's head (replaces the old top-screen
+## toast lines — villagers now "talk" in-world like a comic).
+func say(line: String) -> void:
+	if _bubble:
+		_bubble.show_text(line)
 
 
 # Townsfolk share the protagonist's body (HeroSprite) for a cohesive cast, but
@@ -187,6 +198,7 @@ func _ready() -> void:
 # colonist instead of a clone of the hooded hero. Preloaded so it resolves in
 # headless CLI runs (a new class_name isn't in the global class cache there).
 const HERO_SPRITE := preload("res://scripts/HeroSprite.gd")
+const SPEECH_BUBBLE := preload("res://scripts/SpeechBubble.gd")
 const NPC_KITS := {
 	"_default": { "suit": Color("#46584e"), "scarf": Color("#b5723a"), "accent": Color("#9fd0c0"), "face": true, "pack": false, "hair": Color("#2a1c12") },
 	"guide":    { "suit": Color("#36506e"), "scarf": Color("#d8c24a"), "accent": Color("#7fe0ff"), "face": true, "pack": false, "hair": Color("#3a2616") },
@@ -259,6 +271,15 @@ func _physics_process(dt: float) -> void:
 		_help_cd = _help_interval
 		_do_help()
 
+	# Ambient idle chatter: murmur a flavour/lore line as a comic bubble when the
+	# player is nearby and nothing's attacking — gives the village a lived-in feel.
+	_chatter_cd -= dt
+	if _chatter_cd <= 0.0:
+		_chatter_cd = randf_range(11.0, 20.0)
+		if foe == null and _player != null and not _player.is_dead \
+		   and _player.global_position.distance_to(global_position) < 150.0:
+			say(random_line())
+
 	if _use_sprite:
 		var moving := absf(velocity.x) > 4.0
 		var anim := "walk" if moving else "idle"
@@ -296,28 +317,28 @@ func _do_help() -> void:
 			if _player.buffs:
 				_player.buffs.apply("alchemy_regen")
 				_player.buffs.apply("alchemy_swift")
-				Events.toast.emit("Guia: vá com vigor!", Color("#88ffaa"))
+				say("Vá com vigor!")
 		"engineer":
 			if _player.inventory:
 				var gift: String = ["iron_ore", "wire", "coal_ore"][randi() % 3]
 				_player.give_item(gift, 2)   # drops overflow if pack is full (no item loss)
-				Events.toast.emit("Engenheira: peguei uns suprimentos pra você.", Color("#ffcc66"))
+				say("Peguei uns suprimentos pra você.")
 		"merchant":
 			_player.heal(18)
-			Events.toast.emit("Mercador: tome, reabasteça-se.", Color("#cc99ff"))
+			say("Tome, reabasteça-se.")
 		# --- ADDED: NPCs, Housing & Economy wave ---
 		"nurse":
 			_player.heal(28)
-			Events.toast.emit("Enfermeira: deixa eu cuidar disso.", Color("#ff99bb"))
+			say("Deixa eu cuidar disso.")
 		"arms_dealer":
 			if _player.inventory:
 				var ammo: String = "bullet" if randf() < 0.5 else "wooden_arrow"
 				_player.give_item(ammo, 5)   # drops overflow if pack is full (no item loss)
-				Events.toast.emit("Traficante: munição é por minha conta.", Color("#cce088"))
+				say("Munição é por minha conta.")
 		"wizard":
 			if _player.buffs:
 				_player.buffs.apply("magic_power")
-				Events.toast.emit("Mago: que a mana flua em você.", Color("#bb99ff"))
+				say("Que a mana flua em você.")
 
 
 func random_line() -> String:
@@ -403,7 +424,9 @@ class NPCManager extends Node2D:
 	## plan a couple of starter houses near spawn so housing exists for newcomers.
 	func spawn_village(center_bx: int) -> void:
 		_center_bx = center_bx
-		_spawn_npc("guide", center_bx)
+		# Offset the guide a few tiles so it greets the player from BESIDE them, not
+		# spawned right on the player's head at the shared spawn column.
+		_spawn_npc("guide", center_bx + 3)
 		_arrived["guide"] = true
 		# Candidate house plots flank the spawn; the villagers slowly build them so
 		# arriving NPCs always have a valid room waiting (the player can build more).
