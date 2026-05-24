@@ -68,6 +68,9 @@ signal shop_transaction(npc_type: String, item_id: String, delta_coins: int)
 # ── Juice (particles + audio) ─────────────────────────────────────────────────
 signal hit_fx(world_pos: Vector2, color: Color)
 signal damage_number(world_pos: Vector2, amount: int, color: Color)
+# Free-floating text rising at a world position (e.g. the name of a block/ore you
+# just mined). Distinct from damage_number so it can carry a string + its own style.
+signal floating_text(world_pos: Vector2, text: String, color: Color)
 signal item_pickup
 signal camera_shake(strength: float)
 # --- ADDED: gamefeel ---

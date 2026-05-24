@@ -80,6 +80,7 @@ var mount_jump_mult : float = 1.0
 var _mine_timer  : float = 0.0
 var _mine_target : Vector2i = Vector2i(-9999, -9999)
 var _mine_emit   : float = -2.0   # last mining frac emitted (change guard)
+var _last_mine_drop : String = ""  # last mined drop id, so the floating name shows only on a CHANGE
 var _coyote_timer: float = 0.0
 var _jump_buffer : float = 0.0
 var _was_on_floor: bool = true
@@ -1007,6 +1008,11 @@ func _do_mine(target: Vector2i, block_id: int) -> void:
 	var drop := Blocks.get_drop(block_id)
 	if drop != "" and _drop_manager != null:
 		_drop_manager.spawn(drop, 1, pos)
+		# Float the item's name — but only when it CHANGES, so digging a stone column
+		# stays quiet and hitting an ore visibly announces the find ("always new").
+		if drop != _last_mine_drop:
+			_last_mine_drop = drop
+			Events.floating_text.emit(pos, Items.item_name(drop), Items.rarity_color(drop))
 
 
 # --- ADDED: World & Exploration wave ────────────────────────────────────────

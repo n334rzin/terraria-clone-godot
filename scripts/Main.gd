@@ -75,6 +75,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "uiblock":
 		_run_uiblock(args)
 		return
+	if args.size() > 0 and args[0] == "minename":
+		_run_minename(args)
+		return
 	if args.size() > 0 and args[0] == "ending":
 		_run_ending(args)
 		return
@@ -260,6 +263,47 @@ func _run_uiblock(args: Array) -> void:
 	print("UIBLOCK | broke_closed=%s (want true)  broke_open=%s (want false)" % [
 		str(broke_closed), str(broke_open)])
 	print("UIBLOCK | RESULT=%s" % ("PASS" if (broke_closed and not broke_open and modal_open and not modal_closed) else "FAIL"))
+	get_tree().quit()
+
+
+## Mined-name check: pins the player, places a COPPER_ORE under the cursor, mines it,
+## and captures the rising item-name label (should pop in its rarity colour).
+## Run WITHOUT --headless:  -- minename [seed]
+func _run_minename(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	await _settle(20)
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs)
+	var surf := _world._generator.get_surface_row(px)
+	player.global_position = Vector2(px * bs + bs * 0.5, (surf - 1) * bs)
+	player.velocity = Vector2.ZERO
+	if _world._camera:
+		_world._camera.position_smoothing_enabled = false
+		_world._camera.zoom = Vector2(2.6, 2.6)
+	_select(player.inventory, "pickaxe")
+	await _settle(8)
+	var target := Vector2i(px + 2, surf - 1)
+	var tw := Vector2(target.x * bs + bs * 0.5, target.y * bs + bs * 0.5)
+	var screen: Vector2 = get_viewport().get_visible_rect().size * 0.5 + (tw - player.global_position) * _world._camera.zoom
+	Input.warp_mouse(screen)
+	cm.set_block(target.x, target.y, Blocks.COPPER_ORE)   # a rarer drop → name pops in colour
+	await _settle(4)
+	Input.action_press("mine")
+	var t := 0.0
+	while cm.get_block(target.x, target.y) != Blocks.AIR and t < 5.0:
+		await get_tree().create_timer(0.1).timeout
+		t += 0.1
+	Input.action_release("mine")
+	await _settle(5)   # let the name label rise into view
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/minename.png")
+	print("MINENAME broke=%s last_drop=%s abs=%s" % [
+		str(cm.get_block(target.x, target.y) == Blocks.AIR), str(player._last_mine_drop),
+		ProjectSettings.globalize_path(dir + "/minename.png")])
 	get_tree().quit()
 
 

@@ -10,6 +10,7 @@ func _ready() -> void:
 	Events.block_broken.connect(_on_block_broken)
 	Events.hit_fx.connect(_on_hit)
 	Events.damage_number.connect(_on_damage_number)
+	Events.floating_text.connect(_on_floating_text)
 	Events.player_landed.connect(_on_landed)
 	Events.player_dashed.connect(_on_dashed)
 	Events.player_jumped.connect(_on_jumped)
@@ -37,6 +38,26 @@ func _on_damage_number(world_pos: Vector2, amount: int, color: Color) -> void:
 	tw.tween_property(lbl, "position:y", lbl.position.y - 22.0, 0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(lbl, "modulate:a", 0.0, 0.65).set_ease(Tween.EASE_IN)
 	get_tree().create_timer(0.72).timeout.connect(lbl.queue_free)
+
+
+## A rising name label (the block/ore you just mined). Like _on_damage_number, but
+## carries a string and floats a touch higher/longer so it's readable while digging.
+func _on_floating_text(world_pos: Vector2, text: String, color: Color) -> void:
+	if text == "":
+		return
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.position = world_pos + Vector2(randf_range(-6.0, 6.0) - 10.0, -14.0)
+	lbl.z_index = 100
+	lbl.add_theme_font_size_override("font_size", 14)
+	lbl.add_theme_color_override("font_color", color)
+	lbl.add_theme_constant_override("outline_size", 4)
+	lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	add_child(lbl)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(lbl, "position:y", lbl.position.y - 26.0, 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lbl, "modulate:a", 0.0, 0.9).set_ease(Tween.EASE_IN)
+	get_tree().create_timer(0.95).timeout.connect(lbl.queue_free)
 
 
 func _on_landed(pos: Vector2) -> void:
