@@ -66,6 +66,9 @@ func _open_nearest() -> void:
 		_root.visible = true
 		_line_label.text = "\"" + best.random_line() + "\""
 		_refresh()
+		# Talking to a villager satisfies any "FALAR com X" story objective (e.g. the
+		# intro quest now asks the player to speak with the Guide).
+		StoryManager.notify_talked_to(best.npc_type)
 
 
 func _close() -> void:

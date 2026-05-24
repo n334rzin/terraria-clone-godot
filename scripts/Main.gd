@@ -84,6 +84,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "digtest":
 		_run_digtest(args)
 		return
+	if args.size() > 0 and args[0] == "intro":
+		_run_intro(args)
+		return
 	if args.size() > 0 and args[0] == "vault":
 		_run_vault(args)
 		return
@@ -802,6 +805,30 @@ func _run_mine(args: Array) -> void:
 	var path := dir + "/mine.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("MINE seed=%d -> mine (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Intro-flow check: confirms a fresh run starts with NO S.A.M. (drone or companion),
+## and that the opening quest "talk to the Guide" actually completes when the player
+## opens the Guide's dialogue — i.e. the tutorial can't soft-lock.  -- intro [seed]
+func _run_intro(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	await _settle(10)
+	var idx0 : int = StoryManager._quest_index
+	var sam_e : bool = StoryManager._sam_entity != null
+	var sam_c : bool = StoryManager._sam != null
+	print("INTRO start: active=%s quest_index=%d sam_entity=%s sam_companion=%s" % [
+		str(StoryManager.active), idx0, str(sam_e), str(sam_c)])
+	# Walk up to the Guide and open its dialogue (same path as pressing "interact").
+	var guide = _world._npcs._guide
+	if guide != null and is_instance_valid(guide):
+		_world.get_player().global_position = guide.global_position + Vector2(-16.0, 0.0)
+		await _settle(4)
+		_world._npc_ui._open_nearest()
+		await _settle(6)
+	print("INTRO after talk: quest_index %d -> %d (advanced=%s)" % [
+		idx0, StoryManager._quest_index, str(StoryManager._quest_index > idx0)])
 	get_tree().quit()
 
 

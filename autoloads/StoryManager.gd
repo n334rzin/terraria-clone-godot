@@ -77,7 +77,10 @@ var _ending_ui: Node = null                # EndingUI — endgame ending-sequenc
 
 func _ready() -> void:
 	_build_quest_line()
-	_spawn_companion()
+	# S.A.M. no longer joins at the start (it was an annoying, useless early companion).
+	# It will be re-introduced later as an earned discovery; for now the story is carried
+	# by the Guide + the StoryBeatUI cards. _spawn_companion()/_spawn_sam_entity() are kept
+	# for that future unlock but are NOT called on a fresh run.
 	# We only ever READ from the Events bus until begin_story() flips `active`.
 	Events.player_depth_changed.connect(_on_depth_changed)
 	Events.boss_defeated.connect(_on_boss_defeated)
@@ -107,13 +110,12 @@ func begin_story() -> void:
 	_quest_index = -1
 	ending = ""
 	story_started.emit()
-	_spawn_sam_entity()
 	emit_signal("act_changed", current_act)
 	_advance_quest()
-	# Fallback so the intro FALAR_NPC quest can't soft-lock: once S.A.M.'s opening
-	# transmission has had time to play, contact counts as established. (The player
-	# can also trigger it sooner by pressing "interact" near the S.A.M. drone.)
-	var contact_timer := get_tree().create_timer(7.0)
+	# Fallback so the intro FALAR_NPC quest can't soft-lock if the player wanders off
+	# before talking to the Guide: after a short beat, first contact counts as made.
+	# (Talking to the Guide — pressing "interact" near it — completes it sooner.)
+	var contact_timer := get_tree().create_timer(10.0)
 	contact_timer.timeout.connect(_auto_establish_contact)
 
 
@@ -170,10 +172,10 @@ func depth_meters() -> float:
 func _build_quest_line() -> void:
 	# ───────────── ATO I — A Superfície de Ferro (0 a -300m) ─────────────
 	var q1 := _new_quest("chamado_de_sam", Act.ATO_1,
-		"Sinal na Estática",
-		"Sua nave caiu na crosta de Core-9. Algo transmite na escuridão. Responda.",
+		"Primeiro Contato",
+		"Sua nave caiu na crosta de Core-9. Um colono te recebe na superfície — fale com o Guia.",
 		"intro", "act1_briefing")
-	q1.add_objective(QuestResource.ObjectiveType.FALAR_NPC, "sam", 1, "Estabelecer contato com S.A.M.")
+	q1.add_objective(QuestResource.ObjectiveType.FALAR_NPC, "guide", 1, "Falar com o Guia")
 
 	var q2 := _new_quest("reparar_antena", Act.ATO_1,
 		"Voz na Tundra",
@@ -515,5 +517,14 @@ func _on_choice_made(choice_id: String) -> void:
 ## already, so the intro FALAR_NPC quest advances on its own after the opening
 ## transmission rather than soft-locking.
 func _auto_establish_contact() -> void:
-	if active:
-		notify_talked_to("sam")
+	if not active:
+		return
+	var q := _current_quest()
+	if q == null:
+		return
+	# Satisfy whatever NPC the current intro quest asks the player to talk to (now the
+	# Guide), so the opening can never soft-lock regardless of who it targets.
+	for o in q.objectives:
+		if not o.done and o.type == QuestResource.ObjectiveType.FALAR_NPC:
+			notify_talked_to(o.target)
+			return
