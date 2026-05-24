@@ -559,9 +559,10 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 				var d := Vector2(x - cx + 0.5, y - cx + 0.5).length() / (S * 0.6)
 				if d < 1.0:
 					img.set_pixel(x, y, img.get_pixel(x, y).lerp(hot, (1.0 - d) * 0.7))
-		# Hellstone gets bright cracks
+		# Hellstone gets HDR molten cracks (>1 so they bloom and the hell layer glows).
 		if block_id == Blocks.HELLSTONE:
-			_draw_cracks(img, rng, Color("#ffcc44"), 2)
+			_draw_cracks(img, rng, Color(2.6, 1.5, 0.4), 3)
+			_draw_cracks(img, rng, Color(3.0, 0.9, 0.2), 2)
 
 	return img
 
@@ -668,7 +669,7 @@ func _wall_base_color(wt: int) -> Color:
 		WALL_STONE:   return Color("#2f333d")
 		WALL_SILICON: return Color("#232e27")
 		WALL_FLESH:   return Color("#311619")
-		WALL_DEEP:    return Color("#181a24")
+		WALL_DEEP:    return Color("#3a1c12")
 		WALL_WOOD:    return Color("#43301c")
 	return Color("#222222")
 

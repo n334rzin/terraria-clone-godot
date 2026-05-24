@@ -23,7 +23,7 @@ func setup(player: Player, gen: WorldGenerator) -> void:
 
 func _ready() -> void:
 	_fireflies = _make_emitter(Color(1.0, 1.0, 0.5, 0.9), 18, Vector2(0, -6), 3.2, 3.0)
-	_embers    = _make_emitter(Color(1.0, 0.45, 0.15, 0.8), 14, Vector2(0, -32), 2.8, 2.2)
+	_embers    = _make_emitter(Color(2.2, 0.8, 0.2, 0.85), 30, Vector2(0, -34), 3.0, 2.2)
 	# Cave dust: pale, near-weightless flecks that drift slowly downward so caves
 	# feel like they have air in them. Soft alpha so they only show in lit areas.
 	_motes     = _make_emitter(Color(0.78, 0.84, 0.95, 0.35), 22, Vector2(0, 5), 5.0, 1.4)

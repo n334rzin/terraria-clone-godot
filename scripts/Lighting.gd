@@ -18,7 +18,7 @@ const CAVE_DEPTH    := 40.0    # blocks below surface for full darkness
 const COL_DAY        := Color(1.00, 0.98, 0.92)
 const COL_NIGHT      := Color(0.36, 0.39, 0.52)   # playable moonlit night
 const COL_CAVE       := Color(0.34, 0.35, 0.46)   # cool, moody, faintly navigable
-const COL_UNDERWORLD := Color(0.58, 0.23, 0.17)   # hellish red glow deep down
+const COL_UNDERWORLD := Color(0.82, 0.40, 0.22)   # hot lava-lit glow deep down (not a black void)
 const SKY_DAY    := Color("#4a7fc0")
 const SKY_NIGHT  := Color("#0a0a1e")
 
