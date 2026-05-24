@@ -25,6 +25,10 @@ var _heat := 0.0
 var _water := 0.0
 var _rays := 0.0
 var _fog := 0.0
+# --- ADDED: weather --- a surface "overcast" dim that fades in while it rains.
+var _rain_dim : ColorRect
+var _raining  : bool = false
+var _rain     : float = 0.0
 
 const DISTORT_CODE := """
 shader_type canvas_item;
@@ -98,6 +102,14 @@ func _ready() -> void:
 	# and always on. Re-apply live when the player changes graphics quality.
 	_apply_shader_quality()
 	Settings.graphics_quality_changed.connect(func(_q): _apply_shader_quality())
+	# Overcast dim — a plain dark-blue rect (no shader) whose alpha fades in while it
+	# rains on the surface. Added last so it sits above the other passes.
+	_rain_dim = ColorRect.new()
+	_rain_dim.color = Color(0.10, 0.13, 0.22, 0.0)
+	_rain_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_rain_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_rain_dim)
+	Events.weather_changed.connect(func(r: bool): _raining = r)
 
 
 func _apply_shader_quality() -> void:
@@ -147,7 +159,7 @@ func _process(dt: float) -> void:
 	# Targets, smoothed
 	var heat_t := clampf((1.0 if near_lava else 0.0) + (0.6 if underworld else 0.0), 0.0, 1.0)
 	var water_t := 1.0 if submerged else 0.0
-	var rays_t := clampf(day_light - 0.2, 0.0, 1.0) * (1.0 - cave)
+	var rays_t := clampf(day_light - 0.2, 0.0, 1.0) * (1.0 - cave) * (1.0 - _rain * 0.85)
 	# No surface night fog (it read as an ugly grey haze); fog is cave-only now.
 	var fog_t := clampf(cave * 1.1, 0.0, 1.0)
 
@@ -155,6 +167,9 @@ func _process(dt: float) -> void:
 	_water = move_toward(_water, water_t, dt * 3.0)
 	_rays  = move_toward(_rays, rays_t, dt * 1.5)
 	_fog   = move_toward(_fog, fog_t, dt * 1.0)
+	# Weather: ease the overcast in/out; the dim only reads on the surface (1 - cave).
+	_rain  = move_toward(_rain, 1.0 if _raining else 0.0, dt * 0.4)
+	_rain_dim.color = Color(0.10, 0.13, 0.22, _rain * 0.22 * (1.0 - cave))
 
 	_distort_mat.set_shader_parameter("time", _time)
 	_distort_mat.set_shader_parameter("heat", _heat)

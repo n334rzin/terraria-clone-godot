@@ -79,6 +79,8 @@ signal player_crit(world_pos: Vector2)   # emitted when the player lands a criti
 signal hit_stop(duration: float)
 # --- ADDED: recall item --- the player used a recall mirror; World teleports them home.
 signal recall_requested()
+# --- ADDED: weather --- surface rain toggles on/off; FX layers react (particles + dim).
+signal weather_changed(raining: bool)
 
 # ── Story choice ──────────────────────────────────────────────────────────────
 # --- ADDED: endgame binary-choice flow ---

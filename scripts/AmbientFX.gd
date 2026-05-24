@@ -12,6 +12,8 @@ var _fireflies : CPUParticles2D
 var _embers    : CPUParticles2D
 var _motes      : CPUParticles2D   # drifting cave dust caught in the carry-light
 var _pollen     : CPUParticles2D   # daytime surface pollen/spores drifting in the sun
+var _rain       : CPUParticles2D   # surface rain streaks, toggled by the weather state
+var _raining    : bool = false
 var _particle_scale : float = 1.0  # density multiplier from the graphics-quality tier
 
 
@@ -35,12 +37,23 @@ func _ready() -> void:
 	_pollen.initial_velocity_min = 2.0
 	_pollen.initial_velocity_max = 10.0
 	_pollen.emission_rect_extents = Vector2(360, 150)
+	# Rain: fast pale-blue streaks emitted from a wide band ABOVE the player so they
+	# fall down across the view. Driven on/off by the weather state (surface only).
+	_rain = _make_emitter(Color(0.66, 0.76, 0.98, 0.7), 200, Vector2(0, 1100), 1.0, 1.5)
+	_rain.direction = Vector2(0.12, 1.0)   # a slight wind slant
+	_rain.spread = 6.0
+	_rain.initial_velocity_min = 280.0
+	_rain.initial_velocity_max = 440.0
+	_rain.position = Vector2(0, -180)      # emit above the player
+	_rain.emission_rect_extents = Vector2(440, 24)
 	add_child(_fireflies)
 	add_child(_embers)
 	add_child(_motes)
 	add_child(_pollen)
+	add_child(_rain)
 	_apply_particle_quality()
 	Settings.graphics_quality_changed.connect(func(_q): _apply_particle_quality())
+	Events.weather_changed.connect(func(r: bool): _raining = r)
 
 
 ## Scales emitter density by the graphics-quality tier (0 on Low → off in _process).
@@ -51,6 +64,7 @@ func _apply_particle_quality() -> void:
 		_embers.amount    = maxi(1, int(round(30 * _particle_scale)))
 		_motes.amount     = maxi(1, int(round(22 * _particle_scale)))
 		_pollen.amount    = maxi(1, int(round(20 * _particle_scale)))
+		_rain.amount      = maxi(1, int(round(200 * _particle_scale)))
 
 
 func _make_emitter(col: Color, amount: int, gravity: Vector2, lifetime: float, scale: float) -> CPUParticles2D:
@@ -80,6 +94,7 @@ func _process(_dt: float) -> void:
 		_embers.emitting = false
 		_motes.emitting = false
 		_pollen.emitting = false
+		_rain.emitting = false
 		return
 	var t := fmod(Progression.play_time / Lighting.DAY_DURATION, 1.0)
 	var day_light := 0.5 - 0.5 * cos(t * TAU)
@@ -97,3 +112,5 @@ func _process(_dt: float) -> void:
 	# underworld), where the carry-light catches them. Off on the surface and
 	# in hell (embers own that space).
 	_motes.emitting     = below > 8 and pby <= underworld_row
+	# Rain only reads on/near the surface (it falls from the sky); off underground.
+	_rain.emitting      = _raining and below < 8

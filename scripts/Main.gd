@@ -54,6 +54,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "recall":
 		_run_recall(args)
 		return
+	if args.size() > 0 and args[0] == "rain":
+		_run_rain(args)
+		return
 	if args.size() > 0 and args[0] == "map":
 		_run_map(args)
 		return
@@ -1707,6 +1710,24 @@ func _run_recall(args: Array) -> void:
 	var back: float = player.global_position.distance_to(spawn)
 	var ok: bool = away > 100.0 and back < 32.0   # within ~2 blocks (player settles onto the ground)
 	print("RECALL | away_dist=%.0f back_dist=%.1f RESULT=%s" % [away, back, "PASS" if ok else "FAIL"])
+	get_tree().quit()
+
+
+## Weather test — forces rain on and captures a rainy daytime surface shot, so the
+## particles + overcast dim + reduced god-rays can be reviewed.  -- rain [seed]
+func _run_rain(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0   # noon, so the overcast dim reads against a bright day
+	await _settle(20)
+	Events.weather_changed.emit(true)
+	await get_tree().create_timer(2.5).timeout   # let the dim ease in + rain fill the view
+	await _settle(8)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir + "/rain.png"
+	get_viewport().get_texture().get_image().save_png(path)
+	print("RAIN seed=%d -> %s" % [seed_v, ProjectSettings.globalize_path(path)])
 	get_tree().quit()
 
 

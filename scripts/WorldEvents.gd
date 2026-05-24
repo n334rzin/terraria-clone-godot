@@ -30,6 +30,16 @@ const STARS_PER_NIGHT    := 5
 var _star_t      : float = 0.0
 var _stars_left  : int = 0
 
+# --- ADDED: weather --- occasional surface rain. Clear spells are long, rain spells
+# shorter, so rain is an atmospheric punctuation rather than a constant. FX layers
+# (AmbientFX particles + ScreenFX overcast dim) react to Events.weather_changed.
+const WEATHER_CLEAR_MIN := 150.0
+const WEATHER_CLEAR_MAX := 300.0
+const WEATHER_RAIN_MIN  := 45.0
+const WEATHER_RAIN_MAX  := 95.0
+var _raining   : bool = false
+var _weather_t : float = 0.0
+
 
 func setup(cm, plyr, gen: WorldGenerator, em, dm) -> void:
 	chunk_manager = cm
@@ -41,6 +51,7 @@ func setup(cm, plyr, gen: WorldGenerator, em, dm) -> void:
 
 func _ready() -> void:
 	_meteor_t = randf_range(60.0, 120.0)
+	_weather_t = randf_range(WEATHER_CLEAR_MIN, WEATHER_CLEAR_MAX)   # start clear; first rain later
 
 
 func _is_night() -> bool:
@@ -71,6 +82,14 @@ func _process(dt: float) -> void:
 	if _meteor_t <= 0.0:
 		_meteor_t = randf_range(METEOR_MIN, METEOR_MAX)
 		_strike_meteor()
+
+	# --- ADDED: weather --- flip rain on/off; the FX layers react to the signal.
+	_weather_t -= dt
+	if _weather_t <= 0.0:
+		_raining = not _raining
+		_weather_t = randf_range(WEATHER_RAIN_MIN, WEATHER_RAIN_MAX) if _raining else randf_range(WEATHER_CLEAR_MIN, WEATHER_CLEAR_MAX)
+		Events.weather_changed.emit(_raining)
+		Events.toast.emit("Começou a chover." if _raining else "A chuva passou.", Color("#9fc0e0"))
 
 
 func _try_horde() -> void:
