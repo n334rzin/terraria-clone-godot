@@ -111,6 +111,34 @@ func remove_item(id: String, count: int) -> bool:
 	return true
 
 
+## Moves the stack from slot `a` into slot `b`: merges if same item, swaps otherwise.
+## Used by the inventory UI so the player can reorganize and drop items onto the
+## hotbar (the first HOTBAR_SIZE slots).
+func move_slot(a: int, b: int) -> void:
+	if a == b or a < 0 or b < 0 or a >= slots.size() or b >= slots.size():
+		return
+	var sa: Dictionary = slots[a]
+	if sa["id"] == "":
+		return
+	var sb: Dictionary = slots[b]
+	if sb["id"] == sa["id"]:
+		# Same item → merge up to the stack cap, leaving any remainder in a.
+		var max_stack := Items.stack_size(sa["id"])
+		var space : int = max_stack - int(sb["count"])
+		var moved : int = mini(space, int(sa["count"]))
+		if moved > 0:
+			sb["count"] += moved
+			sa["count"] -= moved
+			if sa["count"] <= 0:
+				sa["id"] = ""
+				sa["count"] = 0
+	else:
+		# Different items (or b empty) → swap.
+		slots[a] = sb
+		slots[b] = sa
+	Events.inventory_changed.emit()
+
+
 ## Consumes one unit from a specific slot (e.g. placing a block). Returns true if consumed.
 func consume_slot(i: int, amount: int = 1) -> bool:
 	if i < 0 or i >= slots.size():

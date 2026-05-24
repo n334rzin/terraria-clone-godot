@@ -30,6 +30,7 @@ var _triggered_vaults : Dictionary = {}   # Vector2i → true (woken; never re-w
 # soundtrack can switch to a tense combat theme.
 const DANGER_BLOCKS := 22
 var _combat_active := false
+var _was_night := false   # tracks the night→day edge so dawn cleanup runs once
 
 
 func setup(cm, plyr, gen: WorldGenerator, dm) -> void:
@@ -55,6 +56,27 @@ func _process(dt: float) -> void:
 	_despawn_far()
 	_check_vaults()
 	_update_combat_state()
+	# Surface monsters are nocturnal: at sunrise they burn away, leaving the day safe
+	# to explore. Run once on the night→day edge (not every frame).
+	var night := _is_night()
+	if _was_night and not night:
+		_dawn_cleanup()
+	_was_night = night
+
+
+## Clears near-surface enemies at sunrise (deep/cave dwellers stay). Hardmode keeps
+## its daytime raiders. A small puff sells the "burning away in the light" beat.
+func _dawn_cleanup() -> void:
+	if Progression.hardmode:
+		return
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if not is_instance_valid(e):
+			continue
+		var ebx := floori(e.global_position.x / Blocks.BLOCK_SIZE)
+		var eby := floori(e.global_position.y / Blocks.BLOCK_SIZE)
+		if eby - generator.get_surface_row(ebx) < 8:
+			Events.hit_fx.emit(e.global_position, Color(1.0, 0.85, 0.5))
+			e.queue_free()
 
 
 func _enemy_count() -> int:

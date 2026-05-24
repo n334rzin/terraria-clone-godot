@@ -323,8 +323,11 @@ func _build_sfx() -> void:
 	_sfx["coin"]   = _arp([1568, 2093], 0.045, 0.40, "tri")
 	_sfx["chest"]  = _arp([523, 784, 1047], 0.07, 0.42, "sine")
 	_sfx["level"]  = _arp([523, 659, 784, 1047], 0.07, 0.45, "tri")
-	_sfx["jump"]   = _tone(300, 560, 0.12, 0.40, 0.0, 9.0, "tri")
-	_sfx["land"]   = _tone(160, 70, 0.12, 0.50, 0.5, 16.0, "sine")
+	# Soft, quiet sine blip — the old triangle up-sweep at 0.40 was a harsh "beep"
+	# that grated on every jump.
+	_sfx["jump"]   = _tone(330, 470, 0.08, 0.18, 0.0, 14.0, "sine")
+	# Gentle low thud with a touch of rustle, quieter than before.
+	_sfx["land"]   = _tone(140, 80, 0.10, 0.24, 0.3, 18.0, "sine")
 	_sfx["swing"]  = _tone(900, 500, 0.08, 0.30, 0.85, 22.0, "sine")
 	_sfx["dash"]   = _tone(620, 240, 0.16, 0.34, 0.5, 11.0, "sine")
 	_sfx["hurt"]   = _tone(220, 120, 0.16, 0.55, 0.5, 12.0, "saw")

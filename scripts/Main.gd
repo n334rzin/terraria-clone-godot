@@ -165,6 +165,12 @@ func _run_invui(args: Array) -> void:
 	var path := dir + "/invui.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("CAPTURE invui -> %s abs=%s" % [path, ProjectSettings.globalize_path(path)])
+	# Verify the move/swap logic the UI's left-click drives (move to hotbar etc.).
+	inv.slots[0] = { "id": "", "count": 0 }
+	inv.slots[12] = { "id": "iron_bar", "count": 3 }
+	inv.move_slot(12, 0)   # backpack -> hotbar slot 0
+	print("MOVE test: slot0=%s x%d, slot12_empty=%s (want iron_bar x3, true)" % [
+		str(inv.get_slot(0)["id"]), int(inv.get_slot(0)["count"]), str(inv.get_slot(12)["id"] == "")])
 	get_tree().quit()
 
 

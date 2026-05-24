@@ -22,7 +22,9 @@ var _craft_filter : String = ""
 var _tip_panel   : PanelContainer
 var _tip_box     : VBoxContainer
 
-const COLS := 8
+const COLS := 10   # 10 wide → the top row IS the hotbar (matches the HUD)
+
+var _move_src : int = -1   # slot picked up for moving (left-click), -1 = none
 
 
 func setup(inv: Inventory, plyr: Player, dm, eq: Equipment) -> void:
@@ -49,6 +51,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _toggle() -> void:
 	_root.visible = not _root.visible
+	_move_src = -1
 	if _root.visible:
 		_refresh()
 
@@ -117,7 +120,9 @@ func _build() -> void:
 	left.add_child(_backpack_grid)
 
 	var hint := Label.new()
-	hint.text = "Clique: equipar/usar • Q usa o selecionado • números/scroll trocam slot"
+	hint.text = "A fila de cima é a HOTBAR. Esquerdo: pega/move/troca • Direito: usa/equipa • números/scroll trocam slot"
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size = Vector2(380, 0)
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.5))
 	left.add_child(hint)
@@ -307,9 +312,49 @@ func _refresh_backpack() -> void:
 	for i in range(Inventory.TOTAL_SIZE):
 		var slot := _inventory.get_slot(i)
 		var btn := _make_icon_button(slot["id"], "", int(slot["count"]))
-		if slot["id"] != "":
-			btn.pressed.connect(_on_slot_click.bind(slot["id"]))
+		# Left-click = pick up / move / swap (lets you drop items onto the hotbar row);
+		# right-click = use / equip. Handled by index so moves work on empty slots too.
+		btn.gui_input.connect(_on_slot_gui_input.bind(i))
+		if i == _move_src:
+			_mark_move_source(btn)
 		_backpack_grid.add_child(btn)
+
+
+## Inventory slot interaction: LEFT picks up / drops / swaps a stack (so you can
+## reorganize and place items on the hotbar — the top row); RIGHT uses or equips it.
+func _on_slot_gui_input(event: InputEvent, idx: int) -> void:
+	if not (event is InputEventMouseButton) or not event.pressed:
+		return
+	var mb := event as InputEventMouseButton
+	if mb.button_index == MOUSE_BUTTON_LEFT:
+		if _move_src == -1:
+			if _inventory.get_slot(idx)["id"] != "":
+				_move_src = idx
+				AudioManager.play_sfx("ui")
+				_refresh_backpack()
+		else:
+			if idx != _move_src:
+				_inventory.move_slot(_move_src, idx)
+			_move_src = -1
+			_refresh()
+	elif mb.button_index == MOUSE_BUTTON_RIGHT:
+		_move_src = -1
+		var id: String = _inventory.get_slot(idx)["id"]
+		if id != "":
+			_on_slot_click(id)
+			_refresh_backpack()
+
+
+## Bright highlight on the stack the player has "picked up" for moving.
+func _mark_move_source(btn: Button) -> void:
+	var s := StyleBoxFlat.new()
+	s.bg_color = Color(0.26, 0.32, 0.14, 0.96)
+	s.set_corner_radius_all(5)
+	s.set_border_width_all(3)
+	s.border_color = Color("#ffe566")
+	btn.add_theme_stylebox_override("normal", s)
+	btn.add_theme_stylebox_override("hover", s)
+	btn.add_theme_stylebox_override("pressed", s)
 
 
 ## A 44×44 slot button. Always framed — even empty slots read as a proper slot,
