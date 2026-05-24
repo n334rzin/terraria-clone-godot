@@ -35,6 +35,7 @@ var _hp_bar      : ProgressBar
 var _hp_label    : Label
 var _mana_bar    : ProgressBar   # --- ADDED: progression ---
 var _mana_label  : Label
+var _oxygen_bar  : ProgressBar   # breath underwater (hidden when full)
 var _depth_label : Label
 var _fps_label   : Label
 var _toast_panel : PanelContainer
@@ -177,6 +178,17 @@ func _build_stat_panel() -> void:
 	_mana_bar.value     = float(Player.MAX_MANA_START)
 	_style_bar(_mana_bar, C_MANA_HI, C_MANA_LO)
 	container.add_child(_mana_bar)
+
+	# Air/breath bar — only visible while underwater (hidden when full).
+	_oxygen_bar = ProgressBar.new()
+	_oxygen_bar.custom_minimum_size = Vector2(BAR_WIDTH, 9)
+	_oxygen_bar.min_value = 0.0
+	_oxygen_bar.max_value = Player.MAX_OXYGEN
+	_oxygen_bar.value     = Player.MAX_OXYGEN
+	_oxygen_bar.show_percentage = false
+	_style_bar(_oxygen_bar, Color("#7fe0ff"), Color("#1f5a78"))
+	_oxygen_bar.visible = false
+	container.add_child(_oxygen_bar)
 
 	_buffs_box = HBoxContainer.new()
 	_buffs_box.add_theme_constant_override("separation", 4)
@@ -368,6 +380,7 @@ func _build_low_vignette() -> void:
 func _connect_events() -> void:
 	Events.player_hp_changed.connect(_on_hp_changed)
 	Events.mana_changed.connect(_on_mana_changed)   # --- ADDED: progression ---
+	Events.oxygen_changed.connect(_on_oxygen_changed)
 	Events.player_depth_changed.connect(_on_depth_changed)
 	Events.inventory_changed.connect(_refresh_hotbar)
 	Events.selected_slot_changed.connect(func(_i): _refresh_hotbar())
@@ -471,6 +484,15 @@ func _on_mana_changed(current: int, maximum: int) -> void:
 		create_tween().tween_property(_mana_bar, "value", float(current), 0.18)
 		_mana_shown = float(current)
 	_mana_label.text = "MP  %d / %d" % [current, maximum]
+
+
+## Air bar: only on-screen while underwater / recovering (hidden when full).
+func _on_oxygen_changed(current: float, maximum: float) -> void:
+	if _oxygen_bar == null:
+		return
+	_oxygen_bar.max_value = maximum
+	_oxygen_bar.value = current
+	_oxygen_bar.visible = current < maximum - 0.05
 
 
 func _on_depth_changed(depth_blocks: int) -> void:

@@ -53,6 +53,12 @@ var base_max_hp : int = MAX_HP  # raised +20 per Life Crystal, clamped to BASE_M
 var mana     : int = MAX_MANA_START
 var max_mana : int = MAX_MANA_START
 var _mana_accum : float = 0.0   # fractional mana regen accumulator
+# Breath: drains while the head is underwater; at 0 the player drowns. Refills in air.
+const MAX_OXYGEN     := 9.0     # seconds of air
+const OXY_REFILL     := 3.0     # refills ~3x faster than it drains
+const DROWN_INTERVAL := 1.0     # seconds between drowning ticks
+var oxygen   : float = MAX_OXYGEN
+var _drown_t : float = 0.0
 # --- ADDED: Combat & Classes wave ---
 var _cozy_timer : float = 0.0   # throttles campfire-proximity scans
 var _regen_accum : float = 0.0  # fractional passive HP regen (accessories)
@@ -340,6 +346,7 @@ func _physics_process(delta: float) -> void:
 	_regen_mana(delta)   # --- ADDED: progression ---
 	_update_cozy_fire(delta)   # --- ADDED: Combat & Classes wave ---
 	_passive_regen(delta)      # --- ADDED: Combat & Classes wave ---
+	_update_oxygen(delta)
 	# While the grappling hook is reeling/hanging it owns velocity; skip the
 	# normal gravity + ground movement so the rope can pull the player freely.
 	if grappling:
@@ -383,6 +390,27 @@ func _physics_process(delta: float) -> void:
 	_walk = move_toward(_walk, 1.0 if moving else 0.0, delta * 8.0)
 	_update_sprite()
 	queue_redraw()
+
+
+## Breath: while the head cell is water, oxygen drains; once empty the player takes
+## periodic drowning damage. Out of water it refills quickly. Emits oxygen_changed so
+## the HUD can show the air bar (only while it isn't full).
+func _update_oxygen(delta: float) -> void:
+	if _chunk_manager == null:
+		return
+	var hx := floori(global_position.x / Blocks.BLOCK_SIZE)
+	var hy := floori(global_position.y / Blocks.BLOCK_SIZE)   # head cell (origin = top-left)
+	if _chunk_manager.get_block(hx, hy) == Blocks.WATER:
+		oxygen = maxf(0.0, oxygen - delta)
+		if oxygen <= 0.0:
+			_drown_t -= delta
+			if _drown_t <= 0.0:
+				_drown_t = DROWN_INTERVAL
+				take_damage(maxi(1, int(round(float(effective_max_hp()) * 0.08))))
+	else:
+		_drown_t = 0.0
+		oxygen = minf(MAX_OXYGEN, oxygen + delta * OXY_REFILL)
+	Events.oxygen_changed.emit(oxygen, MAX_OXYGEN)
 
 
 func _update_sprite() -> void:

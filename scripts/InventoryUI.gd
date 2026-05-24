@@ -66,6 +66,8 @@ func _build() -> void:
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.color = Color(0, 0, 0, 0.45)
+	# Click the backdrop while holding a picked-up stack to DROP it into the world.
+	dim.gui_input.connect(_on_backdrop_input)
 	_root.add_child(dim)
 
 	var panel := PanelContainer.new()
@@ -120,7 +122,7 @@ func _build() -> void:
 	left.add_child(_backpack_grid)
 
 	var hint := Label.new()
-	hint.text = "A fila de cima é a HOTBAR. Esquerdo: pega/move/troca • Direito: usa/equipa • números/scroll trocam slot"
+	hint.text = "A fila de cima é a HOTBAR. Esquerdo: pega/move/troca (clique no fundo p/ LARGAR) • Direito: usa/equipa"
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size = Vector2(380, 0)
 	hint.add_theme_font_size_override("font_size", 11)
@@ -343,6 +345,23 @@ func _on_slot_gui_input(event: InputEvent, idx: int) -> void:
 		if id != "":
 			_on_slot_click(id)
 			_refresh_backpack()
+
+
+## Clicking the dim backdrop while holding a picked-up stack drops it into the world
+## (so the inventory can't clog with junk — there's finally a way to discard).
+func _on_backdrop_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton) or not event.pressed:
+		return
+	if event.button_index != MOUSE_BUTTON_LEFT or _move_src < 0:
+		return
+	var slot := _inventory.get_slot(_move_src)
+	if slot["id"] != "" and _drop_manager != null and _player != null:
+		_drop_manager.spawn(slot["id"], int(slot["count"]), _player.global_position)
+		_inventory.slots[_move_src] = { "id": "", "count": 0 }
+		Events.inventory_changed.emit()
+		AudioManager.play_sfx("ui")
+	_move_src = -1
+	_refresh_backpack()
 
 
 ## Bright highlight on the stack the player has "picked up" for moving.
