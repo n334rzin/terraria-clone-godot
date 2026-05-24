@@ -57,6 +57,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "structure":
 		_run_structure(args)
 		return
+	if args.size() > 0 and args[0] == "lab":
+		_run_lab(args)
+		return
 	_show_menu()
 
 
@@ -434,6 +437,49 @@ func _run_structure(args: Array) -> void:
 	var path := dir + "/structure.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("STRUCTURE seed=%d -> house (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Underground Aethel-lab showcase — locates the nearest generated lab to spawn,
+## teleports into it and captures it. Cyan glow-crystals light it under real cave
+## lighting; add the literal `bright` token to force full brightness for art
+## inspection. Run WITHOUT --headless:  -- lab [seed] [bright]
+func _run_lab(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var bs := Blocks.BLOCK_SIZE
+	var spawn_bx := int(player.global_position.x / bs)
+	var center: Vector2i = cm._structures.nearest_lab_center(spawn_bx)
+	if center.x < 0:
+		print("LAB: no lab found near spawn (seed %d)" % seed_v)
+		get_tree().quit()
+		return
+	player.global_position = Vector2(center.x * bs + 8, center.y * bs)
+	player.velocity = Vector2.ZERO
+	await _settle(36)
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
+	if _world._camera:
+		_world._camera.zoom = Vector2(1.3, 1.3)
+		_world._camera.position_smoothing_enabled = false
+	await _settle(24)
+	if "bright" in args:
+		if _world._lighting:
+			_world._lighting.set_process(false)
+			for c in _world._lighting.get_children():
+				if c is CanvasModulate:
+					c.color = Color(1, 1, 1)
+		await _settle(12)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir + "/lab.png"
+	get_viewport().get_texture().get_image().save_png(path)
+	print("LAB seed=%d -> lab (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
 	get_tree().quit()
 
 
