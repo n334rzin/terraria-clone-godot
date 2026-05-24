@@ -102,6 +102,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "shop":
 		_run_shop(args)
 		return
+	if args.size() > 0 and args[0] == "hitstun":
+		_run_hitstun(args)
+		return
 	if args.size() > 0 and args[0] == "vault":
 		_run_vault(args)
 		return
@@ -828,6 +831,41 @@ func _run_mine(args: Array) -> void:
 	var path := dir + "/mine.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("MINE seed=%d -> mine (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Combat-feel check: spawns an enemy beside the player, hits it, and confirms the
+## knockback CARRIES (the enemy is flung away and staggered) instead of being erased
+## by the chase-AI on the next frame.  godot --path . -- hitstun [seed]
+func _run_hitstun(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	await _settle(12)
+	var player = _world.get_player()
+	var em = _world._enemies
+	var bx : int = int(player.global_position.x / Blocks.BLOCK_SIZE) + 4
+	var surf : int = int(_world._generator.get_surface_row(bx))
+	em._spawn("slime", bx, surf - 1)
+	await _settle(8)
+	var e = get_tree().get_first_node_in_group("enemies")
+	if e == null:
+		print("HITSTUN: no enemy spawned")
+		get_tree().quit()
+		return
+	var x0 : float = e.global_position.x
+	e.take_damage(20, player.global_position)
+	var vx_after : float = e.velocity.x
+	var stun_after : float = e._hitstun
+	await get_tree().create_timer(0.06).timeout   # mid-hitstun: AI must NOT have steered yet
+	var vx_mid : float = e.velocity.x if is_instance_valid(e) else 0.0
+	var stun_mid : float = e._hitstun if is_instance_valid(e) else 0.0
+	print("HITSTUN: vx_mid=%.0f stun_mid=%.2f (gate works if stun_mid>0 AND vx_mid>0)" % [vx_mid, stun_mid])
+	await get_tree().create_timer(0.3).timeout
+	var dx : float = e.global_position.x - x0 if is_instance_valid(e) else 0.0
+	# Enemy spawned to the RIGHT of the player, hit from the player → should be flung
+	# further right (dx > 0) and have had a hitstun window.
+	print("HITSTUN: vx_after=%.0f hitstun=%.2f moved_dx=%.1f (want vx>0, hitstun>0, dx>0)" % [
+		vx_after, stun_after, dx])
 	get_tree().quit()
 
 

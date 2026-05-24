@@ -23,6 +23,7 @@ var _player
 var _mgr               # EnemyManager
 var _flash   : float = 0.0
 var _hit_cd  : float = 0.0   # contact-damage cooldown
+var _hitstun : float = 0.0   # staggered after a hit — AI doesn't steer, so knockback carries
 var _anim    : float = 0.0   # animation phase
 var ranged   : bool  = false # fires hostile projectiles instead of charging
 var _shoot_cd: float = 0.0
@@ -141,12 +142,18 @@ func _update_enemy_sprite() -> void:
 func _physics_process(dt: float) -> void:
 	_flash  = max(0.0, _flash - dt)
 	_hit_cd = max(0.0, _hit_cd - dt)
+	_hitstun = max(0.0, _hitstun - dt)
 	_anim  += dt
 
 	if _player == null and _mgr:
 		_player = _mgr.player
 
-	if _player and not _player.is_dead:
+	if _hitstun > 0.0:
+		# Staggered: don't steer — let the hit's knockback actually fling it back
+		# (gravity still pulls grounded enemies down). This is what makes a hit land.
+		if not flies:
+			velocity.y += GRAVITY * dt
+	elif _player and not _player.is_dead:
 		if ranged:
 			velocity.y += GRAVITY * dt
 			var dxp: float = _player.global_position.x - global_position.x
@@ -229,10 +236,16 @@ func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO, crit: bool = fal
 	var kdir := signf(global_position.x - from_pos.x)
 	if kdir == 0.0:
 		kdir = 1.0
-	velocity.x = kdir * 150.0
+	# Knockback + hitstun scale with the hit, so a heavy blow flings + staggers the
+	# enemy noticeably. The stagger is the key: _physics_process stops steering while
+	# _hitstun is active, so the knockback actually carries instead of being erased by
+	# the chase-AI on the very next frame (that was why hits felt weightless).
+	velocity.x = kdir * clampf(150.0 + float(amount) * 6.0, 150.0, 340.0)
 	if not flies:
-		velocity.y = -150.0
+		velocity.y = -165.0
+	_hitstun = clampf(0.09 + float(amount) * 0.004, 0.09, 0.22)
 	if hp <= 0:
+		Events.hit_stop.emit(0.12)           # a juicier freeze on the kill
 		Events.camera_shake.emit(5.5)        # a bigger pop on the kill
 		Events.hit_fx.emit(global_position, _color)
 		_die()
