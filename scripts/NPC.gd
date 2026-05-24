@@ -374,8 +374,6 @@ class NPCManager extends Node2D:
 	var generator : WorldGenerator
 	var player
 
-	var _build_queue : Array = []   # block-x of hut plots, built one whole hut per tick
-	var _build_t     : float = 0.2
 	var _center_bx   : int = 0
 
 	# --- ADDED: Doors wave ────────────────────────────────────────────────────────
@@ -401,14 +399,40 @@ class NPCManager extends Node2D:
 	const HOUSE_SCAN_W := 10         # how wide a region we test per house slot
 	const HOUSE_SCAN_H := 7
 
-	# Townsfolk that can move in once their condition + a valid house are met.
-	# `cond` is evaluated in _condition_met(); order = arrival priority.
+	# Each townsperson raises their OWN home when they move in, themed to their trade:
+	# a wall + floor material and a furniture loadout. The leading TORCH_BLOCK is the
+	# guaranteed light source and at least one block from FURNITURE guarantees
+	# is_valid_house() passes; `line` is what they announce as they break ground.
+	const HOUSE_THEMES := {
+		"guide":       { "wall": Blocks.PLANK,      "floor": Blocks.WOOD,
+						 "furniture": [Blocks.TORCH_BLOCK, Blocks.WORKBENCH, Blocks.CHEST],
+						 "line": "Vou erguer minha cabana — todo lar começa por aqui." },
+		"merchant":    { "wall": Blocks.WOOD,       "floor": Blocks.PLANK,
+						 "furniture": [Blocks.TORCH_BLOCK, Blocks.CHEST, Blocks.WORKBENCH],
+						 "line": "Uma boa loja precisa de prateleiras. Mãos à obra!" },
+		"nurse":       { "wall": Blocks.PLANK,      "floor": Blocks.PLANK,
+						 "furniture": [Blocks.TORCH_BLOCK, Blocks.ALCHEMY_TABLE, Blocks.CHEST],
+						 "line": "Minha clínica: poções, ataduras e cama quentinha." },
+		"arms_dealer": { "wall": Blocks.STONE,      "floor": Blocks.STONE,
+						 "furniture": [Blocks.TORCH_BLOCK, Blocks.ANVIL, Blocks.FURNACE],
+						 "line": "Pedra firme pro arsenal. Bora forjar!" },
+		"engineer":    { "wall": Blocks.METAL_HULL, "floor": Blocks.METAL_HULL,
+						 "furniture": [Blocks.TORCH_BLOCK, Blocks.FURNACE, Blocks.ANVIL],
+						 "line": "Casco metálico, como na nave. Oficina montada!" },
+		"wizard":      { "wall": Blocks.PLANK,      "floor": Blocks.PLANK,
+						 "furniture": [Blocks.TORCH_BLOCK, Blocks.ALCHEMY_TABLE, Blocks.GLOW_CRYSTAL],
+						 "line": "Cristais e arcanos... minha torre de estudos." },
+	}
+
+	# Townsfolk that can move in once their condition is met — each then BUILDS their
+	# own themed house on a free plot. `cond` is evaluated in _condition_met(); order
+	# = arrival priority.
 	const ARRIVALS := ["merchant", "nurse", "arms_dealer", "engineer", "wizard"]
 
 	var _arrived : Dictionary = {}   # npc_type -> true once moved in
-	var _house_slots : Array = []    # candidate house origin block-x positions
-	var _arrival_t : float = 4.0     # throttles arrival checks
-	const INSTANT_HUTS := 3          # starter huts built at frame 0 (rest are queued)
+	var _house_slots : Array = []    # building plots (block-x) the townsfolk build on
+	var _plot_of : Dictionary = {}   # npc_type -> the plot block-x they built on
+	var _arrival_t : float = 2.5     # throttles arrival checks
 
 	# The villagers narrate their own slow attempt at sealing the Core. Pure
 	# flavour — it never wins the game for the player, just adds living lore.
@@ -430,45 +454,47 @@ class NPCManager extends Node2D:
 		generator     = gen
 		player        = plyr
 
-	## The Guide is always present; everyone else must EARN their way in. We also
-	## plan a couple of starter houses near spawn so housing exists for newcomers.
+	## Only the Guide is present at world start — and even the Guide RAISES ITS OWN
+	## cabin rather than spawning into a prefab. Everyone else must EARN their way in
+	## (see _check_arrivals) and each newcomer builds their own themed home on a free
+	## plot, so the town literally grows out of empty ground as you play.
 	func spawn_village(center_bx: int) -> void:
 		_center_bx = center_bx
-		# Offset the guide a few tiles so it greets the player from BESIDE them, not
-		# spawned right on the player's head at the shared spawn column.
-		_spawn_npc("guide", center_bx + 3)
+		# Building plots flank the spawn, alternating sides and stepping outward so the
+		# houses never overlap (each hut is ≤ 9 tiles wide; plots sit ≥ 12 apart).
+		_house_slots = [center_bx - 13, center_bx + 15, center_bx - 27,
+						center_bx + 29, center_bx - 41]
+		# The Guide greets the player from a few tiles to the SIDE (never on their head)
+		# and immediately breaks ground on its own cabin just past the spawn column.
+		var guide_plot : int = center_bx + 7
+		var guide := _spawn_npc("guide", guide_plot)
 		_arrived["guide"] = true
-		# Candidate house plots flank the spawn; the villagers slowly build them so
-		# arriving NPCs always have a valid room waiting (the player can build more).
-		_house_slots = [center_bx - 8, center_bx + 8, center_bx - 18, center_bx + 18,
-						center_bx - 28]
-		# Build the first three huts INSTANTLY so several valid houses exist within
-		# a frame of world start; the remaining plots are QUEUED as whole huts and
-		# raised one-per-tick by the villagers (~0.35s apart) so they look like they
-		# are being built yet each completed hut is immediately a fully-valid room,
-		# and the whole town stands within ~1 second of play.
-		for i in range(_house_slots.size()):
-			var sx: int = _house_slots[i]
-			if i < INSTANT_HUTS:
-				_build_house_now(sx)
-			else:
-				_build_queue.append(sx)
-		_add_village_decor()
+		_plot_of["guide"] = guide_plot
+		guide.say(HOUSE_THEMES["guide"]["line"])
+		_build_house_staged(guide_plot, "guide")
+		# A warm campfire marks the town square so the (initially houseless) spawn still
+		# reads as a deliberate settlement site rather than barren ground.
+		_add_town_center()
 
-	## Lampposts down the village street: a short post topped with a torch in the gap
-	## beside each hut, so the settlement is warmly lit and looks tended at night. The
-	## post uses the NON-SOLID trunk block so it's pure decoration — a solid post here
-	## would snag the player walking the street. Each torch casts a real, chunk-tied
-	## light (see ChunkManager block lights).
-	func _add_village_decor() -> void:
+	## A campfire at the spawn column marks the future town square before any houses
+	## exist. Each house brings its OWN street lamppost as it is built (see
+	## _build_house_staged), so lighting grows with the settlement.
+	func _add_town_center() -> void:
 		if chunk_manager == null:
 			return
-		for sx in _house_slots:
-			var lx : int = int(sx) + 5            # in the gap just past the hut's wall
-			var surf : int = generator.get_surface_row(lx)
-			for dy in range(1, 4):
-				chunk_manager.set_block(lx, surf - dy, Blocks.TREE_TRUNK)  # walk-through post
-			chunk_manager.set_block(lx, surf - 4, Blocks.TORCH_BLOCK)      # lamp on top
+		var surf : int = generator.get_surface_row(_center_bx)
+		chunk_manager.set_block(_center_bx, surf - 1, Blocks.CAMPFIRE)
+
+	## A short walk-through post topped with a torch, set in the gap beside a hut so the
+	## street is warmly lit and looks tended. Uses the NON-SOLID trunk block so it never
+	## snags the player; the torch casts a real chunk-tied light (see ChunkManager).
+	func _place_lamppost(lx: int) -> void:
+		if chunk_manager == null:
+			return
+		var surf : int = generator.get_surface_row(lx)
+		for dy in range(1, 4):
+			chunk_manager.set_block(lx, surf - dy, Blocks.TREE_TRUNK)  # walk-through post
+		chunk_manager.set_block(lx, surf - 4, Blocks.TORCH_BLOCK)      # lamp on top
 
 	func _spawn_npc(type: String, bx: int) -> NPC:
 		var surf := generator.get_surface_row(bx)
@@ -481,103 +507,104 @@ class NPCManager extends Node2D:
 		add_child(npc)
 		return npc
 
-	## Computes the full block list for a proper little side-view cottage at block-x
-	## `cx`: a SOLID plank floor, two solid plank walls, a fully-solid plank ceiling
-	## row, a believable stepped/pitched plank-and-wood ROOF sitting on that ceiling,
-	## a real 2-tall DOORWAY (closed, solid DOOR cells set into one wall, NOT bare
-	## planks) and a FURNISHED interior — a torch for light plus a couple of solid
-	## furnishings (workbench / chest / furnace / anvil / alchemy table / campfire)
-	## standing ON the floor, never floating. Size, roof shape and which furniture
-	## go in are all derived deterministically from `cx` (via `_hut_variant`) so the
-	## huts read as individual, lived-in buildings instead of identical clones — yet
-	## every variant is built to still satisfy is_valid_house() (enclosed, ≥ light +
-	## furniture, ≥ HOUSE_MIN_INTERIOR open tiles).
+	## Computes a proper little side-view cottage at block-x `cx`, THEMED to the NPC
+	## `type` (HOUSE_THEMES drives the wall + floor material and the furniture loadout):
+	## a solid themed floor, two solid themed side walls, a solid themed ceiling row, a
+	## believable stepped/pitched ROOF on that ceiling, a real 2-tall DOORWAY on BOTH
+	## walls (closed, solid DOOR cells — an entrance AND an exit), a warm WINDOW high on
+	## each wall, and a FURNISHED interior (a torch for light + the theme's solid
+	## furnishings standing ON the floor). Footprint + roof come from `_hut_variant`, so
+	## huts read as individual buildings — yet every one still satisfies is_valid_house()
+	## (enclosed, ≥ light + furniture, ≥ HOUSE_MIN_INTERIOR open tiles).
 	##
-	## Also returns the interior cells that must be cleared to AIR first (so terrain
-	## or trees can never leave gaps / block the room) and the door cells so the door
-	## manager can track + toggle them. A CLOSED door counts as enclosure, so the
-	## room stays valid even mid-swing while a door is briefly auto-opened.
-	## Returns { "blocks": Array of [Vector2i, id], "interior": Array[Vector2i],
-	##           "doors": Array[Vector2i] }.
-	func _hut_layout(cx: int) -> Dictionary:
+	## The result is SPLIT into two build stages so a house can rise visibly: "shell"
+	## (floor + walls + ceiling + doors) then "finish" (windows + roof + furniture). It
+	## also returns the interior cells to clear to AIR first (so terrain/trees can't leave
+	## gaps), the door cells (a CLOSED door counts as enclosure, so the room stays valid
+	## even mid-swing), and the footprint half-width.
+	## Returns { "shell"/"finish": Array of [Vector2i, id], "interior": Array[Vector2i],
+	##           "doors": Array[Vector2i], "half_w": int }.
+	func _hut_layout(cx: int, type: String = "guide") -> Dictionary:
 		var s := generator.get_surface_row(cx)
 		var v := _hut_variant(cx)
 		var half_w : int = v["half_w"]          # interior half-width (2 or 3)
 		var ih : int = v["height"]              # interior height in tiles (4 or 5)
-		var door_right : bool = v["door_right"] # which wall holds the doorway
+		var theme : Dictionary = HOUSE_THEMES.get(type, HOUSE_THEMES["guide"])
+		var wall_id : int  = theme["wall"]
+		var floor_id : int = theme["floor"]
 
 		var left : int = cx - half_w - 1        # left wall column
 		var right : int = cx + half_w + 1       # right wall column
 		var floor_y : int = s                   # solid floor row
 		var ceil_y : int = s - ih - 1           # solid ceiling row (roof rests on it)
-		var door_x : int = right if door_right else left
 
-		var blocks : Array = []
+		# A real door on BOTH walls — an entrance AND an exit, as requested. Each is a
+		# 2-tall closed doorway directly above the floor; a CLOSED door still seals the
+		# room for is_valid_house(), so the house stays valid even mid-swing.
+		var doors : Array = [
+			Vector2i(left,  floor_y - 1), Vector2i(left,  floor_y - 2),
+			Vector2i(right, floor_y - 1), Vector2i(right, floor_y - 2),
+		]
+
+		var shell : Array = []      # foundation + walls + ceiling + doors (Stage A)
+		var finish : Array = []     # windows + roof + furniture (Stage B)
 		var interior : Array = []
-		# Doorway = the two wall cells directly above the floor on the chosen wall.
-		var doors : Array = [Vector2i(door_x, floor_y - 1), Vector2i(door_x, floor_y - 2)]
 
-		# ── Solid shell: floor, ceiling, and the two side walls ─────────────────────
+		# ── Solid shell: themed floor, themed ceiling, and the two themed side walls ─
 		for x in range(left, right + 1):
-			blocks.append([Vector2i(x, floor_y), Blocks.PLANK])   # solid floor
-			blocks.append([Vector2i(x, ceil_y),  Blocks.PLANK])   # solid ceiling
-		# Walls run from just under the ceiling down to just above the floor. The two
-		# door cells on the chosen wall get a (closed, solid) DOOR; the rest is plank.
+			shell.append([Vector2i(x, floor_y), floor_id])   # solid floor
+			shell.append([Vector2i(x, ceil_y),  wall_id])    # solid ceiling
+		# Walls run from just under the ceiling down to just above the floor. The door
+		# cells (both walls) get a (closed, solid) DOOR; the rest is the theme wall.
 		for y in range(ceil_y + 1, floor_y):
 			for wx in [left, right]:
 				var cell := Vector2i(wx, y)
 				if cell in doors:
-					blocks.append([cell, Blocks.DOOR_CLOSED])
+					shell.append([cell, Blocks.DOOR_CLOSED])
 				else:
-					blocks.append([cell, Blocks.PLANK])
+					shell.append([cell, wall_id])
 
-		# ── A warm lit WINDOW set into each side wall (eye level, skipping the
-		# doorway). Windows are solid so the room still seals for is_valid_house();
-		# appended AFTER the planks so they overwrite that wall cell. The glow makes
-		# the cottages read as cosy lived-in homes instead of dark plank crates. ─────
-		for wx in [left, right]:
-			var win_row : int = floor_y - 2
-			if Vector2i(wx, win_row) in doors:
-				win_row = floor_y - 3          # door occupies this cell → set window higher
-			blocks.append([Vector2i(wx, win_row), Blocks.WINDOW])
+		# ── A warm lit WINDOW high on each side wall, ABOVE the two door cells. Solid,
+		# so the room still seals; placed in the FINISH stage so it appears with the
+		# trimmings rather than on the bare shell. Only if wall remains above the door.
+		var win_row : int = floor_y - 3
+		if win_row > ceil_y:
+			for wx in [left, right]:
+				if not (Vector2i(wx, win_row) in doors):
+					finish.append([Vector2i(wx, win_row), Blocks.WINDOW])
 
-		# ── Believable roof, resting ON the solid ceiling row (decor only — it sits
-		# OUTSIDE the flood-filled interior, so is_valid_house() is unaffected). The
-		# stepped/pitched shapes give silhouette variety between huts. ───────────────
-		_add_roof(blocks, cx, left, right, ceil_y, v["roof"])
+		# ── Believable pitched roof, resting ON the ceiling row (decor only — it sits
+		# OUTSIDE the flood-filled interior, so is_valid_house() is unaffected). Part of
+		# the finish stage. ─────────────────────────────────────────────────────────
+		_add_roof(finish, cx, left, right, ceil_y, v["roof"])
 
-		# ── Interior furnishings, standing ON the floor row (floor_y - 1). Always a
-		# torch (light); plus solid furniture from the variant's loadout so the room
-		# is both lit AND furnished. Placed left→right starting at the inner wall. ───
+		# ── Interior furnishings on the floor row (floor_y - 1), from the NPC's THEME
+		# loadout. The leading TORCH is the guaranteed light; at least one solid
+		# FURNITURE block guarantees validation. Both doorway-side cells (left+1 and
+		# right-1) are reserved so the path in AND out stays clear. ──────────────────
 		var fy : int = floor_y - 1
-		var slots : Array = []
-		for x in range(left + 1, right):          # every inner floor cell, L→R
-			slots.append(x)
-		var loadout : Array = v["furniture"]      # ids to drop onto the floor
-		# Reserve the cell beside the doorway so the path in/out stays clear.
-		var blocked_x : int = (right - 1) if door_right else (left + 1)
-		var fi : int = 0
-		for x in slots:
-			if x == blocked_x:
-				continue
-			if fi >= loadout.size():
+		var inner : Array = []
+		for x in range(left + 2, right - 1):      # skip the cell beside EACH door
+			inner.append(x)
+		var loadout : Array = theme["furniture"]
+		for i in range(loadout.size()):
+			if i >= inner.size():
 				break
-			blocks.append([Vector2i(x, fy), loadout[fi]])
-			fi += 1
+			finish.append([Vector2i(inner[i], fy), loadout[i]])
 
 		# ── Interior = the open box between the walls, below the ceiling, down to and
 		# INCLUDING the floor-furniture row. Cleared to AIR before blocks are placed.
 		for y in range(ceil_y + 1, floor_y):
 			for x in range(left + 1, right):
 				interior.append(Vector2i(x, y))
-		return { "blocks": blocks, "interior": interior, "doors": doors }
+		return { "shell": shell, "finish": finish, "interior": interior,
+				 "doors": doors, "half_w": half_w }
 
-	## Deterministic per-plot recipe so a hut always looks identical across reloads
-	## yet differs from its neighbours. Picks footprint, roof shape, doorway side and
-	## an interior furniture loadout — always including at least one solid furniture
-	## block so is_valid_house() keeps passing, with a torch added separately as the
-	## guaranteed light source. Hashed from `cx` (mixed with the world seed if the
-	## generator exposes one) so the whole town isn't a row of clones.
+	## Deterministic per-plot FOOTPRINT recipe so a hut always looks identical across
+	## reloads yet differs from its neighbours: it picks the room's width, height and
+	## roof flourish. (Wall/floor material, furniture and the two doorways come from the
+	## NPC's HOUSE_THEME, not from here.) Hashed from `cx` (mixed with the world seed if
+	## the generator exposes one) so the whole town isn't a row of clones.
 	func _hut_variant(cx: int) -> Dictionary:
 		var seed_mix : int = 0
 		if generator != null and "_seed" in generator:
@@ -586,22 +613,7 @@ class NPCManager extends Node2D:
 		var roof : int = h % 3
 		var half_w : int = 2 + ((h >> 3) % 2)        # 2 or 3 → 5- or 7-wide room
 		var height : int = 4 + ((h >> 5) % 2)        # 4 or 5 tiles tall inside
-		var door_right : bool = ((h >> 7) & 1) == 1
-		# A few hand-tuned furniture loadouts; the leading block is always a chest or
-		# crafting station (solid furniture), so validation is guaranteed. A torch is
-		# placed by _hut_layout regardless — these are the EXTRA furnishings.
-		var menus : Array = [
-			[Blocks.TORCH_BLOCK, Blocks.WORKBENCH, Blocks.CHEST],
-			[Blocks.TORCH_BLOCK, Blocks.FURNACE,   Blocks.CHEST],
-			[Blocks.TORCH_BLOCK, Blocks.WORKBENCH, Blocks.ANVIL],
-			[Blocks.TORCH_BLOCK, Blocks.CHEST,     Blocks.ALCHEMY_TABLE],
-			[Blocks.TORCH_BLOCK, Blocks.CAMPFIRE,  Blocks.WORKBENCH],
-		]
-		var furniture : Array = menus[(h >> 9) % menus.size()]
-		return {
-			"half_w": half_w, "height": height, "door_right": door_right,
-			"roof": roof, "furniture": furniture,
-		}
+		return { "half_w": half_w, "height": height, "roof": roof }
 
 	## Lays a decorative PITCHED GABLE roof on top of the solid ceiling row at
 	## `ceil_y`, spanning walls [left, right] centred on `cx`. A WOOD eave course
@@ -639,27 +651,69 @@ class NPCManager extends Node2D:
 			_:   # clean wood ridge cap
 				blocks.append([Vector2i(cx, ridge_y - 1), Blocks.WOOD])
 
-	## Builds a hut INSTANTLY (used for the first starter huts at world start, and
-	## for each queued plot when its build tick fires).
-	## Clears the footprint to AIR, then force-places every shell/furniture block
-	## regardless of what occupied the cell, so the room is always enclosed.
-	func _build_house_now(cx: int) -> void:
+	## Raises a themed house at plot `cx` in TWO VISIBLE STAGES so the player watches it
+	## go up: first the foundation + themed walls + doors (an enclosed shell), then a
+	## beat later the windows, roof, themed furniture and a street lamppost. Each stage
+	## force-clears + force-places its cells, so the finished room is always gap-free
+	## and valid. Fire-and-forget (called WITHOUT await); it yields on its own timer
+	## between the two stages.
+	func _build_house_staged(cx: int, type: String) -> void:
 		if chunk_manager == null:
 			return
-		var layout := _hut_layout(cx)
+		var layout := _hut_layout(cx, type)
+		# Stage A — clear the footprint, back it with wood, raise the shell + doors.
 		for c in layout["interior"]:
 			var ic: Vector2i = c
 			chunk_manager.set_block(ic.x, ic.y, Blocks.AIR)
 			# Warm wood backing behind the interior so the room reads as an enclosed
 			# cabin, not a frame you see the sky through.
 			chunk_manager.set_wall_at(ic.x, ic.y, ChunkManager.WALL_WOOD)
-		for entry in layout["blocks"]:
+		for entry in layout["shell"]:
 			var pos: Vector2i = entry[0]
 			chunk_manager.set_block(pos.x, pos.y, entry[1])
 		# Register this hut's door cells (placed CLOSED above) for the door manager.
 		for d in layout["doors"]:
-			var dc: Vector2i = d
-			_doors[dc] = false
+			_doors[d] = false
+		_build_puff(cx)
+		await get_tree().create_timer(0.6).timeout
+		if chunk_manager == null or not is_inside_tree():
+			return
+		# Stage B — the trimmings: windows, roof, furniture, and a lamppost out front.
+		for entry2 in layout["finish"]:
+			var p2: Vector2i = entry2[0]
+			chunk_manager.set_block(p2.x, p2.y, entry2[1])
+		_place_lamppost(cx + int(layout["half_w"]) + 3)
+		_build_puff(cx)
+
+	## A small burst of dust over a plot to sell the "construction" moment, reusing the
+	## existing hit_fx particle channel (no new assets) plus a tiny camera nudge.
+	func _build_puff(cx: int) -> void:
+		var s := generator.get_surface_row(cx)
+		var wp := Vector2(cx * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
+						  (s - 2) * Blocks.BLOCK_SIZE)
+		Events.hit_fx.emit(wp, Color("#caa977"))
+		Events.camera_shake.emit(0.5)
+
+	## Builds a themed house at `cx` INSTANTLY (no staging) — used when restoring a
+	## save, where the town should simply already exist. Idempotent: force-places over
+	## whatever occupied each cell.
+	func _build_house_now(type: String, cx: int) -> void:
+		if chunk_manager == null:
+			return
+		var layout := _hut_layout(cx, type)
+		for c in layout["interior"]:
+			var ic: Vector2i = c
+			chunk_manager.set_block(ic.x, ic.y, Blocks.AIR)
+			chunk_manager.set_wall_at(ic.x, ic.y, ChunkManager.WALL_WOOD)
+		for entry in layout["shell"]:
+			var p1: Vector2i = entry[0]
+			chunk_manager.set_block(p1.x, p1.y, entry[1])
+		for entry2 in layout["finish"]:
+			var p2: Vector2i = entry2[0]
+			chunk_manager.set_block(p2.x, p2.y, entry2[1])
+		for d in layout["doors"]:
+			_doors[d] = false
+		_place_lamppost(cx + int(layout["half_w"]) + 3)
 
 	# ── Housing validation ───────────────────────────────────────────────────────
 	## Terraria-style room check (pragmatic): from a candidate origin we flood-fill
@@ -802,18 +856,27 @@ class NPCManager extends Node2D:
 				continue
 			if not _condition_met(type):
 				continue
-			var slot := _find_open_house()
-			if slot == 0x7fffffff:
-				# Condition met but no valid house — nudge the player (once-ish).
-				if randf() < 0.5:
-					Events.toast.emit("Alguém quer se mudar — construa uma casa válida! (parede, luz, mobília)", Color("#ffcc66"))
-				return
-			var npc := _spawn_npc(type, slot)
+			var plot := _free_plot()
+			if plot == 0x7fffffff:
+				return   # every plot is claimed (5 plots for 5 arrivals — shouldn't hit)
+			# Claim the plot + mark arrived BEFORE the (async) build so the next check
+			# can't hand the same plot to someone else mid-construction.
 			_arrived[type] = true
+			_plot_of[type] = plot
+			var npc := _spawn_npc(type, plot)
 			Events.npc_arrived.emit(type, npc.npc_name)
-			Events.toast.emit(npc.npc_name + " mudou-se para a vila!", Color("#88ffcc"))
-			npc.say("Lar, doce lar!")   # a little in-world moment as they settle in
+			Events.toast.emit(npc.npc_name + " chegou e começou a erguer sua casa!", Color("#88ffcc"))
+			npc.say(HOUSE_THEMES.get(type, {}).get("line", "Vou construir minha casa aqui!"))
+			_build_house_staged(plot, type)   # the newcomer builds their own themed home
 			return   # one arrival per check keeps it from popping in bursts
+
+	## First building plot not yet claimed by a townsperson, or INT32_MAX if none.
+	func _free_plot() -> int:
+		var taken : Array = _plot_of.values()
+		for sx in _house_slots:
+			if not (int(sx) in taken):
+				return int(sx)
+		return 0x7fffffff
 
 	# ── Persistence ──────────────────────────────────────────────────────────────
 	## Snapshot of which NPCs have arrived (positions are derived; types suffice).
@@ -824,17 +887,22 @@ class NPCManager extends Node2D:
 	## had moved in (the guide is always (re)spawned by spawn_village first).
 	func apply_state(data: Dictionary) -> void:
 		var arrived: Array = data.get("arrived", [])
+		var next_i : int = 0
 		for type in arrived:
 			if type == "guide" or _arrived.get(type, false):
 				continue
-			var slot := _find_open_house()
-			if slot == 0x7fffffff:
-				slot = _center_bx + (_arrived.size() * 6)   # fallback placement
-			_spawn_npc(type, slot)
+			# Re-assign the same plot order used live, and rebuild the themed house
+			# INSTANTLY (the town should just already exist when a save loads).
+			var plot : int = _center_bx + 60 + next_i * 12   # safe fallback, far from spawn
+			if next_i < _house_slots.size():
+				plot = int(_house_slots[next_i])
+			next_i += 1
 			_arrived[type] = true
+			_plot_of[type] = plot
+			_build_house_now(type, plot)
+			_spawn_npc(type, plot)
 
 	func _process(dt: float) -> void:
-		_build_tick(dt)
 		_door_tick(dt)
 		_arrival_t -= dt
 		if _arrival_t <= 0.0:
@@ -845,20 +913,6 @@ class NPCManager extends Node2D:
 			_saga_t = 32.0
 			Events.toast.emit(SAGA[_saga_i % SAGA.size()], Color("#bfae8a"))
 			_saga_i += 1
-
-	## Raises queued house blocks quickly — the villagers are visibly "building"
-	## rather than popping in instantly, yet each hut is placed ATOMICALLY (its
-	## footprint cleared + every block force-placed) so a completed hut is always
-	## a fully-valid, gap-free room. The whole village finishes within ~1 second.
-	func _build_tick(dt: float) -> void:
-		if _build_queue.is_empty() or chunk_manager == null:
-			return
-		_build_t -= dt
-		if _build_t > 0.0:
-			return
-		_build_t = 0.35
-		var cx: int = _build_queue.pop_front()
-		_build_house_now(cx)
 
 	# ── Door auto-open manager ─────────────────────────────────────────────────────
 	## Each scan: gather the actors that may open a door (the player — found via its

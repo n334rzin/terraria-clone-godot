@@ -207,6 +207,12 @@ func _run_village(args: Array) -> void:
 	await get_tree().create_timer(18.0).timeout
 	print("VILLAGE | AFTER WAIT npcs=%d arrived=%s" % [
 		get_tree().get_nodes_in_group("npcs").size(), str(npcs._arrived.keys())])
+	# Each townsperson now BUILDS their own themed house on arrival — verify every
+	# claimed plot ended up a valid (enclosed + lit + furnished) room.
+	for ptype in npcs._plot_of.keys():
+		var pplot : int = int(npcs._plot_of[ptype])
+		print("VILLAGE |   '%s' plot=%d valid_house=%s" % [
+			str(ptype), pplot, str(npcs.is_valid_house(pplot))])
 	get_tree().quit()
 
 
