@@ -40,6 +40,7 @@ var _mgr                          # NPCManager
 var _player                       # Player (for role help + threat sensing)
 var _wander_dir : float = 0.0
 var _wander_t   : float = 0.0
+var home_bx     : int   = -999999   # block-x of this villager's house; wanders near it
 var _sprite     : AnimatedSprite2D
 var _use_sprite : bool = false
 var _bubble                       # SpeechBubble — comic balloon above the head
@@ -258,7 +259,13 @@ func _physics_process(dt: float) -> void:
 		_wander_t -= dt
 		if _wander_t <= 0.0:
 			_wander_t = randf_range(1.5, 4.0)
-			_wander_dir = [-1.0, 0.0, 1.0][randi() % 3]
+			# Stay near home: if we've strayed too far, head back; else amble freely —
+			# so villagers settle around their houses instead of drifting off.
+			var from_home := (global_position.x / Blocks.BLOCK_SIZE) - float(home_bx)
+			if home_bx > -99999 and absf(from_home) > 6.0:
+				_wander_dir = -signf(from_home)
+			else:
+				_wander_dir = [-1.0, 0.0, 1.0][randi() % 3]
 		velocity.x = _wander_dir * 35.0
 
 	move_and_slide()
@@ -464,6 +471,7 @@ class NPCManager extends Node2D:
 		var surf := generator.get_surface_row(bx)
 		var npc := NPC.new()
 		npc.setup(type, chunk_manager, self)
+		npc.home_bx = bx            # villager settles around this house
 		npc.global_position = Vector2(
 			bx * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
 			(surf - 2) * Blocks.BLOCK_SIZE)
@@ -801,6 +809,7 @@ class NPCManager extends Node2D:
 			_arrived[type] = true
 			Events.npc_arrived.emit(type, npc.npc_name)
 			Events.toast.emit(npc.npc_name + " mudou-se para a vila!", Color("#88ffcc"))
+			npc.say("Lar, doce lar!")   # a little in-world moment as they settle in
 			return   # one arrival per check keeps it from popping in bursts
 
 	# ── Persistence ──────────────────────────────────────────────────────────────
