@@ -103,6 +103,17 @@ const TEMPLE_MIN_H := 7            # tall, grand hall
 const TEMPLE_MAX_H := 9
 const TEMPLE_COL_SPACING := 4      # columns every N tiles
 
+# ── Underground band (abandoned colony district / "city") ─────────────────────
+const CITY_BAND_TOP := 152
+const CITY_BAND_BOT := 316
+const CITY_LATTICE      := 200     # big + uncommon, but present in the ~1024-wide world
+const CITY_SPAWN_CHANCE := 0.5
+const CITY_MIN_ROOMS := 3
+const CITY_MAX_ROOMS := 5
+const CITY_ROOM_W := 6             # interior width per dwelling
+const CITY_MIN_H := 5
+const CITY_MAX_H := 6
+
 # Per-cell decay/detail salts (decorrelate the position hashes).
 const SALT_ROOF    := 11
 const SALT_CEIL    := 17
@@ -122,6 +133,8 @@ const SALT_SHIPBREACH := 127
 const SALT_TEMPLECOL   := 131
 const SALT_TEMPLEGLOW  := 137
 const SALT_TEMPLECRACK := 139
+const SALT_CITYCRACK   := 149
+const SALT_CITYDECOR   := 151
 
 var _seed : int = 0
 var _gen  : WorldGenerator
@@ -205,6 +218,16 @@ func stamp_chunk(cp: Vector2i, data: PackedByteArray) -> Dictionary:
 			if not temple.is_empty():
 				_stamp_temple(temple, base_bx, base_by, data, walls, chests)
 
+	# Deep abandoned colony districts ("cities").
+	if base_by + CHUNK > CITY_BAND_TOP - 2 and base_by < CITY_BAND_BOT + CITY_MAX_H + 4:
+		var creach := CITY_MAX_ROOMS * (CITY_ROOM_W + 1) / 2 + 3
+		var cgi0 := floori(float(base_bx - creach) / float(CITY_LATTICE)) - 1
+		var cgi1 := floori(float(base_bx + CHUNK - 1 + creach) / float(CITY_LATTICE)) + 1
+		for gi: int in range(cgi0, cgi1 + 1):
+			var city := _city_at(gi)
+			if not city.is_empty():
+				_stamp_city(city, base_bx, base_by, data, walls, chests)
+
 	return { "walls": walls, "chests": chests, "guardians": guardians }
 
 
@@ -272,6 +295,17 @@ func nearest_temple_center(from_bx: int) -> Vector2i:
 			var temple := _temple_at(gi)
 			if not temple.is_empty():
 				return Vector2i(int(temple["cx"]), (int(temple["y0"]) + int(temple["y1"])) / 2)
+	return Vector2i(-1, -1)
+
+
+## Nearest spawned colony-district centre (cx, interior-centre row), for the harness.
+func nearest_city_center(from_bx: int) -> Vector2i:
+	var gi_c := floori(float(from_bx) / float(CITY_LATTICE))
+	for r: int in range(0, 96):
+		for gi: int in [gi_c + r, gi_c - r]:
+			var city := _city_at(gi)
+			if not city.is_empty():
+				return Vector2i(int(city["cx"]), (int(city["y0"]) + int(city["y1"])) / 2)
 	return Vector2i(-1, -1)
 
 
@@ -901,6 +935,93 @@ func _stamp_temple(t: Dictionary, base_bx: int, base_by: int, data: PackedByteAr
 ## A temple-shell block: mostly STONE, with the occasional glowing Aetherium vein.
 func _temple_block(bx: int, by: int) -> int:
 	return Blocks.AETHERIUM_ORE if _hash01(SALT_TEMPLEGLOW, bx + 300, by) < 0.08 else Blocks.STONE
+
+
+# ── Abandoned colony district ("underground city") ────────────────────────────
+
+## Returns the colony district at lattice cell `gi`, or {} if none spawns there. A
+## row of small connected dwellings carved deep in the rock — the Aethel colonists'
+## quarters, left behind.
+func _city_at(gi: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (hash(gi) * 49979693) ^ (_seed * 122949829) ^ 0xC17
+	if rng.randf() >= CITY_SPAWN_CHANCE:
+		return {}
+	var num_rooms := rng.randi_range(CITY_MIN_ROOMS, CITY_MAX_ROOMS)
+	var hh := rng.randi_range(CITY_MIN_H, CITY_MAX_H)
+	var step := CITY_ROOM_W + 1
+	var total_w := num_rooms * step + 1
+	var margin := 24
+	var cx := gi * CITY_LATTICE + rng.randi_range(margin, CITY_LATTICE - margin)
+	var x0 := cx - total_w / 2
+	var x1 := x0 + total_w - 1
+	if x0 < 8 or x1 >= WorldGenerator.WORLD_WIDTH - 8:
+		return {}
+	var y0 := rng.randi_range(CITY_BAND_TOP, CITY_BAND_BOT)   # interior top row
+	var y1 := y0 + hh - 1
+	if y1 + 2 >= WorldGenerator.WORLD_HEIGHT - 22:
+		return {}
+	return { "x0": x0, "x1": x1, "y0": y0, "y1": y1, "cx": cx, "num_rooms": num_rooms }
+
+
+func _stamp_city(c: Dictionary, base_bx: int, base_by: int, data: PackedByteArray,
+		walls: Array[Vector3i], chests: Array[Vector2i]) -> void:
+	var x0 := int(c["x0"]); var x1 := int(c["x1"])
+	var y0 := int(c["y0"]); var y1 := int(c["y1"]); var num_rooms := int(c["num_rooms"])
+	var step := CITY_ROOM_W + 1
+
+	# 1) Carve the whole district + warm wood backing (lived-in dwellings).
+	for col: int in range(x0 + 1, x1):
+		for row: int in range(y0, y1 + 1):
+			_put(data, base_bx, base_by, col, row, Blocks.AIR)
+			if _in_chunk(base_bx, base_by, col, row):
+				walls.append(Vector3i(col, row, WALL_WOOD))
+
+	# 2) Outer STONE shell (floor + ceiling + end walls), with the odd crack.
+	for col: int in range(x0, x1 + 1):
+		for row: int in [y0 - 1, y1 + 1]:
+			if _hash01(SALT_CITYCRACK, col, row) >= 0.05:
+				_put(data, base_bx, base_by, col, row, Blocks.STONE)
+	for row: int in range(y0 - 1, y1 + 2):
+		for col: int in [x0, x1]:
+			if _hash01(SALT_CITYCRACK, col, row) >= 0.05:
+				_put(data, base_bx, base_by, col, row, Blocks.STONE)
+
+	# 3) Interior dividing walls between dwellings, each with a 2-tall doorway.
+	for k: int in range(1, num_rooms):
+		var wx := x0 + k * step
+		for row: int in range(y0, y1 + 1):
+			if row >= y1 - 1:
+				_put(data, base_bx, base_by, wx, row, Blocks.DOOR_OPEN)
+			elif _hash01(SALT_CITYCRACK, wx, row) >= 0.07:
+				_put(data, base_bx, base_by, wx, row, Blocks.STONE)
+
+	# 4) Furnish each dwelling (the end rooms hold loot chests; the rest, the colony's
+	#    crafting stations) + a ceiling glow-lamp in alternating rooms.
+	for r: int in range(0, num_rooms):
+		var rxc := x0 + 1 + r * step + CITY_ROOM_W / 2
+		var furn := Blocks.CHEST
+		if r != 0 and r != num_rooms - 1:
+			match r % 5:
+				0: furn = Blocks.WORKBENCH
+				1: furn = Blocks.FURNACE
+				2: furn = Blocks.ANVIL
+				3: furn = Blocks.ALCHEMY_TABLE
+				_: furn = Blocks.CAMPFIRE
+		_put(data, base_bx, base_by, rxc, y1, furn)
+		if furn == Blocks.CHEST and _in_chunk(base_bx, base_by, rxc, y1):
+			chests.append(Vector2i(rxc, y1))
+		if r % 2 == 0:
+			_put(data, base_bx, base_by, rxc, y0, Blocks.GLOW_CRYSTAL)
+
+	# 5) The Corrupção Primal creeping into one end dwelling + Aetherium ceiling veins.
+	var crm := (x1 - 2) if _hash01(SALT_CITYDECOR, x0, y1) < 0.5 else (x0 + 2)
+	for dr: int in range(0, 3):
+		if _hash01(SALT_CITYDECOR, crm, y1 - dr) < 0.6:
+			_put(data, base_bx, base_by, crm, y1 - dr, Blocks.FLESH_STONE)
+	for col: int in range(x0 + 1, x1):
+		if _hash01(SALT_CITYDECOR, col + 50, y0 - 1) < 0.06:
+			_put(data, base_bx, base_by, col, y0 - 1, Blocks.AETHERIUM_ORE)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
