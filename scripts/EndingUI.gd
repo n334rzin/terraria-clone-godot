@@ -65,8 +65,9 @@ func show_ending(ending: String) -> void:
 
 	_spacer(vbox, 28)
 
-	# Evocative narration lines.
+	# Evocative narration lines — start hidden, revealed one at a time by the tween.
 	var lines: Array = theme["lines"]
+	var line_labels: Array = []
 	for line in lines:
 		var lbl := Label.new()
 		lbl.text                  = String(line)
@@ -75,7 +76,9 @@ func show_ending(ending: String) -> void:
 		lbl.custom_minimum_size   = Vector2(640, 0)
 		lbl.add_theme_font_size_override("font_size", 20)
 		lbl.add_theme_color_override("font_color", theme["body_color"])
+		lbl.modulate.a            = 0.0
 		vbox.add_child(lbl)
+		line_labels.append(lbl)
 		_spacer(vbox, 10)
 
 	_spacer(vbox, 28)
@@ -88,22 +91,28 @@ func show_ending(ending: String) -> void:
 
 	var btn := _make_button("Voltar ao Menu", theme["accent"])
 	btn.pressed.connect(_on_menu_pressed)
+	btn.modulate.a = 0.0
 	hbox.add_child(btn)
 
 	visible = true
 
-	# Fade + slide the title in with a Tween.
-	title.modulate = Color(theme["title_color"].r, theme["title_color"].g, theme["title_color"].b, 0.0)
+	# Staged cinematic reveal: a beat of black, the title fades + slides in, then each
+	# narration line appears in turn, and finally the button — so the ending lands as
+	# a paced sequence instead of dumping all the text at once.
+	title.modulate = Color(1, 1, 1, 0)
 	var slide_from := title.position + Vector2(0, -28)
 	var slide_to   := title.position
 	title.position = slide_from
 
 	_tween = create_tween()
-	_tween.set_parallel(true)
 	_tween.set_trans(Tween.TRANS_CUBIC)
 	_tween.set_ease(Tween.EASE_OUT)
-	_tween.tween_property(title, "modulate:a", 1.0, 1.4)
-	_tween.tween_property(title, "position", slide_to, 1.4)
+	_tween.tween_interval(0.9)                                   # hold on black
+	_tween.tween_property(title, "modulate:a", 1.0, 1.3)        # title fades in...
+	_tween.parallel().tween_property(title, "position", slide_to, 1.3)  # ...and slides
+	for lbl in line_labels:
+		_tween.tween_property(lbl, "modulate:a", 1.0, 0.55)     # one narration line at a time
+	_tween.tween_property(btn, "modulate:a", 1.0, 0.9)          # button last
 
 
 # ── Internals ────────────────────────────────────────────────────────────────

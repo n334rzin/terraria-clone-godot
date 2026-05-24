@@ -36,6 +36,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "bubble":
 		_run_bubble(args)
 		return
+	if args.size() > 0 and args[0] == "story":
+		_run_story(args)
+		return
 	if args.size() > 0 and args[0] == "qa":
 		_run_qa(args)
 		return
@@ -105,7 +108,7 @@ func _run_ending(args: Array) -> void:
 	await _settle(20)
 	# StoryManager is active after start; this fires ending_reached -> EndingUI shows.
 	StoryManager.choose_ending(which)
-	await _settle(110)   # let the title tween (~1.4s) play out
+	await get_tree().create_timer(4.0).timeout   # let the staged reveal play (title + lines)
 	var dir := "user://shots"
 	DirAccess.make_dir_recursive_absolute(dir)
 	var path := dir + "/ending.png"
@@ -1266,6 +1269,31 @@ func _run_bubble(args: Array) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	get_viewport().get_texture().get_image().save_png(dir + "/bubble.png")
 	print("BUBBLE done npc=%s abs=%s" % [str(npc != null), ProjectSettings.globalize_path(dir + "/bubble.png")])
+	get_tree().quit()
+
+
+## Story-card check: forces an act transition + a key beat so the cinematic
+## StoryBeatUI cards can be verified.  godot --path . -- story [seed] [act]
+func _run_story(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	var act    : int = int(args[2]) if args.size() > 2 else 2
+	_on_start_requested(seed_v)
+	Progression.play_time = 54.0
+	if _world._camera:
+		_world._camera.zoom = Vector2(1.6, 1.6)
+	await get_tree().create_timer(0.5).timeout
+	StoryManager.emit_signal("act_changed", act)   # fire a big ACT card
+	await get_tree().create_timer(1.6).timeout     # card faded in + holding
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/story_act.png")
+	StoryManager.emit_signal("story_beat", "escolha_final")   # fire a key-beat card
+	await get_tree().create_timer(1.6).timeout
+	get_viewport().get_texture().get_image().save_png(dir + "/story_beat.png")
+	Events.block_broken.emit(Vector2i.ZERO, Blocks.DATA_TERMINAL)   # fire a lore-log card
+	await get_tree().create_timer(1.6).timeout
+	get_viewport().get_texture().get_image().save_png(dir + "/story_lore.png")
+	print("STORY done act=%d abs=%s" % [act, ProjectSettings.globalize_path(dir)])
 	get_tree().quit()
 
 

@@ -86,6 +86,7 @@ func _ready() -> void:
 	Events.story_choice_made.connect(_on_choice_made)
 	_spawn_choice_ui()
 	_spawn_ending_ui()
+	_spawn_beat_ui()
 
 
 # ── Public API ──────────────────────────────────────────────────────────────
@@ -455,6 +456,19 @@ func _spawn_ending_ui() -> void:
 	_ending_ui = ui_script.new() as Node
 	if _ending_ui != null:
 		add_child(_ending_ui)
+
+
+## Spawns the cinematic story-card overlay (act transitions + key beats).
+func _spawn_beat_ui() -> void:
+	if not ResourceLoader.exists("res://scripts/StoryBeatUI.gd"):
+		return
+	var ui_script: GDScript = load("res://scripts/StoryBeatUI.gd")
+	if ui_script == null:
+		return
+	var ui := ui_script.new() as Node
+	if ui != null:
+		ui.name = "StoryBeatUI"
+		add_child(ui)
 
 
 ## Spawns the floating S.A.M. companion VISUAL into the current world scene.
