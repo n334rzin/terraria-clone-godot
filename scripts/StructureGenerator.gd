@@ -125,6 +125,19 @@ const GEODE_SPAWN_CHANCE := 0.5
 const GEODE_MIN_R := 3             # radius → 7-wide pocket
 const GEODE_MAX_R := 4             # radius → 9-wide pocket
 
+# ── Act-II silicon gardens (bioluminescent flora cavern) ──────────────────────
+# The literal "Jardins de Silício": a wide, low cavern in the Act-II band where the
+# fused flora glows — LEAVES shrubs + cyan glow-flowers over a silicon-stone floor,
+# Aetherium-veined, with the Corrupção creeping one corner. Reuses existing art.
+const GARDEN_BAND_TOP := 182       # interior top row (within the silicon reskin band)
+const GARDEN_BAND_BOT := 300
+const GARDEN_LATTICE      := 150
+const GARDEN_SPAWN_CHANCE := 0.5
+const GARDEN_MIN_HALFW := 5        # → 11- to 17-wide cavern
+const GARDEN_MAX_HALFW := 8
+const GARDEN_MIN_H := 4
+const GARDEN_MAX_H := 6
+
 # Per-cell decay/detail salts (decorrelate the position hashes).
 const SALT_ROOF    := 11
 const SALT_CEIL    := 17
@@ -148,6 +161,8 @@ const SALT_CITYCRACK   := 149
 const SALT_CITYDECOR   := 151
 const SALT_GEODE_SHELL := 163
 const SALT_GEODE_ORE   := 167
+const SALT_GARDEN_SHELL := 173
+const SALT_GARDEN_FLORA := 179
 
 var _seed : int = 0
 var _gen  : WorldGenerator
@@ -251,6 +266,16 @@ func stamp_chunk(cp: Vector2i, data: PackedByteArray) -> Dictionary:
 			if not geode.is_empty():
 				_stamp_geode(geode, base_bx, base_by, data, walls)
 
+	# Act-II bioluminescent silicon gardens.
+	if base_by + CHUNK > GARDEN_BAND_TOP - 2 and base_by < GARDEN_BAND_BOT + GARDEN_MAX_H + 4:
+		var ardch := GARDEN_MAX_HALFW + 3
+		var argi0 := floori(float(base_bx - ardch) / float(GARDEN_LATTICE)) - 1
+		var argi1 := floori(float(base_bx + CHUNK - 1 + ardch) / float(GARDEN_LATTICE)) + 1
+		for gi: int in range(argi0, argi1 + 1):
+			var garden := _garden_at(gi)
+			if not garden.is_empty():
+				_stamp_garden(garden, base_bx, base_by, data, walls, chests)
+
 	return { "walls": walls, "chests": chests, "guardians": guardians }
 
 
@@ -340,6 +365,17 @@ func nearest_geode_center(from_bx: int) -> Vector2i:
 			var geode := _geode_at(gi)
 			if not geode.is_empty():
 				return Vector2i(int(geode["cx"]), int(geode["cy"]))
+	return Vector2i(-1, -1)
+
+
+## Nearest spawned silicon-garden centre (cx, interior-centre row), for the harness.
+func nearest_garden_center(from_bx: int) -> Vector2i:
+	var gi_c := floori(float(from_bx) / float(GARDEN_LATTICE))
+	for r: int in range(0, 160):
+		for gi: int in [gi_c + r, gi_c - r]:
+			var garden := _garden_at(gi)
+			if not garden.is_empty():
+				return Vector2i(int(garden["cx"]), (int(garden["y0"]) + int(garden["y1"])) / 2)
 	return Vector2i(-1, -1)
 
 
@@ -1118,6 +1154,87 @@ func _stamp_geode(g: Dictionary, base_bx: int, base_by: int, data: PackedByteArr
 	# 4) An Aetherium seam across the pocket floor — the reward for breaking in.
 	for dx: int in [-1, 0, 1]:
 		_put(data, base_bx, base_by, cx + dx, cy + r, Blocks.AETHERIUM_ORE)
+
+
+# ── Act-II silicon garden (bioluminescent flora cavern) ───────────────────────
+
+## Returns the garden at lattice cell `gi`, or {} if none. A wide low cavern in the
+## Act-II silicon band; pure function of (gi, world-seed).
+func _garden_at(gi: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (hash(gi) * 22571) ^ (_seed * 2246822519) ^ 0x6A2D
+	if rng.randf() >= GARDEN_SPAWN_CHANCE:
+		return {}
+	var half_w := rng.randi_range(GARDEN_MIN_HALFW, GARDEN_MAX_HALFW)
+	var hh := rng.randi_range(GARDEN_MIN_H, GARDEN_MAX_H)
+	var margin := 20
+	var cx := gi * GARDEN_LATTICE + rng.randi_range(margin, GARDEN_LATTICE - margin)
+	var x0 := cx - half_w
+	var x1 := cx + half_w
+	if x0 < 6 or x1 >= WorldGenerator.WORLD_WIDTH - 6:
+		return {}
+	var y0 := rng.randi_range(GARDEN_BAND_TOP, GARDEN_BAND_BOT)   # interior top row
+	var y1 := y0 + hh - 1
+	if y1 + 2 >= WorldGenerator.WORLD_HEIGHT - 22:
+		return {}
+	var chest_col := cx + rng.randi_range(-2, 2)
+	return { "x0": x0, "x1": x1, "y0": y0, "y1": y1, "cx": cx, "chest_col": chest_col }
+
+
+func _stamp_garden(g: Dictionary, base_bx: int, base_by: int, data: PackedByteArray,
+		walls: Array[Vector3i], chests: Array[Vector2i]) -> void:
+	var x0 := int(g["x0"]); var x1 := int(g["x1"])
+	var y0 := int(g["y0"]); var y1 := int(g["y1"]); var cx := int(g["cx"])
+	var chest_col := int(g["chest_col"])
+
+	# 1) Carve the cavern + silicon-tech backing.
+	for col: int in range(x0, x1 + 1):
+		for row: int in range(y0, y1 + 1):
+			_put(data, base_bx, base_by, col, row, Blocks.AIR)
+			if _in_chunk(base_bx, base_by, col, row):
+				walls.append(Vector3i(col, row, WALL_SILICON))
+
+	# 2) SILICON_STONE shell (floor/ceiling/walls), Aetherium-veined, the odd breach.
+	for col: int in range(x0 - 1, x1 + 2):
+		for row: int in range(y0 - 1, y1 + 2):
+			if col > x0 - 1 and col < x1 + 1 and row > y0 - 1 and row < y1 + 1:
+				continue                                   # interior (carved)
+			if _hash01(SALT_GARDEN_SHELL, col, row) < 0.07:
+				continue                                   # breach open to the rock
+			var mat := Blocks.AETHERIUM_ORE if _hash01(SALT_GARDEN_SHELL, col + 300, row) < 0.12 else Blocks.SILICON_STONE
+			_put(data, base_bx, base_by, col, row, mat)
+
+	# 3) Floor flora: LEAVES shrubs (1-2 tall) interleaved with cyan glow-flowers.
+	for col: int in range(x0 + 1, x1):
+		var h := _hash01(SALT_GARDEN_FLORA, col, y1)
+		if h < 0.34:
+			_put(data, base_bx, base_by, col, y1, Blocks.LEAVES)
+			if h < 0.16:
+				_put(data, base_bx, base_by, col, y1 - 1, Blocks.LEAVES)
+		elif h < 0.46:
+			_put(data, base_bx, base_by, col, y1, Blocks.GLOW_CRYSTAL)
+
+	# 4) Hanging vines from the ceiling (LEAVES) for a canopy feel.
+	for col: int in range(x0 + 2, x1 - 1):
+		if _hash01(SALT_GARDEN_FLORA, col, y0) < 0.18:
+			_put(data, base_bx, base_by, col, y0, Blocks.LEAVES)
+
+	# 5) A few ceiling glow-crystals for ambient cyan light (count kept modest).
+	for fx: int in [x0 + 2, cx, x1 - 2]:
+		_put(data, base_bx, base_by, fx, y0, Blocks.GLOW_CRYSTAL)
+
+	# 6) The Corrupção Primal creeping up one corner.
+	var ix := x0 if _hash01(SALT_GARDEN_SHELL, cx, y1) < 0.5 else x1
+	var idir := 1 if ix == x0 else -1
+	for dr: int in range(0, 3):
+		for dc: int in range(0, 2):
+			if _hash01(SALT_GARDEN_FLORA, ix + 70, y1 - dr - dc) < 0.5:
+				_put(data, base_bx, base_by, ix + idir * dc, y1 - dr, Blocks.FLESH_STONE)
+
+	# 7) A chest tucked among the flora (placed last so it isn't overgrown; registered).
+	_put(data, base_bx, base_by, chest_col, y1, Blocks.CHEST)
+	if _in_chunk(base_bx, base_by, chest_col, y1):
+		chests.append(Vector2i(chest_col, y1))
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
