@@ -112,15 +112,17 @@ func _run_invui(args: Array) -> void:
 	await _settle(20)
 	var inv = _world._inventory
 	# A varied loadout so tooltips/rarity colours and craft have/need read clearly.
-	for entry in [["iron_sword", 1], ["energy_staff", 1], ["gold_pickaxe", 1],
-			["health_potion", 8], ["wood", 60], ["iron_ore", 12], ["coin", 240],
-			["copper_chest", 1], ["torch", 30], ["lore_tablet", 1], ["stone", 99],
-			["copper_ore", 24], ["gold_ore", 14], ["iron_bar", 18], ["gold_bar", 9], ["mithril_bar", 5]]:
+	for entry in [["dirt", 99], ["grass", 99], ["stone", 99], ["sand", 99], ["wood", 99],
+			["plank", 99], ["leaves", 99], ["obsidian", 99], ["ash", 99], ["hellstone", 99],
+			["chest", 5], ["torch", 30], ["campfire", 5], ["workbench", 1], ["furnace", 1],
+			["coal_ore", 30], ["copper_ore", 24], ["iron_ore", 12], ["gold_ore", 14],
+			["iron_bar", 18], ["gold_bar", 9], ["health_potion", 8], ["coin", 240],
+			["iron_sword", 1], ["gold_pickaxe", 1], ["energy_staff", 1]]:
 		inv.add_item(entry[0], entry[1])
 	var ui = _world._inv_ui
 	ui._toggle()                       # open the panel
 	await _settle(6)
-	ui._show_tooltip("iron_sword", Vector2(360, 250))   # force a rich tooltip
+	ui._show_tooltip("iron_sword", Vector2(940, 560))   # force a rich tooltip (off the item grid)
 	await _settle(6)
 	var dir := "user://shots"
 	DirAccess.make_dir_recursive_absolute(dir)

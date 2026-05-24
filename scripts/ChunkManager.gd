@@ -608,6 +608,81 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 				img.set_pixel(wx, 13, wheel)
 				img.set_pixel(wx, 14, wheel)
 
+		Blocks.CHEST:
+			# Wooden chest: a domed lid, iron bands and a gold lock (not a plain box).
+			var clid := _shade(base, 0.14)
+			var cband := _shade(base, -0.5)
+			for y in range(0, 6):
+				for x in range(S):
+					img.set_pixel(x, y, clid)
+			for x in range(S):
+				img.set_pixel(x, 0, _shade(clid, 0.2))
+				img.set_pixel(x, 6, cband)
+			for cbx: int in [3, 12]:
+				for y in range(S):
+					img.set_pixel(cbx, y, cband)
+			for y in range(7, 11):
+				for x in range(7, 10):
+					img.set_pixel(x, y, Color("#ffd24a"))
+			img.set_pixel(8, 10, Color("#2a1c08"))
+		Blocks.FURNACE:
+			# Stone furnace with a glowing arched mouth.
+			for y in range(7, 14):
+				for x in range(4, 12):
+					img.set_pixel(x, y, Color("#15100c"))
+			for y in range(9, 14):
+				var fw := y - 8
+				for x in range(8 - fw, 8 + fw):
+					if x >= 4 and x < 12:
+						img.set_pixel(x, y, Color(2.4, 1.3, 0.4).lerp(Color(2.8, 0.7, 0.18), float(13 - y) / 5.0))
+			for x in range(S):
+				img.set_pixel(x, 0, _shade(base, 0.2))
+		Blocks.ANVIL:
+			# Iron anvil: a heavy top face, a narrow waist and a base.
+			var alite := _shade(base, 0.28)
+			var adark := _shade(base, -0.3)
+			for x in range(2, 15):
+				img.set_pixel(x, 4, base); img.set_pixel(x, 5, adark)
+			for x in range(2, 6):
+				img.set_pixel(x, 4, alite)
+			for y in range(6, 9):
+				for x in range(6, 10):
+					img.set_pixel(x, y, adark)
+			for x in range(3, 13):
+				img.set_pixel(x, 11, base); img.set_pixel(x, 12, adark)
+		Blocks.WORKBENCH:
+			# Workbench: a plank worktop on legs, with a saw resting on it.
+			var wdark := _shade(base, -0.32)
+			for x in range(S):
+				img.set_pixel(x, 5, base); img.set_pixel(x, 6, base)
+				img.set_pixel(x, 4, _shade(base, 0.2))
+			for lx: int in [3, 12]:
+				for y in range(7, S):
+					img.set_pixel(lx, y, wdark)
+			for sx in range(4, 12):
+				img.set_pixel(sx, 3 - (sx - 4) / 3, Color("#cfd6dd"))   # saw blade
+			img.set_pixel(4, 3, Color("#7f6a4a"))
+		Blocks.ALCHEMY_TABLE:
+			# Alchemy table: a dark bench bearing a glowing purple flask.
+			for x in range(S):
+				img.set_pixel(x, 9, _shade(base, -0.2)); img.set_pixel(x, 10, _shade(base, -0.35))
+			for lx: int in [3, 12]:
+				for y in range(11, S):
+					img.set_pixel(lx, y, _shade(base, -0.45))
+			for fy in range(4, 9):
+				for fx in range(6, 11):
+					if absi(fx - 8) + absi(fy - 6) <= 3:
+						img.set_pixel(fx, fy, Color("#b07cff"))   # bubbling flask
+			img.set_pixel(7, 4, Color(0.95, 0.9, 1.0, 0.8))      # glass shine
+		Blocks.LIFE_CRYSTAL:
+			# A faceted life crystal (the emissive pass adds its red glow).
+			for y in range(S):
+				for x in range(S):
+					var dd := absi(x - 8) + absi(y - 8)
+					if dd <= 6:
+						img.set_pixel(x, y, base if dd > 2 else _shade(base, 0.3))
+			img.set_pixel(6, 6, Color(1, 0.8, 0.88))
+
 	# Ore speckles: vein blobs in the ore colour + a couple of bright glints.
 	if is_ore:
 		var ore_col := Blocks.get_color(block_id)

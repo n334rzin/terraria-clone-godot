@@ -336,7 +336,7 @@ func _make_icon(id: String) -> Texture2D:
 	elif def.has("slot"):     # armour / accessory → a worn-gear silhouette
 		_draw_armor(str(def.get("slot", "")), img, col, bg, lite)
 	elif type == TYPE_BLOCK or type == TYPE_LIGHT:
-		_draw_cube(img, col, bg, lite)
+		_draw_block(id, img, col, bg, lite)
 	elif type == TYPE_CONSUMABLE:
 		_draw_potion(img, col, bg, lite)
 	elif id == "coin":
@@ -442,6 +442,96 @@ func _draw_cube(img: Image, col: Color, bg: Color, lite: Color) -> void:
 	_rect(img, 6, 9, 21, 4, lite)                # top light band
 	_rect(img, 6, 23, 21, 4, bg)                 # bottom shadow
 	_rect(img, 23, 9, 4, 18, bg.lerp(col, 0.5))  # right side
+
+
+## Material-distinct block icon: a shaded cube base + a per-material surface, so
+## wood / stone / sand / dirt / etc. read as themselves instead of identical cubes.
+func _draw_block(id: String, img: Image, col: Color, bg: Color, lite: Color) -> void:
+	if id == "leaves":
+		_block_leaves(img, col, lite)
+		return
+	_draw_cube(img, col, bg, lite)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(id)
+	var dk := col.darkened(0.34)
+	var dk2 := col.darkened(0.55)
+	var lt := col.lightened(0.32)
+	match id:
+		"wood":                                   # vertical grain + a knot (raw log)
+			for gx: int in [9, 13, 17, 21, 25]:
+				for y in range(13, 24):
+					_setp(img, gx, y, dk)
+			_disc(img, 15, 18, 2, dk2)
+			_disc(img, 15, 18, 1, dk)
+		"plank":                                  # horizontal boards + nail studs
+			for sy: int in [13, 18, 23]:
+				for x in range(6, 27):
+					_setp(img, x, sy, dk)
+			for nx: int in [9, 23]:
+				_setp(img, nx, 15, dk2)
+				_setp(img, nx, 21, dk2)
+		"stone":                                  # cracks + mica flecks
+			_icrack(img, rng, 11, 14, dk2, 6)
+			_icrack(img, rng, 19, 17, dk2, 5)
+			for _i in range(6):
+				_setp(img, rng.randi_range(8, 25), rng.randi_range(11, 24), lt)
+		"dirt":                                   # pebbles + specks
+			for _i in range(8):
+				_disc(img, rng.randi_range(8, 24), rng.randi_range(12, 24), 1, dk)
+			for _i in range(3):
+				_setp(img, rng.randi_range(8, 24), rng.randi_range(12, 24), lt)
+		"grass":                                  # green sod cap + blades
+			_rect(img, 6, 9, 21, 4, Color("#5c8038"))
+			_rect(img, 6, 9, 21, 1, Color("#76a850"))
+			for x in range(6, 27, 2):
+				for k in range(rng.randi_range(1, 3)):
+					_setp(img, x, 8 - k, Color("#6fa048"))
+		"sand":                                   # fine grain speckle
+			for _i in range(16):
+				_setp(img, rng.randi_range(7, 25), rng.randi_range(11, 24), dk if rng.randf() < 0.5 else lt)
+		"obsidian":                               # violet facets + glossy sheen
+			for _i in range(4):
+				var ox := rng.randi_range(8, 21)
+				var oy := rng.randi_range(11, 21)
+				_tline(img, ox, oy, ox + 3, oy + 4, 1, Color("#6a3aa0"))
+			_tline(img, 10, 12, 19, 22, 1, Color(0.78, 0.78, 0.95, 0.7))
+		"ash":                                    # soot + glowing embers
+			for _i in range(9):
+				_setp(img, rng.randi_range(7, 25), rng.randi_range(11, 24), dk2)
+			_setp(img, 12, 19, Color("#ff6a14"))
+			_setp(img, 20, 15, Color("#ff8a2a"))
+		"hellstone":                              # glowing molten cracks
+			_icrack(img, rng, 11, 13, Color(1.0, 0.6, 0.15), 6)
+			_icrack(img, rng, 18, 18, Color(1.0, 0.4, 0.1), 5)
+		_:
+			pass                                  # any other block: the plain shaded cube
+
+
+## A small jagged crack/vein stroke for block-icon detail.
+func _icrack(img: Image, rng: RandomNumberGenerator, x: int, y: int, c: Color, steps: int) -> void:
+	var cx := x
+	var cy := y
+	for _s in range(steps):
+		_setp(img, cx, cy, c)
+		cx += rng.randi_range(-1, 1)
+		cy += rng.randi_range(0, 1)
+
+
+## A rounded leafy clump (not a cube) for the leaves block.
+func _block_leaves(img: Image, col: Color, lite: Color) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+	for y in range(7, 27):
+		for x in range(6, 27):
+			var dx := float(x - 16)
+			var dy := float(y - 17)
+			if dx * dx + dy * dy * 1.1 <= 95.0:
+				var r := rng.randf()
+				if r < 0.12:
+					continue                      # gaps between leaves
+				_setp(img, x, y, lite if r < 0.34 else col)
+	_disc(img, 12, 21, 2, col.darkened(0.25))
+	_disc(img, 21, 13, 2, col.darkened(0.2))
 
 func _draw_potion(img: Image, col: Color, bg: Color, lite: Color) -> void:
 	_disc(img, 16, 21, 9, col)                   # liquid bulb
