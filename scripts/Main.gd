@@ -54,6 +54,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "ending":
 		_run_ending(args)
 		return
+	if args.size() > 0 and args[0] == "structure":
+		_run_structure(args)
+		return
 	_show_menu()
 
 
@@ -394,6 +397,43 @@ func _run_caves(args: Array) -> void:
 	var path := dir + "/caves.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("CAVES seed=%d depth=%d -> %s" % [seed_v, ddepth, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Structure showcase — locates the nearest generated abandoned-house ruin to spawn,
+## teleports there in daylight and captures it, so the worldgen structures can be
+## reviewed visually. Run WITHOUT --headless:  -- structure [seed]
+func _run_structure(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var bs := Blocks.BLOCK_SIZE
+	var spawn_bx := int(player.global_position.x / bs)
+	var center: Vector2i = cm._structures.nearest_house_center(spawn_bx)
+	if center.x < 0:
+		print("STRUCTURE: no house found near spawn (seed %d)" % seed_v)
+		get_tree().quit()
+		return
+	# Stand just inside the ruin so the chunks around it generate + paint.
+	player.global_position = Vector2(center.x * bs + 8, (center.y - 3) * bs)
+	player.velocity = Vector2.ZERO
+	await _settle(34)
+	if _world._camera:
+		_world._camera.zoom = Vector2(1.5, 1.5)
+		_world._camera.position_smoothing_enabled = false
+	# Clean architectural shot: hide the HUD + the S.A.M. companion/prompt clutter.
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
+	await _settle(26)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir + "/structure.png"
+	get_viewport().get_texture().get_image().save_png(path)
+	print("STRUCTURE seed=%d -> house (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
 	get_tree().quit()
 
 

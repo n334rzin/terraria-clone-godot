@@ -15,10 +15,14 @@ extends Node
 const CHUNK_SIZE      := WorldGenerator.CHUNK_SIZE
 const RENDER_DISTANCE := 4       # chunks in each direction
 
+# Worldgen structures (ruins/labs/…). Preloaded (not by class_name) for CLI safety.
+const StructureGen := preload("res://scripts/StructureGenerator.gd")
+
 # ── Node references ───────────────────────────────────────────────────────────
 var _tilemap     : TileMap
 var _tileset     : TileSet
 var _generator   : WorldGenerator
+var _structures  : StructureGen
 
 # ── Data caches ───────────────────────────────────────────────────────────────
 # chunk world-coord → PackedByteArray
@@ -89,6 +93,7 @@ const _FULL_POLY := [
 
 func _init(generator: WorldGenerator) -> void:
 	_generator = generator
+	_structures = StructureGen.new(generator)
 
 
 func _ready() -> void:
@@ -1030,6 +1035,7 @@ func _generate_chunk(cp: Vector2i) -> void:
 	_generator.place_pots(cp, chunk_data)       # --- ADDED: World & Exploration wave ---
 	_generator.place_data_terminals(cp, chunk_data)   # --- ADDED: O Eco de Core-9 wave ---
 	_generator.place_crystals(cp, chunk_data)         # --- ADDED: glowing crystal caves ---
+	_apply_structures(cp, chunk_data)                 # --- ADDED: worldgen structures ---
 	_data[cp] = chunk_data
 	# Re-apply any saved player changes that fall inside this chunk
 	if not changes.is_empty():
@@ -1092,6 +1098,23 @@ func _maybe_place_life_crystal(cp: Vector2i, data: PackedByteArray) -> void:
 		if here == Blocks.AIR and Blocks.is_solid(below):
 			data[ly * CHUNK_SIZE + lx] = Blocks.LIFE_CRYSTAL
 			return
+
+
+# --- ADDED: worldgen structures ---
+## Stamps any generated structures (abandoned-house ruins, future labs/mines) that
+## overlap this chunk into `data`, then applies their furnishings: wood backing
+## behind the interior + loot-filled chests (each handled by the cell's home chunk
+## so a multi-chunk structure isn't double-counted). Runs BEFORE saved player edits
+## are re-applied, so mined/placed blocks always win over the structure.
+func _apply_structures(cp: Vector2i, data: PackedByteArray) -> void:
+	var res := _structures.stamp_chunk(cp, data)
+	var walls: Array = res["walls"]
+	for w: Vector3i in walls:
+		set_wall_at(w.x, w.y, w.z)
+	var chests: Array = res["chests"]
+	for c: Vector2i in chests:
+		if not changes.has(c):
+			Events.loot_chest.emit(c)
 
 
 func _paint_chunk(cp: Vector2i) -> void:

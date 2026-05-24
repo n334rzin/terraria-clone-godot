@@ -95,6 +95,11 @@ func get_surface_row(bx: int) -> int:
 	return _surface_row_at(bx)
 
 
+## World seed accessor (used by StructureGenerator so structures share the seed).
+func get_seed() -> int:
+	return _seed
+
+
 ## Returns a PackedByteArray of size CHUNK_SIZE*CHUNK_SIZE with block IDs.
 ## chunk_pos is in chunk coordinates (not block coordinates).
 func generate_chunk(chunk_pos: Vector2i) -> PackedByteArray:
