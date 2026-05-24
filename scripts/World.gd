@@ -94,7 +94,8 @@ func save_game() -> void:
 
 	var data := {
 		"seed": Progression.world_seed,
-		"player": { "x": _player.global_position.x, "y": _player.global_position.y, "hp": _player.hp },
+		"player": { "x": _player.global_position.x, "y": _player.global_position.y, "hp": _player.hp,
+			"base_max_hp": _player.base_max_hp, "max_mana": _player.max_mana, "mana": _player.mana },
 		"selected": _inventory.selected,
 		"inventory": inv,
 		"equipment": _equipment.worn.duplicate(),
@@ -160,7 +161,13 @@ func apply_save(data: Dictionary) -> void:
 
 	var p: Dictionary = data.get("player", {})
 	_player.global_position = Vector2(float(p.get("x", _spawn_pos.x)), float(p.get("y", _spawn_pos.y)))
-	_player.hp = int(p.get("hp", _player.effective_max_hp()))
+	# Restore permanent HP/mana upgrades (Life/Mana Crystals) BEFORE clamping, so the
+	# saved HP/mana are bounded by the correct restored maxima (they used to be dropped,
+	# losing crystal upgrades, and HP wasn't clamped to the current max).
+	_player.base_max_hp = int(p.get("base_max_hp", _player.base_max_hp))
+	_player.max_mana    = int(p.get("max_mana", _player.max_mana))
+	_player.hp   = mini(int(p.get("hp", _player.effective_max_hp())), _player.effective_max_hp())
+	_player.mana = mini(int(p.get("mana", _player.max_mana)), _player.effective_max_mana())
 
 	var pb := Vector2i(floori(_player.global_position.x / BLOCK_SIZE),
 					   floori(_player.global_position.y / BLOCK_SIZE))

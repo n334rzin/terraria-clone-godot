@@ -164,7 +164,8 @@ func _process_anchored(delta: float) -> void:
 	# impulse here you'd just let go and drop. Give the leap directly.
 	if Input.is_action_just_pressed("jump"):
 		detach()
-		_player.velocity.y = Player.JUMP_VELOCITY
+		_player.velocity.y = _player.jump_impulse()   # same height as a normal jump (mount/accessory bonuses)
+		_player._coyote_timer = 0.0                    # this WAS the jump — no free extra jump on landing
 
 
 # ── Draw ─────────────────────────────────────────────────────────────────────

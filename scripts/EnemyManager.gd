@@ -128,9 +128,11 @@ func spawn_boss(boss_id: String) -> void:
 
 
 func _despawn_far() -> void:
+	if player == null or not is_instance_valid(player):
+		return
 	var limit := DESPAWN_BLOCKS * Blocks.BLOCK_SIZE
 	for e in get_tree().get_nodes_in_group("enemies"):
-		if e.global_position.distance_to(player.global_position) > limit:
+		if is_instance_valid(e) and e.global_position.distance_to(player.global_position) > limit:
 			e.queue_free()
 
 

@@ -39,6 +39,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "story":
 		_run_story(args)
 		return
+	if args.size() > 0 and args[0] == "saveload":
+		_run_saveload(args)
+		return
 	if args.size() > 0 and args[0] == "qa":
 		_run_qa(args)
 		return
@@ -1300,6 +1303,33 @@ func _run_story(args: Array) -> void:
 	await get_tree().create_timer(1.6).timeout
 	get_viewport().get_texture().get_image().save_png(dir + "/story_hard.png")
 	print("STORY done act=%d abs=%s" % [act, ProjectSettings.globalize_path(dir)])
+	get_tree().quit()
+
+
+## Save→load round-trip test: mutate permanent upgrades + a block, save, load, and
+## assert they persist (Life Crystal HP, mana, block diff) and HP is clamped.
+func _run_saveload(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	await _settle(20)
+	player.base_max_hp = 180
+	player.max_mana = 60
+	player.mana = 55
+	player.hp = 9999                       # over-max on purpose; load must clamp it
+	var px := int(player.global_position.x / Blocks.BLOCK_SIZE)
+	var py := int(player.global_position.y / Blocks.BLOCK_SIZE) + 3
+	cm.set_block(px, py, Blocks.STONE)     # a player change to persist
+	var changes_before : int = cm.changes.size()
+	_world.save_game()
+	var data: Dictionary = SaveSystem.load_data()
+	_world.apply_save(data)
+	await _settle(10)
+	var emax := player.effective_max_hp()
+	print("SAVELOAD base_max_hp=%d (want 180) max_mana=%d (want 60) mana=%d (<=60) hp=%d (<=%d) changes %d->%d" % [
+		player.base_max_hp, player.max_mana, player.mana, player.hp, emax,
+		changes_before, cm.changes.size()])
 	get_tree().quit()
 
 

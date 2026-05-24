@@ -663,6 +663,10 @@ func _handle_movement(delta: float) -> void:
 func apply_knockback(v: Vector2) -> void:
 	velocity = v
 	_knockback_t = 0.18
+	# Drop any pending jump so a buffered/coyote jump doesn't fire mid-knockback
+	# (a "phantom" hop after being shoved).
+	_jump_buffer = 0.0
+	_coyote_timer = 0.0
 
 
 func _handle_jump(delta: float) -> void:
@@ -673,13 +677,20 @@ func _handle_jump(delta: float) -> void:
 	else:
 		_jump_buffer = maxf(0.0, _jump_buffer - delta)
 	if _jump_buffer > 0.0 and _coyote_timer > 0.0:
-		# --- ADDED: Combat & Classes wave --- accessory jump_bonus (cloud_anklet).
-		var jump_mult := mount_jump_mult
-		if equipment: jump_mult *= (1.0 + equipment.jump_bonus())
-		velocity.y = JUMP_VELOCITY * jump_mult
+		velocity.y = jump_impulse()
 		_coyote_timer = 0.0
 		_jump_buffer = 0.0
 		Events.player_jumped.emit()
+
+
+## Jump velocity with mount + accessory (cloud_anklet) bonuses applied. Shared by the
+## normal jump AND the grappling-hook leap so both reach the same height (the grapple
+## used a raw JUMP_VELOCITY, so equipped players leapt lower off the rope).
+func jump_impulse() -> float:
+	var m := mount_jump_mult
+	if equipment:
+		m *= (1.0 + equipment.jump_bonus())
+	return JUMP_VELOCITY * m
 
 
 func _handle_dash() -> void:

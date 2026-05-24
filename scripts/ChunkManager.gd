@@ -1358,6 +1358,14 @@ func _paint_chunk(cp: Vector2i) -> void:
 
 ## Replace the block-diff and regenerate everything (used when loading a save).
 func reload_with_changes(new_changes: Dictionary) -> void:
+	# Free every live light first — clearing _data/_loaded below skips the per-cell
+	# _unpaint_chunk path, so without this the crystal/lava/block PointLight2Ds from
+	# the previous world would leak (orphaned "ghost" lights) when loading a save.
+	for lights: Dictionary in [_crystal_lights, _lava_lights, _block_lights]:
+		for lt in lights.values():
+			if is_instance_valid(lt):
+				lt.queue_free()
+		lights.clear()
 	changes = new_changes
 	_data.clear()
 	_loaded.clear()

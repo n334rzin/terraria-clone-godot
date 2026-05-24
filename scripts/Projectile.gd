@@ -55,6 +55,8 @@ func _process(dt: float) -> void:
 				return
 	else:
 		for e in get_tree().get_nodes_in_group("enemies"):
+			if not is_instance_valid(e):
+				continue
 			# Scale the hit threshold to the target so big enemies/bosses aren't
 			# passed straight through by a fixed tiny radius.
 			var rad := 14.0

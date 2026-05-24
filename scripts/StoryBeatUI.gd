@@ -92,9 +92,11 @@ func _show_card(title: String, sub: String, title_size: int, accent: Color) -> v
 	_root.modulate.a = 0.0
 	add_child(_root)
 
+	# Light dim only — the card should READ over gameplay, not black it out. A heavy
+	# dim at the very start of a new game felt like the screen was being covered.
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0, 0, 0, 0.45)
+	dim.color = Color(0, 0, 0, 0.18)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(dim)
 
