@@ -300,7 +300,7 @@ func _do_help() -> void:
 		"engineer":
 			if _player.inventory:
 				var gift: String = ["iron_ore", "wire", "coal_ore"][randi() % 3]
-				_player.inventory.add_item(gift, 2)
+				_player.give_item(gift, 2)   # drops overflow if pack is full (no item loss)
 				Events.toast.emit("Engenheira: peguei uns suprimentos pra você.", Color("#ffcc66"))
 		"merchant":
 			_player.heal(18)
@@ -312,7 +312,7 @@ func _do_help() -> void:
 		"arms_dealer":
 			if _player.inventory:
 				var ammo: String = "bullet" if randf() < 0.5 else "wooden_arrow"
-				_player.inventory.add_item(ammo, 5)
+				_player.give_item(ammo, 5)   # drops overflow if pack is full (no item loss)
 				Events.toast.emit("Traficante: munição é por minha conta.", Color("#cce088"))
 		"wizard":
 			if _player.buffs:
@@ -422,9 +422,11 @@ class NPCManager extends Node2D:
 				_build_queue.append(sx)
 		_add_village_decor()
 
-	## Lampposts down the village street: a short WOOD post topped with a torch in the
-	## gap beside each hut, so the settlement is warmly lit and looks tended at night.
-	## Each torch casts a real, chunk-tied light (see ChunkManager block lights).
+	## Lampposts down the village street: a short post topped with a torch in the gap
+	## beside each hut, so the settlement is warmly lit and looks tended at night. The
+	## post uses the NON-SOLID trunk block so it's pure decoration — a solid post here
+	## would snag the player walking the street. Each torch casts a real, chunk-tied
+	## light (see ChunkManager block lights).
 	func _add_village_decor() -> void:
 		if chunk_manager == null:
 			return
@@ -432,8 +434,8 @@ class NPCManager extends Node2D:
 			var lx : int = int(sx) + 5            # in the gap just past the hut's wall
 			var surf : int = generator.get_surface_row(lx)
 			for dy in range(1, 4):
-				chunk_manager.set_block(lx, surf - dy, Blocks.WOOD)   # post
-			chunk_manager.set_block(lx, surf - 4, Blocks.TORCH_BLOCK)  # lamp on top
+				chunk_manager.set_block(lx, surf - dy, Blocks.TREE_TRUNK)  # walk-through post
+			chunk_manager.set_block(lx, surf - 4, Blocks.TORCH_BLOCK)      # lamp on top
 
 	func _spawn_npc(type: String, bx: int) -> NPC:
 		var surf := generator.get_surface_row(bx)
@@ -849,6 +851,20 @@ class NPCManager extends Node2D:
 				actors.append(n.global_position)
 
 		var bs := float(Blocks.BLOCK_SIZE)
+		# Nearest actor distance (tiles) to each DOORWAY, keyed by column. A doorway is
+		# opened/closed as a UNIT: the player's collision origin is its top-left corner,
+		# so when it walks into a door from one side its lower cell can sit just past
+		# DOOR_OPEN_DIST while the upper cell is well inside it. Judging both cells by the
+		# column's CLOSEST cell stops a door from opening on one side only (the bug where
+		# the foot-level cell stayed shut, blocking passage from in→out or out→in).
+		var col_near : Dictionary = {}
+		for cell in _doors:
+			var dcc: Vector2i = cell
+			var center := Vector2((dcc.x + 0.5) * bs, (dcc.y + 0.5) * bs)
+			for ap in actors:
+				var d: float = ap.distance_to(center) / bs   # distance in tiles
+				if not col_near.has(dcc.x) or d < col_near[dcc.x]:
+					col_near[dcc.x] = d
 		var stale : Array = []
 		for cell in _doors:
 			var dc: Vector2i = cell
@@ -858,13 +874,7 @@ class NPCManager extends Node2D:
 				stale.append(dc)
 				continue
 			var is_open: bool = _doors[dc]
-			# Door cell centre in world space.
-			var center := Vector2((dc.x + 0.5) * bs, (dc.y + 0.5) * bs)
-			var nearest := INF
-			for ap in actors:
-				var d: float = ap.distance_to(center) / bs   # distance in tiles
-				if d < nearest:
-					nearest = d
+			var nearest: float = col_near.get(dc.x, INF)
 			if not is_open and nearest <= DOOR_OPEN_DIST:
 				chunk_manager.set_block(dc.x, dc.y, Blocks.DOOR_OPEN)
 				_doors[dc] = true

@@ -43,7 +43,13 @@ func _process(dt: float) -> void:
 
 	if hostile:
 		for p in get_tree().get_nodes_in_group("player"):
-			if not p.is_dead and p.global_position.distance_to(global_position) < 16.0:
+			if p.is_dead:
+				continue
+			# Test against the player's actual body box (origin is its TOP-LEFT corner,
+			# W×H), not a small circle from that corner — a fixed 16px radius missed the
+			# legs/feet, so shots could pass straight through the lower body.
+			var lp: Vector2 = global_position - p.global_position
+			if lp.x > -4.0 and lp.x < Player.W + 4.0 and lp.y > -4.0 and lp.y < Player.H + 4.0:
 				p.take_damage(damage)
 				_impact()
 				return

@@ -27,6 +27,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "walk":
 		_run_walk(args)
 		return
+	if args.size() > 0 and args[0] == "doors":
+		_run_doors(args)
+		return
 	if args.size() > 0 and args[0] == "qa":
 		_run_qa(args)
 		return
@@ -148,14 +151,41 @@ func _run_village(args: Array) -> void:
 	if _world._inventory:
 		_world._inventory.add_item("coin", 100)
 		_world._inventory.add_item("bow", 1)
-	await _settle(90)   # let the huts finish building
+	# Real-time wait: the villagers raise queued huts one per 0.35s, and the harness
+	# runs uncapped (~300fps), so a frame-count settle finishes BEFORE the last queued
+	# hut is built and would report it as a false "invalid". A wall-clock wait lets the
+	# whole build queue drain first.
+	await _settle(8)
+	await get_tree().create_timer(1.5).timeout   # let the queued huts finish building
 	var npcs = _world._npcs
 	print("VILLAGE | mgr.player=%s coins=%d boss=%d mined=%d" % [
 		str(npcs.player != null), player.inventory.count_item("coin"),
 		Progression.boss_count, Progression.blocks_mined])
 	print("VILLAGE | slots=%s center=%d" % [str(npcs._house_slots), npcs._center_bx])
+	var cm0 = _world._chunk_manager
+	var gen0 = _world._generator
 	for sx in npcs._house_slots:
-		print("VILLAGE |   slot %d valid_house=%s" % [int(sx), str(npcs.is_valid_house(int(sx)))])
+		var ok : bool = npcs.is_valid_house(int(sx))
+		print("VILLAGE |   slot %d valid_house=%s" % [int(sx), str(ok)])
+		if not ok:
+			# Dump the block grid so we can SEE why the room fails (missing wall, gap,
+			# unbuilt = chunk not loaded, etc.). '.'=air D=door W=window #=plank w=wood
+			# ^=roof T=torch +=other-solid ,=other-nonsolid
+			var s0 : int = int(gen0.get_surface_row(int(sx)))
+			for ry in range(s0 - 7, s0 + 2):
+				var line := ""
+				for rx in range(int(sx) - 7, int(sx) + 8):
+					var b : int = cm0.get_block(rx, ry)
+					match b:
+						Blocks.AIR: line += "."
+						Blocks.DOOR_CLOSED, Blocks.DOOR_OPEN: line += "D"
+						Blocks.WINDOW: line += "W"
+						Blocks.PLANK: line += "#"
+						Blocks.WOOD: line += "w"
+						Blocks.ROOF: line += "^"
+						Blocks.TORCH_BLOCK: line += "T"
+						_: line += ("+" if Blocks.is_solid(b) else ",")
+				print("VILLAGE |     %d %s" % [ry, line])
 	for t in npcs.ARRIVALS:
 		print("VILLAGE |   arrival '%s' cond=%s" % [str(t), str(npcs._condition_met(str(t)))])
 	print("VILLAGE | find_open_house=%d" % npcs._find_open_house())
@@ -1094,6 +1124,79 @@ func _run_walk(args: Array) -> void:
 	var dist_blocks := int((player.global_position.x - start_x) / bs)
 	print("WALK done frames=%d saved=%d dist=%d blocks snags=%d abs=%s" % [
 		fi, saved, dist_blocks, snags, ProjectSettings.globalize_path(dir)])
+	get_tree().quit()
+
+
+## Door QA: for every hut doorway, parks the villagers far away (so only the player
+## drives the door), then walks the player INTO the closed door from each side and
+## checks whether it actually passed through. Reproduces the reported "opens from one
+## side only" bug per door + direction. Run WITHOUT --headless:  -- doors [seed]
+func _run_doors(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0
+	var player = _world.get_player()
+	var npcs = _world._npcs
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	player.hp = 100000
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.6, 2.6)
+	var dir := "user://shots/doors"
+	DirAccess.make_dir_recursive_absolute(dir)
+	await get_tree().create_timer(2.0).timeout   # let every hut (incl. queued) build
+	await _settle(8)
+	# Park villagers far away so ONLY the player's proximity drives the doors — an NPC
+	# loitering by a door would hold it open and mask the bug.
+	for n in get_tree().get_nodes_in_group("npcs"):
+		if is_instance_valid(n):
+			n.global_position = Vector2(-100000.0, 0.0)
+	# Group door cells into doorways by column.
+	var cols : Dictionary = {}
+	for cell in npcs._doors:
+		var c: Vector2i = cell
+		if not cols.has(c.x):
+			cols[c.x] = []
+		cols[c.x].append(c.y)
+	var tested := 0
+	var fails := 0
+	var saved := 0
+	for col in cols:
+		var rows: Array = cols[col]
+		rows.sort()
+		var floor_y : int = int(rows[rows.size() - 1]) + 1
+		for d in [1, -1]:    # 1 = approach from the LEFT, -1 = from the RIGHT
+			tested += 1
+			for ry in rows:                                  # reset doorway shut
+				cm.set_block(col, int(ry), Blocks.DOOR_CLOSED)
+				npcs._doors[Vector2i(col, int(ry))] = false
+			# Stand the player flush against the door from this side (as close as the
+			# 12-wide collision box gets when you walk into it), feet on the ACTUAL ground
+			# at that side (so it doesn't fall when the outside terrain is a step lower) —
+			# no input, so it stays put and the door manager judges that exact position.
+			var adj_col : int = (col - 1) if d == 1 else (col + 1)
+			var stand_row : int = gen.get_surface_row(adj_col)
+			var px : float = (col * bs - 12.0) if d == 1 else float((col + 1) * bs)
+			player.global_position = Vector2(px, stand_row * bs - 24.0)
+			player.velocity = Vector2.ZERO
+			_release("move_left"); _release("move_right")
+			await get_tree().create_timer(0.5).timeout      # several door ticks
+			var opened := true
+			var shut := ""
+			for ry in rows:
+				if cm.get_block(col, int(ry)) != Blocks.DOOR_OPEN:
+					opened = false
+					shut += str(int(ry)) + " "
+			if not opened:
+				fails += 1
+			print("DOORS col=%d side=%s opened=%s stillShut=[%s]" % [
+				col, ("LEFT" if d == 1 else "RIGHT"), str(opened), shut.strip_edges()])
+			get_viewport().get_texture().get_image().save_png("%s/door_%d_%s.png" % [
+				dir, col, ("L" if d == 1 else "R")])
+			saved += 1
+	print("DOORS done tested=%d fails=%d saved=%d abs=%s" % [
+		tested, fails, saved, ProjectSettings.globalize_path(dir)])
 	get_tree().quit()
 
 

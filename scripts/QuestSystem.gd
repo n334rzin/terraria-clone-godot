@@ -232,8 +232,14 @@ func _complete() -> void:
 	if _current().get("objective", {}).get("type", "") == "kill":
 		_kill_baseline = _kills_total
 	var reward: Dictionary = q.get("reward", {})
+	# Grant through the player so a full pack drops the overflow instead of eating the
+	# reward; fall back to a plain add if the player node isn't reachable.
+	var pl = get_tree().get_first_node_in_group("player")
 	for entry in reward.get("items", []):
-		_inventory.add_item(entry[0], entry[1])
+		if pl != null and pl.has_method("give_item"):
+			pl.give_item(entry[0], int(entry[1]))
+		else:
+			_inventory.add_item(entry[0], int(entry[1]))
 	add_xp(int(reward.get("xp", 0)))
 	Events.toast.emit("Missão completa: " + q["title"], Color("#88ff88"))
 	_emit_quest()

@@ -1072,6 +1072,17 @@ func heal(amount: int) -> void:
 	Events.player_hp_changed.emit(hp, effective_max_hp())
 
 
+## Grants an item, dropping any overflow at the player's feet so a full pack never
+## silently eats a reward/gift/purchase. Use this for "free" grants (quest rewards,
+## NPC gifts) instead of inventory.add_item, whose overflow would otherwise vanish.
+func give_item(id: String, count: int) -> void:
+	if inventory == null or id == "" or count <= 0:
+		return
+	var leftover := inventory.add_item(id, count)
+	if leftover > 0 and _drop_manager != null:
+		_drop_manager.spawn(id, leftover, global_position + Vector2(W * 0.5, H * 0.5))
+
+
 func respawn(spawn_pos: Vector2) -> void:
 	hp       = effective_max_hp()
 	is_dead  = false

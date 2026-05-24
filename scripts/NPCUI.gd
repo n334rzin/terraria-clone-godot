@@ -269,7 +269,12 @@ func _buy(item_id: String, price: int) -> void:
 	if _inventory.count_item("coin") < price:
 		return
 	_inventory.remove_item("coin", price)
-	_inventory.add_item(item_id, 1)
+	# If the pack is full the item won't fit — refund the coins instead of charging
+	# the player for an item that silently vanishes.
+	if _inventory.add_item(item_id, 1) > 0:
+		_inventory.add_item("coin", price)
+		Events.toast.emit("Inventário cheio!", Color("#ffaa44"))
+		return
 	Progression.add_reputation(1)
 	var ntype: String = _current_npc.npc_type if _current_npc else ""
 	Events.shop_transaction.emit(ntype, item_id, -price)
