@@ -84,6 +84,9 @@ const ATTACK_REACH := 30.0
 const W := 12
 const H := 24
 const SPRITE_H := 34.0   # on-screen height of the character art
+# Preloaded (not referenced by global class_name) so it resolves in headless CLI
+# runs too, where a newly-added class_name isn't in the global class cache yet.
+const HERO_SPRITE := preload("res://scripts/HeroSprite.gd")
 
 var _sprite     : AnimatedSprite2D
 var _use_sprite : bool = false
@@ -119,7 +122,7 @@ func _ready() -> void:
 
 
 func _setup_sprite() -> void:
-	var parts := CharacterComposer.compose(Appearance.sel)
+	var parts := HERO_SPRITE.compose()
 	if parts.is_empty():
 		return   # fall back to procedural drawing
 	# Soft ground shadow under the feet (added first, so it draws behind the body).
@@ -182,7 +185,7 @@ func _rebuild_frames(parts: Dictionary) -> void:
 func _on_appearance_changed() -> void:
 	if not _use_sprite:
 		return
-	var parts := CharacterComposer.compose(Appearance.sel)
+	var parts := HERO_SPRITE.compose()
 	if parts.is_empty():
 		return
 	var current := _sprite.animation
