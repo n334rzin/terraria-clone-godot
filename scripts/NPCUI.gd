@@ -21,8 +21,20 @@ var _inventory  : Inventory
 
 var _root       : Control
 var _name_label : Label
+var _role_label : Label
+var _portrait   : ColorRect
 var _line_label : Label
 var _rep_label  : Label
+
+# Trade subtitle per NPC type — gives the shop header some personality.
+const ROLE_DESC := {
+	"guide": "Conselheiro da colônia",
+	"merchant": "Comércio & suprimentos",
+	"nurse": "Cuidados & poções",
+	"arms_dealer": "Armas & munição",
+	"engineer": "Mecânica & ferramentas",
+	"wizard": "Arcano & cristais",
+}
 var _shop_list  : VBoxContainer
 var _current_npc : NPC
 var _tab        : String = "buy"   # "buy" | "sell"
@@ -101,28 +113,63 @@ func _build() -> void:
 
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.custom_minimum_size = Vector2(460, 420)
-	panel.position = Vector2(-230, -210)
+	panel.custom_minimum_size = Vector2(480, 440)
+	panel.position = Vector2(-240, -220)
+	# Framed, shadowed panel (matches the inventory) instead of the flat default.
+	var pst := StyleBoxFlat.new()
+	pst.bg_color = Color(0.07, 0.08, 0.12, 0.985)
+	pst.set_corner_radius_all(14)
+	pst.set_border_width_all(2)
+	pst.border_color = Color(0.42, 0.58, 0.9, 0.55)
+	pst.set_content_margin_all(18)
+	pst.shadow_color = Color(0, 0, 0, 0.5)
+	pst.shadow_size = 10
+	panel.add_theme_stylebox_override("panel", pst)
 	_root.add_child(panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 10)
 	panel.add_child(vbox)
 
+	# Header: a colour "portrait" swatch + the NPC's name and trade.
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 12)
+	vbox.add_child(header)
+	_portrait = ColorRect.new()
+	_portrait.custom_minimum_size = Vector2(46, 46)
+	header.add_child(_framed_portrait(_portrait))
+	var head_txt := VBoxContainer.new()
+	head_txt.add_theme_constant_override("separation", 1)
+	head_txt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(head_txt)
 	_name_label = Label.new()
-	_name_label.add_theme_font_size_override("font_size", 20)
+	_name_label.add_theme_font_size_override("font_size", 22)
 	_name_label.add_theme_color_override("font_color", Color("#ffe566"))
-	vbox.add_child(_name_label)
+	head_txt.add_child(_name_label)
+	_role_label = Label.new()
+	_role_label.add_theme_font_size_override("font_size", 12)
+	_role_label.add_theme_color_override("font_color", Color("#9fb3cc"))
+	head_txt.add_child(_role_label)
 
+	# Dialogue quote in a subtle inset box so it reads as the NPC speaking.
+	var quote := PanelContainer.new()
+	var qst := StyleBoxFlat.new()
+	qst.bg_color = Color(0.10, 0.12, 0.18, 0.92)
+	qst.set_corner_radius_all(8)
+	qst.set_content_margin_all(10)
+	qst.set_border_width_all(1)
+	qst.border_color = Color(0.3, 0.4, 0.6, 0.4)
+	quote.add_theme_stylebox_override("panel", qst)
+	vbox.add_child(quote)
 	_line_label = Label.new()
 	_line_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_line_label.custom_minimum_size = Vector2(440, 0)
+	_line_label.custom_minimum_size = Vector2(420, 0)
 	_line_label.add_theme_color_override("font_color", Color("#dde6ff"))
-	vbox.add_child(_line_label)
+	quote.add_child(_line_label)
 
 	_rep_label = Label.new()
 	_rep_label.add_theme_font_size_override("font_size", 12)
-	_rep_label.add_theme_color_override("font_color", Color("#aaccaa"))
+	_rep_label.add_theme_color_override("font_color", Color("#ffe0a0"))
 	vbox.add_child(_rep_label)
 
 	# Buy / Sell tab buttons (hidden for the Nurse).
@@ -164,7 +211,10 @@ func _refresh() -> void:
 	if _current_npc == null:
 		return
 	_name_label.text = _current_npc.npc_name
-	_rep_label.text = "Reputação: %d   |   Moedas: %d" % [Progression.reputation, _inventory.count_item("coin")]
+	_role_label.text = ROLE_DESC.get(_current_npc.npc_type, "Aldeão")
+	if _portrait:
+		_portrait.color = _current_npc._color
+	_rep_label.text = "Moedas: %d     ·     Reputação: %d" % [_inventory.count_item("coin"), Progression.reputation]
 
 	for c in _shop_list.get_children():
 		c.queue_free()
@@ -186,11 +236,39 @@ func _refresh() -> void:
 		_build_buy_list()
 
 
+## Wraps the colour swatch in a bordered frame so it reads as a little portrait.
+func _framed_portrait(swatch: ColorRect) -> PanelContainer:
+	var pc := PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.04, 0.05, 0.08, 1.0)
+	st.set_corner_radius_all(8)
+	st.set_border_width_all(2)
+	st.border_color = Color(0.5, 0.62, 0.9, 0.7)
+	st.set_content_margin_all(3)
+	pc.add_theme_stylebox_override("panel", st)
+	swatch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	swatch.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pc.add_child(swatch)
+	return pc
+
+
+## Tab styling: the active tab gets a bright filled chip, the inactive one a dim one.
+func _style_tab(btn: Button, active: bool) -> void:
+	var s := StyleBoxFlat.new()
+	s.set_corner_radius_all(6)
+	s.set_content_margin_all(6)
+	s.bg_color = Color(0.20, 0.30, 0.52, 0.95) if active else Color(0.10, 0.12, 0.18, 0.9)
+	s.set_border_width_all(2 if active else 1)
+	s.border_color = Color("#ffe566") if active else Color(0.4, 0.5, 0.7, 0.4)
+	btn.add_theme_stylebox_override("normal", s)
+	btn.add_theme_stylebox_override("hover", s)
+	btn.add_theme_stylebox_override("pressed", s)
+	btn.add_theme_color_override("font_color", Color("#fff3c0") if active else Color("#aab6cc"))
+
+
 func _highlight_tabs() -> void:
-	var on := Color("#ffe566")
-	var off := Color("#cccccc")
-	_buy_btn.add_theme_color_override("font_color", on if _tab == "buy" else off)
-	_sell_btn.add_theme_color_override("font_color", on if _tab == "sell" else off)
+	_style_tab(_buy_btn, _tab == "buy")
+	_style_tab(_sell_btn, _tab == "sell")
 
 
 func _build_buy_list() -> void:
