@@ -85,12 +85,14 @@ func _open(pos: Vector2i) -> void:
 	_is_open = true
 	_storage.ensure(pos)
 	_root.visible = true
+	Events.set_modal(self, true)   # block world interaction behind the panel
 	_refresh()
 
 
 func _close() -> void:
 	_is_open = false
 	_root.visible = false
+	Events.set_modal(self, false)
 
 
 # ── UI ────────────────────────────────────────────────────────────────────────

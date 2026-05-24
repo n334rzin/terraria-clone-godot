@@ -53,6 +53,7 @@ var _hotbar       : HBoxContainer
 var _slot_panels  : Array = []   # Panel
 var _slot_icons   : Array = []   # TextureRect
 var _slot_counts  : Array = []   # Label
+var _item_name    : Label        # selected item name, shown above the hotbar (Terraria-style)
 
 # Low-health vignette (red pulse when critically wounded)
 var _low_vig      : TextureRect
@@ -243,6 +244,22 @@ func _build_hotbar() -> void:
 		_slot_icons.append(icon)
 		_slot_counts.append(cnt)
 
+	# Selected-item name floating just above the hotbar — a Terraria touch so you can
+	# always read what you're holding; it gives a soft pop when you switch slots.
+	_item_name = Label.new()
+	_item_name.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_item_name.custom_minimum_size = Vector2(360, 0)
+	_item_name.position = Vector2(-180, -SLOT_SIZE - 14 - 30)
+	_item_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_item_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if _font != null:
+		_item_name.add_theme_font_override("font", _font)
+	_item_name.add_theme_font_size_override("font_size", 20)
+	_item_name.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_item_name.add_theme_constant_override("outline_size", 4)
+	_item_name.pivot_offset = Vector2(180, 12)   # centre pivot so the pop scales in place
+	add_child(_item_name)
+
 
 func _build_labels() -> void:
 	# Top-right column: depth, level/XP, quest tracker — framed for legibility.
@@ -383,7 +400,7 @@ func _connect_events() -> void:
 	Events.oxygen_changed.connect(_on_oxygen_changed)
 	Events.player_depth_changed.connect(_on_depth_changed)
 	Events.inventory_changed.connect(_refresh_hotbar)
-	Events.selected_slot_changed.connect(func(_i): _refresh_hotbar())
+	Events.selected_slot_changed.connect(func(_i): _refresh_hotbar(); _pop_item_name())
 	if not Events.toast.is_connected(_on_toast):
 		Events.toast.connect(_on_toast)
 	Events.buffs_changed.connect(_on_buffs_changed)
@@ -544,6 +561,27 @@ func _refresh_hotbar() -> void:
 			icon.texture = Items.get_icon(slot["id"])
 			cnt.text     = str(slot["count"]) if slot["count"] > 1 else ""
 		_style_slot(_slot_panels[i], i == _inventory.selected, slot["id"])
+	_refresh_item_name()
+
+
+## Shows the currently-selected item's name above the hotbar, tinted by its rarity.
+func _refresh_item_name() -> void:
+	if _item_name == null or _inventory == null:
+		return
+	var id: String = _inventory.get_slot(_inventory.selected)["id"]
+	if id == "":
+		_item_name.text = ""
+		return
+	_item_name.text = Items.item_name(id)
+	_item_name.add_theme_color_override("font_color", Items.rarity_color(id))
+
+
+## A quick scale pop when the selection changes, so the readout feels responsive.
+func _pop_item_name() -> void:
+	if _item_name == null or _item_name.text == "":
+		return
+	_item_name.scale = Vector2(1.18, 1.18)
+	create_tween().tween_property(_item_name, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _style_slot(panel: Panel, selected: bool, item_id: String) -> void:

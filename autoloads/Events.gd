@@ -3,6 +3,12 @@
 ## This decouples e.g. World from HUD — World emits, HUD listens.
 extends Node
 
+
+func _ready() -> void:
+	# Start every run with a clean modal-UI state so a panel left registered when
+	# the previous World was torn down can't block input in the new game.
+	game_started.connect(func(_seed: int): _modal_panels.clear())
+
 # ── Player ────────────────────────────────────────────────────────────────────
 signal player_hp_changed(current: int, maximum: int)
 # --- ADDED: progression --- mana resource changes (current, max)
@@ -84,3 +90,29 @@ signal game_resumed
 signal game_over
 signal game_won
 signal quit_to_menu
+
+
+# ── Modal UI state ────────────────────────────────────────────────────────────
+# Fullscreen panels that DON'T pause the tree (inventory, chest, NPC shop) register
+# themselves here while open. The Player polls Input directly every physics frame,
+# so a Control merely consuming the click does NOT stop mining/placing/attacking in
+# the world behind the panel — those systems must consult is_modal_open() instead.
+var _modal_panels: Dictionary = {}   # instance_id -> true, per currently-open panel
+
+
+## Register/unregister a non-pausing modal panel as it opens/closes. Idempotent:
+## double-open and double-close are both safe (so an auto-close + manual close,
+## or a freed panel, can't desync the count).
+func set_modal(panel: Object, open: bool) -> void:
+	if panel == null:
+		return
+	if open:
+		_modal_panels[panel.get_instance_id()] = true
+	else:
+		_modal_panels.erase(panel.get_instance_id())
+
+
+## True while any non-pausing panel is open — gates world interaction (mine/place/
+## attack/use) so clicking inside an open panel doesn't also act on the world.
+func is_modal_open() -> bool:
+	return not _modal_panels.is_empty()

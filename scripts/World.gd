@@ -108,6 +108,8 @@ func save_game() -> void:
 			"play_time": Progression.play_time, "hardmode": Progression.hardmode,
 		},
 		"quests": { "current": _quests.current_id, "level": _quests.level, "xp": _quests.xp },
+		# Core-9 narrative progress (act / quest index / flags) so the story round-trips.
+		"story": StoryManager.get_state(),
 		"chests": _chests.to_data(),
 		# --- ADDED: NPCs, Housing & Economy wave --- which townsfolk have moved in.
 		"npcs": _npcs.get_state(),

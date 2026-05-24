@@ -7,7 +7,10 @@
 class_name WorldEvents
 extends Node
 
-const DAY_DURATION := 180.0
+# Share the SINGLE day-length clock with the visuals + enemy spawns; a separate
+# local value here made night events fire on a different cycle than the visible
+# day/night (it could be visually noon while a night horde triggered).
+const DAY_DURATION := Lighting.DAY_DURATION
 const METEOR_MIN := 100.0
 const METEOR_MAX := 170.0
 

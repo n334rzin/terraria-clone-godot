@@ -543,6 +543,8 @@ func nearby_stations() -> Dictionary:
 func _use_selected_consumable() -> void:
 	if inventory == null:
 		return
+	if Events.is_modal_open():
+		return   # don't quaff/summon from the hotbar while a panel is open
 	var id := inventory.selected_item()
 	var d := Items.get_item(id)
 	# Boss summon items
@@ -722,6 +724,8 @@ func jump_impulse() -> float:
 
 
 func _handle_dash() -> void:
+	if Events.is_modal_open():
+		return
 	if not Input.is_action_just_pressed("dash") or _dash_cd > 0.0:
 		return
 	_dash_cd = DASH_CD
@@ -773,6 +777,15 @@ func _step_assist() -> void:
 
 func _handle_mining(delta: float) -> void:
 	if _chunk_manager == null:
+		return
+
+	# A non-pausing panel (inventory / chest / shop) is open → don't mine, place or
+	# swing at the world behind it. The player polls Input directly, so the panel
+	# consuming the click isn't enough to stop these; consult the modal-UI state.
+	if Events.is_modal_open():
+		_mine_target = Vector2i(-9999, -9999)
+		_mine_timer  = 0.0
+		_emit_mining(Vector2i.ZERO, -1.0)
 		return
 
 	# Holding a weapon? Left-click swings instead of mining.

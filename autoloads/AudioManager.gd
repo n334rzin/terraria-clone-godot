@@ -19,8 +19,10 @@ const MSR := 16000   # music sample rate (lower → cheaper to synthesise)
 # Must sit BELOW the surface band (surface row ≈ 80 ± 20) or the surface itself would
 # play cave music; ~110 means you descend ~10-30 blocks underground before it kicks in.
 const CAVE_DEPTH_ROWS := 110
-# Fraction of a day below which it counts as "night" (mirrors WorldEvents._is_night).
-const DAY_DURATION := 180.0
+# Share the SINGLE day-length clock with the visuals (Lighting) so the day/night
+# MUSIC matches what's on screen — a local value here drifted the soundtrack out of
+# sync with the visible sky (night theme while it was visually daytime).
+const DAY_DURATION := Lighting.DAY_DURATION
 const NIGHT_THRESHOLD := 0.30
 
 var _sfx_players : Array[AudioStreamPlayer] = []

@@ -207,9 +207,7 @@ func _build_main_panel(root: Control) -> void:
 	vbox.add_child(start_btn)
 
 	if SaveSystem.has_save():
-		var cont := _menu_button("CONTINUAR")
-		cont.pressed.connect(func(): continue_requested.emit(); queue_free())
-		vbox.add_child(cont)
+		vbox.add_child(_build_continue_card())
 
 	var custom := _menu_button("PERSONALIZAR")
 	custom.pressed.connect(func(): _custom_root.visible = true)
@@ -253,6 +251,84 @@ func _menu_button(text: String) -> Button:
 	b.add_theme_stylebox_override("pressed", hover)
 	b.add_theme_stylebox_override("focus", hover)
 	return b
+
+
+## "Continue" presented as a save CARD (Terraria's Select World/Character shows rich
+## metadata) — so the player sees what they're resuming: level, max depth, bosses
+## down, play time and last-saved date. Clicking anywhere on the card continues.
+func _build_continue_card() -> Button:
+	var info := SaveSystem.info()
+	var btn := Button.new()
+	btn.custom_minimum_size = Vector2(300, 76)
+	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.05, 0.10, 0.15, 0.86)
+	normal.set_corner_radius_all(5)
+	normal.set_border_width_all(1)
+	normal.border_color = Color(0.30, 0.62, 0.80, 0.45)
+	normal.border_width_left = 3
+	normal.set_content_margin_all(8)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.09, 0.21, 0.31, 0.96)
+	hover.border_width_left = 4
+	hover.border_color = Color("#7fe0ff")
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", hover)
+	btn.add_theme_stylebox_override("focus", hover)
+
+	var vb := VBoxContainer.new()
+	vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vb.add_theme_constant_override("separation", 1)
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(vb)
+
+	var head := Label.new()
+	head.text = "▸ CONTINUAR EXPEDIÇÃO"
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	head.add_theme_font_override("font", _menu_font())
+	head.add_theme_font_size_override("font_size", 24)
+	head.add_theme_color_override("font_color", Color(1.1, 1.55, 1.8))
+	head.add_theme_color_override("font_outline_color", Color(0.02, 0.06, 0.10, 0.9))
+	head.add_theme_constant_override("outline_size", 4)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(head)
+
+	var meta := Label.new()
+	meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	meta.add_theme_font_override("font", _menu_font())
+	meta.add_theme_font_size_override("font_size", 15)
+	meta.add_theme_color_override("font_color", Color(0.62, 0.78, 0.9, 0.88))
+	meta.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if info.is_empty():
+		meta.text = "Retomar o último jogo salvo"
+	else:
+		var hard: String = "  ·  ⚠ DIFÍCIL" if bool(info.get("hardmode", false)) else ""
+		meta.text = "Nível %d  ·  Prof. %d  ·  %d/3 chefes%s\n%s  ·  salvo %s" % [
+			int(info["level"]), int(info["max_depth"]), int(info["boss_count"]), hard,
+			_fmt_playtime(float(info["play_time"])), _fmt_date(int(info["modified_unix"]))]
+	vb.add_child(meta)
+
+	btn.pressed.connect(func(): continue_requested.emit(); queue_free())
+	return btn
+
+
+## "2h 14min" / "37min" — compact play-time readout (float-divide to dodge the
+## integer-division warning this project treats as an error).
+func _fmt_playtime(secs: float) -> String:
+	var h := floori(secs / 3600.0)
+	var m := floori(secs / 60.0) % 60
+	if h > 0:
+		return "%dh %dmin" % [h, m]
+	return "%dmin" % m
+
+
+func _fmt_date(unix: int) -> String:
+	if unix <= 0:
+		return "—"
+	var d := Time.get_datetime_dict_from_unix_time(unix)
+	return "%02d/%02d/%04d" % [int(d["day"]), int(d["month"]), int(d["year"])]
 
 
 ## VT323 menu font. Prefers the already-loaded UITheme body font (which is VT323),

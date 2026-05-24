@@ -41,6 +41,13 @@ var _tab        : String = "buy"   # "buy" | "sell"
 var _buy_btn    : Button
 var _sell_btn   : Button
 
+# Terraria-style anchored dialogue: the card floats above the NPC (positioned each
+# frame), the world stays visible (no full-screen dim), and the buy/sell shop only
+# appears once the player chooses "Negociar".
+var _panel      : PanelContainer
+var _shop_box   : VBoxContainer
+var _shop_open  : bool = false
+
 
 func setup(player: Player, inv: Inventory) -> void:
 	_player    = player
@@ -75,9 +82,12 @@ func _open_nearest() -> void:
 	if best:
 		_current_npc = best
 		_tab = "buy"
+		_shop_open = false   # open on the dialogue first; "Negociar" reveals the shop
 		_root.visible = true
+		Events.set_modal(self, true)   # block world interaction behind the dialogue
 		_line_label.text = "\"" + best.contextual_line() + "\""
 		_refresh()
+		_anchor_panel()
 		# Talking to a villager satisfies any "FALAR com X" story objective (e.g. the
 		# intro quest now asks the player to speak with the Guide).
 		StoryManager.notify_talked_to(best.npc_type)
@@ -97,6 +107,8 @@ func _process(_dt: float) -> void:
 		_close()
 	elif _current_npc.global_position.distance_to(_player.global_position) > TALK_RANGE + 32.0:
 		_close()
+	else:
+		_anchor_panel()   # keep the card floating above the NPC as both move
 
 
 # ── Build ──────────────────────────────────────────────────────────────────────
@@ -104,105 +116,99 @@ func _process(_dt: float) -> void:
 func _build() -> void:
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# No full-screen dim — the world stays visible behind the floating card
+	# (Terraria-style). NPCUI registers as modal while open, so clicking its buttons
+	# can't mine/place the world; only the card (a STOP-filter panel) catches clicks.
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
 
-	var dim := ColorRect.new()
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0, 0, 0, 0.4)
-	_root.add_child(dim)
-
-	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.custom_minimum_size = Vector2(480, 440)
-	panel.position = Vector2(-240, -220)
-	# Framed, shadowed panel (matches the inventory) instead of the flat default.
+	# The dialogue card itself — positioned above the NPC each frame by _anchor_panel.
+	_panel = PanelContainer.new()
+	_panel.custom_minimum_size = Vector2(360, 0)
 	var pst := StyleBoxFlat.new()
-	pst.bg_color = Color(0.07, 0.08, 0.12, 0.985)
-	pst.set_corner_radius_all(14)
+	pst.bg_color = Color(0.06, 0.08, 0.13, 0.97)
+	pst.set_corner_radius_all(10)
 	pst.set_border_width_all(2)
-	pst.border_color = Color(0.42, 0.58, 0.9, 0.55)
-	pst.set_content_margin_all(18)
-	pst.shadow_color = Color(0, 0, 0, 0.5)
+	pst.border_color = Color("#7fe0ff")
+	pst.border_width_left = 4
+	pst.set_content_margin_all(12)
+	pst.shadow_color = Color(0, 0, 0, 0.55)
 	pst.shadow_size = 10
-	panel.add_theme_stylebox_override("panel", pst)
-	_root.add_child(panel)
+	_panel.add_theme_stylebox_override("panel", pst)
+	_root.add_child(_panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
-	panel.add_child(vbox)
+	vbox.add_theme_constant_override("separation", 8)
+	_panel.add_child(vbox)
 
 	# Header: a colour "portrait" swatch + the NPC's name and trade.
 	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 12)
+	header.add_theme_constant_override("separation", 10)
 	vbox.add_child(header)
 	_portrait = ColorRect.new()
-	_portrait.custom_minimum_size = Vector2(46, 46)
+	_portrait.custom_minimum_size = Vector2(42, 42)
 	header.add_child(_framed_portrait(_portrait))
 	var head_txt := VBoxContainer.new()
-	head_txt.add_theme_constant_override("separation", 1)
+	head_txt.add_theme_constant_override("separation", 0)
 	head_txt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(head_txt)
 	_name_label = Label.new()
-	_name_label.add_theme_font_size_override("font_size", 22)
+	_name_label.add_theme_font_size_override("font_size", 21)
 	_name_label.add_theme_color_override("font_color", Color("#ffe566"))
 	head_txt.add_child(_name_label)
 	_role_label = Label.new()
-	_role_label.add_theme_font_size_override("font_size", 12)
+	_role_label.add_theme_font_size_override("font_size", 11)
 	_role_label.add_theme_color_override("font_color", Color("#9fb3cc"))
 	head_txt.add_child(_role_label)
 
-	# Dialogue quote in a subtle inset box so it reads as the NPC speaking.
-	var quote := PanelContainer.new()
-	var qst := StyleBoxFlat.new()
-	qst.bg_color = Color(0.10, 0.12, 0.18, 0.92)
-	qst.set_corner_radius_all(8)
-	qst.set_content_margin_all(10)
-	qst.set_border_width_all(1)
-	qst.border_color = Color(0.3, 0.4, 0.6, 0.4)
-	quote.add_theme_stylebox_override("panel", qst)
-	vbox.add_child(quote)
+	# Dialogue line — the NPC speaking.
 	_line_label = Label.new()
 	_line_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_line_label.custom_minimum_size = Vector2(420, 0)
+	_line_label.custom_minimum_size = Vector2(336, 0)
 	_line_label.add_theme_color_override("font_color", Color("#dde6ff"))
-	quote.add_child(_line_label)
+	vbox.add_child(_line_label)
+
+	# Option buttons (Terraria-style): say more / open shop / leave.
+	var opts := HBoxContainer.new()
+	opts.add_theme_constant_override("separation", 6)
+	vbox.add_child(opts)
+	opts.add_child(_option_btn("Conversar", _on_conversar))
+	opts.add_child(_option_btn("Negociar", _on_negociar))
+	opts.add_child(_option_btn("Sair", _close))
 
 	_rep_label = Label.new()
-	_rep_label.add_theme_font_size_override("font_size", 12)
+	_rep_label.add_theme_font_size_override("font_size", 11)
 	_rep_label.add_theme_color_override("font_color", Color("#ffe0a0"))
 	vbox.add_child(_rep_label)
+
+	# Shop area — revealed only while "negotiating" (keeps the dialogue compact).
+	_shop_box = VBoxContainer.new()
+	_shop_box.add_theme_constant_override("separation", 6)
+	_shop_box.visible = false
+	vbox.add_child(_shop_box)
 
 	# Buy / Sell tab buttons (hidden for the Nurse).
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 6)
-	vbox.add_child(tabs)
+	_shop_box.add_child(tabs)
 	_buy_btn = Button.new()
 	_buy_btn.text = "COMPRAR"
-	_buy_btn.custom_minimum_size = Vector2(120, 30)
+	_buy_btn.custom_minimum_size = Vector2(110, 28)
 	_buy_btn.pressed.connect(func(): _tab = "buy"; _refresh())
 	tabs.add_child(_buy_btn)
 	_sell_btn = Button.new()
 	_sell_btn.text = "VENDER"
-	_sell_btn.custom_minimum_size = Vector2(120, 30)
+	_sell_btn.custom_minimum_size = Vector2(110, 28)
 	_sell_btn.pressed.connect(func(): _tab = "sell"; _refresh())
 	tabs.add_child(_sell_btn)
 
-	vbox.add_child(HSeparator.new())
-
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(440, 250)
+	scroll.custom_minimum_size = Vector2(336, 210)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	vbox.add_child(scroll)
-
+	_shop_box.add_child(scroll)
 	_shop_list = VBoxContainer.new()
 	_shop_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_shop_list)
-
-	var hint := Label.new()
-	hint.text = "F fecha • COMPRAR/VENDER troca a aba • clique num item para negociar"
-	hint.add_theme_font_size_override("font_size", 10)
-	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.45))
-	vbox.add_child(hint)
 
 
 # ── Refresh ────────────────────────────────────────────────────────────────────
@@ -215,6 +221,10 @@ func _refresh() -> void:
 	if _portrait:
 		_portrait.color = _current_npc._color
 	_rep_label.text = "Moedas: %d     ·     Reputação: %d" % [_inventory.count_item("coin"), Progression.reputation]
+
+	_shop_box.visible = _shop_open
+	if not _shop_open:
+		return   # compact dialogue: just the line + option buttons
 
 	for c in _shop_list.get_children():
 		c.queue_free()
@@ -234,6 +244,58 @@ func _refresh() -> void:
 		_build_sell_list()
 	else:
 		_build_buy_list()
+
+
+## A compact option button for the dialogue row (Conversar / Negociar / Sair).
+func _option_btn(text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(0, 30)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.add_theme_font_size_override("font_size", 14)
+	var s := StyleBoxFlat.new()
+	s.bg_color = Color(0.10, 0.13, 0.20, 0.95)
+	s.set_corner_radius_all(5)
+	s.set_border_width_all(1)
+	s.border_color = Color(0.4, 0.55, 0.8, 0.5)
+	s.set_content_margin_all(5)
+	var h := s.duplicate() as StyleBoxFlat
+	h.bg_color = Color(0.16, 0.26, 0.42, 0.97)
+	h.border_color = Color("#7fe0ff")
+	h.set_border_width_all(2)
+	b.add_theme_stylebox_override("normal", s)
+	b.add_theme_stylebox_override("hover", h)
+	b.add_theme_stylebox_override("pressed", h)
+	b.add_theme_stylebox_override("focus", h)
+	b.add_theme_color_override("font_color", Color("#cfe0f0"))
+	b.add_theme_color_override("font_hover_color", Color("#ffffff"))
+	b.pressed.connect(cb)
+	return b
+
+
+## "Conversar": the NPC offers another contextual line.
+func _on_conversar() -> void:
+	if _current_npc:
+		_line_label.text = "\"" + _current_npc.contextual_line() + "\""
+
+
+## "Negociar": toggles the buy/sell (or nurse) shop open beneath the dialogue.
+func _on_negociar() -> void:
+	_shop_open = not _shop_open
+	_refresh()
+
+
+## Floats the card just above the NPC's head, clamped to stay fully on-screen.
+func _anchor_panel() -> void:
+	if _panel == null or _current_npc == null:
+		return
+	var xf := get_viewport().get_canvas_transform()
+	var screen: Vector2 = xf * (_current_npc.global_position + Vector2(0.0, -30.0))
+	var vp := get_viewport().get_visible_rect().size
+	var sz := _panel.get_combined_minimum_size()
+	var px := clampf(screen.x - sz.x * 0.5, 8.0, maxf(8.0, vp.x - sz.x - 8.0))
+	var py := clampf(screen.y - sz.y, 8.0, maxf(8.0, vp.y - sz.y - 8.0))
+	_panel.position = Vector2(px, py)
 
 
 ## Wraps the colour swatch in a bordered frame so it reads as a little portrait.

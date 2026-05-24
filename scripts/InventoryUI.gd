@@ -52,6 +52,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _toggle() -> void:
 	_root.visible = not _root.visible
 	_move_src = -1
+	# Tell the input gate a non-pausing panel is open so the player doesn't mine/
+	# place/attack the world behind it while clicking slots.
+	Events.set_modal(self, _root.visible)
 	if _root.visible:
 		_refresh()
 

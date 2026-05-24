@@ -163,6 +163,91 @@ func depth_meters() -> float:
 	return _depth_meters
 
 
+## Returns the story to its dormant pre-begin state. The StoryManager is a
+## process-lifetime autoload, so without an explicit reset `active` would stay true
+## across runs and begin_story() would no-op on every game after the first — leaving
+## the HUD stuck on a finished/stale quest. Called before begin_story() on each run.
+func reset() -> void:
+	active = false
+	current_act = Act.ATO_1
+	flags = {}
+	ending = ""
+	_quest_index = -1
+	for q in quests:
+		q.started = false
+		q.completed = false
+		for o in q.objectives:
+			o.progress = 0
+			o.done = false
+
+
+## Serializes live story progress for the save file (paired with restore_from_save).
+## Earlier quests are implied complete by quest_index; we persist the CURRENT quest's
+## objective progress so FALAR/boss objectives — which don't re-derive from world
+## state on load — survive the round-trip.
+func get_state() -> Dictionary:
+	var obj_progress: Array = []
+	var cur := _current_quest()
+	if cur != null:
+		for o in cur.objectives:
+			obj_progress.append(int(o.progress))
+	return {
+		"active": active,
+		"quest_index": _quest_index,
+		"current_act": int(current_act),
+		"ending": ending,
+		"flags": flags.keys(),
+		"objectives": obj_progress,
+	}
+
+
+## Restores story progress saved by get_state(), fast-forwarding to the saved quest
+## WITHOUT replaying the earlier acts' beats. Returns false (so the caller can run a
+## fresh begin_story()) when there's nothing valid to restore — e.g. an old save from
+## before story state was persisted. Call after reset().
+func restore_from_save(data: Dictionary) -> bool:
+	if data.is_empty() or not bool(data.get("active", false)):
+		return false
+	active = true
+	for f in data.get("flags", []):
+		flags[str(f)] = true
+	current_act = int(data.get("current_act", Act.ATO_1))
+	ending = str(data.get("ending", ""))
+	_quest_index = clampi(int(data.get("quest_index", 0)), 0, maxi(0, quests.size() - 1))
+	for i in range(quests.size()):
+		var q: QuestResource = quests[i]
+		var prior: bool = i < _quest_index
+		q.started = i <= _quest_index
+		q.completed = prior
+		for o in q.objectives:
+			o.progress = o.required if prior else 0
+			o.done = prior
+	story_started.emit()
+	act_changed.emit(current_act)
+	var cur := _current_quest()
+	if cur != null:
+		var saved: Array = data.get("objectives", [])
+		for j in range(cur.objectives.size()):
+			if j < saved.size():
+				cur.objectives[j].set_progress(int(saved[j]))
+		if cur.id == "escolha_final":
+			_request_final_choice()
+	_emit_current_quest()
+	# Re-arm the intro contact-timer guard only if we loaded into a still-open FALAR
+	# objective, then re-derive COLETAR/DEPTH objectives from the restored world.
+	if cur != null and _has_open_falar(cur):
+		get_tree().create_timer(10.0).timeout.connect(_auto_establish_contact)
+	_reevaluate(cur)
+	return true
+
+
+func _has_open_falar(q: QuestResource) -> bool:
+	for o in q.objectives:
+		if not o.done and o.type == QuestResource.ObjectiveType.FALAR_NPC:
+			return true
+	return false
+
+
 # ── Quest line construction ───────────────────────────────────────────────────
 ## Builds the Core-9 spine: 10 quests across 3 acts. Boss objectives target the
 ## EXISTING boss_ids (probe/golem/eye) so they fire on the real Events.boss_defeated

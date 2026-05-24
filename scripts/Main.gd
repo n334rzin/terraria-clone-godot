@@ -39,6 +39,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "story":
 		_run_story(args)
 		return
+	if args.size() > 0 and args[0] == "story2":
+		_run_story2(args)
+		return
 	if args.size() > 0 and args[0] == "saveload":
 		_run_saveload(args)
 		return
@@ -68,6 +71,9 @@ func _ready() -> void:
 		return
 	if args.size() > 0 and args[0] == "invui":
 		_run_invui(args)
+		return
+	if args.size() > 0 and args[0] == "uiblock":
+		_run_uiblock(args)
 		return
 	if args.size() > 0 and args[0] == "ending":
 		_run_ending(args)
@@ -187,6 +193,68 @@ func _run_invui(args: Array) -> void:
 	ui._move_src = 0
 	ui._on_backdrop_input(ev)
 	print("DROP test: slot0_empty=%s (want true)" % str(inv.get_slot(0)["id"] == ""))
+	get_tree().quit()
+
+
+## UI input-gate check: confirms that while a non-pausing panel (the inventory) is
+## OPEN, holding the mine button does NOT dig the world behind it — but with the
+## panel CLOSED the same press mines normally. This is the "inventory not working"
+## regression: the player polls Input directly, so an open panel must gate world
+## actions via Events.is_modal_open().  Run WITHOUT --headless:  -- uiblock [seed]
+func _run_uiblock(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	await _settle(20)
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var inv_ui = _world._inv_ui
+	var bs := Blocks.BLOCK_SIZE
+	# Pin the player on the surface (zero velocity, no camera smoothing) so it can't
+	# drift/fall during the test — a moving player shifts the camera, which would
+	# pull the cursor off the target block and make mining miss.
+	var px := int(player.global_position.x / bs)
+	var surf := _world._generator.get_surface_row(px)
+	player.global_position = Vector2(px * bs + bs * 0.5, (surf - 1) * bs)
+	player.velocity = Vector2.ZERO
+	if _world._camera:
+		_world._camera.position_smoothing_enabled = false
+		_world._camera.offset = Vector2.ZERO
+	_select(player.inventory, "pickaxe")   # hold a tool, not a weapon (so we test mining)
+	await _settle(8)
+	# Aim the cursor exactly at a cell 2 tiles to the player's right (in reach).
+	var target := Vector2i(px + 2, surf - 1)
+	var tw := Vector2(target.x * bs + bs * 0.5, target.y * bs + bs * 0.5)
+	var screen: Vector2 = get_viewport().get_visible_rect().size * 0.5 + (tw - player.global_position) * _world._camera.zoom
+	Input.warp_mouse(screen)
+	await _settle(4)
+	var mapped := player._mouse_block()
+	var in_reach := player._in_reach(target, Player.MINE_REACH)
+
+	# CASE A — panel CLOSED: a held mine press SHOULD break the block (DIRT ~0.6s).
+	cm.set_block(target.x, target.y, Blocks.DIRT)
+	await _settle(3)
+	Input.action_press("mine")
+	await get_tree().create_timer(2.0).timeout
+	Input.action_release("mine")
+	var broke_closed := cm.get_block(target.x, target.y) == Blocks.AIR
+
+	# CASE B — panel OPEN: the same press must NOT touch the world.
+	cm.set_block(target.x, target.y, Blocks.DIRT)
+	await _settle(3)
+	inv_ui._toggle()
+	var modal_open := Events.is_modal_open()
+	Input.action_press("mine")
+	await get_tree().create_timer(2.0).timeout
+	Input.action_release("mine")
+	var broke_open := cm.get_block(target.x, target.y) == Blocks.AIR
+	inv_ui._toggle()
+	var modal_closed := Events.is_modal_open()
+
+	print("UIBLOCK | mapped_ok=%s in_reach=%s modal_open=%s modal_after_close=%s" % [
+		str(mapped == target), str(in_reach), str(modal_open), str(modal_closed)])
+	print("UIBLOCK | broke_closed=%s (want true)  broke_open=%s (want false)" % [
+		str(broke_closed), str(broke_open)])
+	print("UIBLOCK | RESULT=%s" % ("PASS" if (broke_closed and not broke_open and modal_open and not modal_closed) else "FAIL"))
 	get_tree().quit()
 
 
@@ -934,6 +1002,10 @@ func _run_shop(args: Array) -> void:
 		await _settle(8)
 	var dir := "user://shots"
 	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/shop_dialogue.png")   # anchored dialogue card
+	if _world._npc_ui._current_npc != null:
+		_world._npc_ui._on_negociar()   # reveal the buy/sell shop under the dialogue
+		await _settle(8)
 	get_viewport().get_texture().get_image().save_png(dir + "/shop.png")
 	print("SHOP done target=%s abs=%s" % [
 		str(target.npc_type if target else "<none>"), ProjectSettings.globalize_path(dir + "/shop.png")])
@@ -1640,6 +1712,46 @@ func _run_story(args: Array) -> void:
 	get_tree().quit()
 
 
+## Story-lifecycle check (logic-level, no rendering needed): proves the 2nd-run
+## soft-lock fix (reset → begin_story restarts the spine) AND the save round-trip
+## (get_state → reset → restore_from_save fast-forwards to the saved quest).
+## Run WITHOUT --headless (it awaits frames):  -- story2 [seed]
+func _run_story2(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)   # now resets + begins the story
+	await _settle(20)
+	var first_active := StoryManager.active
+	var first_idx := StoryManager._quest_index
+	# Simulate progress: advance three quests (index 0 -> 3).
+	StoryManager._advance_quest()
+	StoryManager._advance_quest()
+	StoryManager._advance_quest()
+	var advanced_idx := StoryManager._quest_index
+	var saved: Dictionary = StoryManager.get_state()
+	# Simulate quit→menu→NEW game (reset then a fresh begin_story).
+	StoryManager.reset()
+	var reset_active := StoryManager.active
+	var reset_idx := StoryManager._quest_index
+	StoryManager.begin_story()
+	var replay_idx := StoryManager._quest_index
+	var replay_later_done: bool = StoryManager.quests[advanced_idx].completed
+	# Simulate CONTINUE from the saved progress.
+	StoryManager.reset()
+	var restored: bool = StoryManager.restore_from_save(saved)
+	var restored_idx := StoryManager._quest_index
+	var prior_done: bool = StoryManager.quests[advanced_idx - 1].completed if advanced_idx > 0 else false
+	print("STORY2 | begin active=%s idx=%d (want true,0)" % [str(first_active), first_idx])
+	print("STORY2 | after reset active=%s idx=%d (want false,-1)" % [str(reset_active), reset_idx])
+	print("STORY2 | replay idx=%d laterQuestDone=%s (want 0,false)  <- 2nd-run soft-lock fix" % [replay_idx, str(replay_later_done)])
+	print("STORY2 | restore ok=%s idx=%d priorDone=%s (want true,%d,true)  <- save round-trip" % [
+		str(restored), restored_idx, str(prior_done), advanced_idx])
+	var ok: bool = first_active and first_idx == 0 and not reset_active and reset_idx == -1 \
+		and replay_idx == 0 and not replay_later_done \
+		and restored and restored_idx == advanced_idx and prior_done
+	print("STORY2 | RESULT=%s" % ("PASS" if ok else "FAIL"))
+	get_tree().quit()
+
+
 ## Save→load round-trip test: mutate permanent upgrades + a block, save, load, and
 ## assert they persist (Life Crystal HP, mana, block diff) and HP is clamped.
 func _run_saveload(args: Array) -> void:
@@ -1748,6 +1860,10 @@ func _on_start_requested(seed_val: int) -> void:
 	# of Events.quest_updated (the legacy QuestSystem chain is retired as a HUD
 	# source but keeps driving XP/leveling).
 	StoryManager.setup(_world._inventory)
+	# reset() first: StoryManager is a process-lifetime autoload, so a replay (after
+	# quit-to-menu / game over) must clear `active` or begin_story() would no-op and
+	# the Core-9 quest spine would be dead on every run after the first.
+	StoryManager.reset()
 	StoryManager.begin_story()
 
 	# Game over listener
@@ -1768,8 +1884,12 @@ func _on_continue_requested() -> void:
 	_world.start(int(data.get("seed", 0)))
 	_world.apply_save(data)
 	# Same wiring as a fresh run: StoryManager owns the quest HUD, QuestSystem keeps XP.
+	# Restore the saved story progress; only fall back to a fresh begin_story() when the
+	# save predates story persistence (restore_from_save returns false).
 	StoryManager.setup(_world._inventory)
-	StoryManager.begin_story()
+	StoryManager.reset()
+	if not StoryManager.restore_from_save(data.get("story", {})):
+		StoryManager.begin_story()
 	if not Events.game_over.is_connected(_on_game_over):
 		Events.game_over.connect(_on_game_over)
 
