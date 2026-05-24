@@ -182,7 +182,7 @@ func _build_quest_line() -> void:
 		"Conserte a antena de S.A.M. e sintetize a primeira broca avançada.",
 		"act1_briefing", "antena_reparada")
 	q2.add_objective(QuestResource.ObjectiveType.COLETAR, "iron_ore", 12, "Coletar 12 de Sucata de Ferro")
-	q2.add_objective(QuestResource.ObjectiveType.COLETAR, "aetherium_raw", 4, "Coletar 4 de Aetherium Bruto")  # NEW item
+	q2.add_objective(QuestResource.ObjectiveType.COLETAR, "aetherium_raw", 4, "Coletar 4 de Aetherium Bruto")
 
 	var q3 := _new_quest("vigilante_enferrujado", Act.ATO_1,
 		"O Vigilante Enferrujado",
@@ -201,7 +201,7 @@ func _build_quest_line() -> void:
 		"Memória Fragmentada",
 		"Rastreie 3 terminais de dados para descriptografar a segunda trava biométrica.",
 		"terminais_tarefa", "terminais_decifrados")
-	q5.add_objective(QuestResource.ObjectiveType.COLETAR, "data_terminal", 3, "Acessar 3 Terminais de Dados")  # NEW item
+	q5.add_objective(QuestResource.ObjectiveType.COLETAR, "data_terminal", 3, "Acessar 3 Terminais de Dados")
 
 	var q6 := _new_quest("mae_placa", Act.ATO_2,
 		"A Mãe-Placa",
@@ -220,7 +220,7 @@ func _build_quest_line() -> void:
 		"A Chave Viva",
 		"Colete fragmentos de Aetherium Puro para forjar a chave da trava final.",
 		"chave_tarefa", "chave_forjada")
-	q8.add_objective(QuestResource.ObjectiveType.COLETAR, "aetherium_pure", 5, "Coletar 5 de Aetherium Puro")  # NEW item
+	q8.add_objective(QuestResource.ObjectiveType.COLETAR, "aetherium_pure", 5, "Coletar 5 de Aetherium Puro")
 
 	var q9 := _new_quest("diretor_infectado", Act.ATO_3,
 		"O Hospedeiro",
