@@ -51,6 +51,15 @@ func _ready() -> void:
 	# Mining a Data Terminal recovers a readable lore log.
 	if Events != null and Events.has_signal("block_broken"):
 		Events.block_broken.connect(_on_block_broken)
+	# The world entering hardmode (the flesh-wall's death) is a major turning point.
+	if Events != null and Events.has_signal("hardmode_started"):
+		Events.hardmode_started.connect(_on_hardmode)
+
+
+func _on_hardmode() -> void:
+	_show_card("O Mundo Desperta",
+		"A Corrupção rompe suas amarras. Modo Difícil — tudo lá fora agora caça você.",
+		48, Color("#ff5577"))
 
 
 func _on_block_broken(_pos: Vector2i, old_id: int) -> void:

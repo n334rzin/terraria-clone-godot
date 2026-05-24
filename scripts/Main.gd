@@ -1296,6 +1296,9 @@ func _run_story(args: Array) -> void:
 	Events.block_broken.emit(Vector2i.ZERO, Blocks.DATA_TERMINAL)   # fire a lore-log card
 	await get_tree().create_timer(1.6).timeout
 	get_viewport().get_texture().get_image().save_png(dir + "/story_lore.png")
+	Events.hardmode_started.emit()                                 # fire the hardmode card
+	await get_tree().create_timer(1.6).timeout
+	get_viewport().get_texture().get_image().save_png(dir + "/story_hard.png")
 	print("STORY done act=%d abs=%s" % [act, ProjectSettings.globalize_path(dir)])
 	get_tree().quit()
 
