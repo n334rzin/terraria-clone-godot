@@ -57,7 +57,9 @@ func _process(delta: float) -> void:
 			var sm: Node = _story_manager()
 			if sm != null and sm.has_method("notify_talked_to"):
 				sm.call("notify_talked_to", "sam")
-		_show_prompt = not _contacted and global_position.distance_to(player.global_position) < 96.0
+		# Hide the hint once contact is made OR the story's auto-contact window
+		# (~7s) has passed, so "[F] Falar" never lingers after quest #1 advanced.
+		_show_prompt = not _contacted and _time < 12.0 and global_position.distance_to(player.global_position) < 96.0
 
 	# Continuous redraw drives the pulse ring + lens shimmer.
 	queue_redraw()

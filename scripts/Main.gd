@@ -525,13 +525,22 @@ func _run_play(args: Array) -> void:
 	Progression.play_time = 90.0
 	var player = _world.get_player()
 	var inv = player.inventory
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	player.hp = 100000   # survive the whole demo so the "video" doesn't end early
 	if _world._camera:
-		_world._camera.zoom = Vector2(3.6, 3.6)   # close-up so animations are legible
+		_world._camera.zoom = Vector2(2.6, 2.6)   # close enough to read art, wide enough to see combat
 	var vp := get_viewport()
 	var dir := "user://shots/play"
 	DirAccess.make_dir_recursive_absolute(dir)
-	# Aim the cursor just below-right of screen centre so mining hits a nearby block.
-	Input.warp_mouse(vp.get_visible_rect().size * 0.5 + Vector2(20, 40))
+	# Aim the cursor just below-right of screen centre so mining / swings hit nearby.
+	Input.warp_mouse(vp.get_visible_rect().size * 0.5 + Vector2(24, 30))
+	await _settle(8)
+	# Spawn a few enemies so the run actually exercises (and shows) combat.
+	var px := int(player.global_position.x / bs)
+	for spec in [["slime", px + 7], ["zombie", px - 8], ["bat", px + 11]]:
+		var ebx := int(spec[1])
+		_world._enemies._spawn(String(spec[0]), ebx, gen.get_surface_row(ebx) - 3)
 
 	var start := Time.get_ticks_msec()
 	var fi := 0
@@ -546,27 +555,29 @@ func _run_play(args: Array) -> void:
 		if fi % 12 == 0:
 			vp.get_texture().get_image().save_png("%s/%02d.png" % [dir, saved])
 			saved += 1
-	for a in ["move_right", "mine", "jump"]:
+	for a in ["move_right", "move_left", "mine", "jump"]:
 		if Input.is_action_pressed(a):
 			Input.action_release(a)
 	print("PLAY done frames=%d saved=%d abs=%s" % [fi, saved, ProjectSettings.globalize_path(dir)])
 	get_tree().quit()
 
 
+## Looping ~7s timeline so a longer run keeps exercising the game: walk+mine right
+## → hop → sword swings → walk+mine left → brief idle, repeating.
 func _drive_demo(inv, e: float) -> void:
-	# Timeline: walk+mine → jump → sword swings → idle.
-	if e < 2.0:
-		inv.set_selected(0)              # pickaxe: walk right while mining
-		_press("move_right"); _press("mine")
-	elif e < 2.3:
+	var t := fmod(e, 7.0)
+	if t < 2.2:
+		inv.set_selected(0); _release("move_left"); _press("move_right"); _press("mine")
+	elif t < 2.5:
 		_release("mine"); _press("jump")
-	elif e < 2.5:
+	elif t < 2.7:
 		_release("jump")
-	elif e < 4.2:
-		_release("move_right"); inv.set_selected(2)   # sword: swing in place
-		_press("mine")
+	elif t < 4.4:
+		_release("move_right"); inv.set_selected(2); _press("mine")   # sword swings
+	elif t < 6.6:
+		_release("mine"); inv.set_selected(0); _release("move_right"); _press("move_left"); _press("mine")
 	else:
-		_release("mine")
+		_release("move_left"); _release("mine")
 
 
 func _press(a: String) -> void:
