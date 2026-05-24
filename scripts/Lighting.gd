@@ -52,7 +52,7 @@ func _ready() -> void:
 	_player_light.texture       = _light_tex
 	_player_light.color         = Color(1.0, 0.93, 0.78)
 	_player_light.energy        = 0.0
-	_player_light.texture_scale = 5.2   # wide carry-light so caves are navigable
+	_player_light.texture_scale = 6.2   # wide carry-light so caves are navigable
 	_player_light.blend_mode    = Light2D.BLEND_MODE_ADD   # brighten, don't replace
 	if _player:
 		_player.add_child(_player_light)
@@ -124,8 +124,11 @@ func _process(_dt: float) -> void:
 	var cave := clampf(float(below) / CAVE_DEPTH, 0.0, 1.0)
 
 	# ── Ambient colour ──────────────────────────────────────────────────────────
+	# The DarknessOverlay now owns underground darkness (per-tile, revealed by torches),
+	# so the global CanvasModulate only lightly cools the caves — otherwise the two
+	# would stack into pitch black and even torch-lit pockets would read as near-black.
 	var surface_col := COL_NIGHT.lerp(COL_DAY, day_light)
-	var ambient := surface_col.lerp(COL_CAVE, cave)
+	var ambient := surface_col.lerp(COL_CAVE, cave * 0.25)
 	# Deep underworld glows faintly red instead of going pitch black.
 	var underworld_row := int(WorldGenerator.WORLD_HEIGHT * 0.82)
 	var deep := clampf(float(pby - underworld_row) / 24.0, 0.0, 1.0)
@@ -139,7 +142,9 @@ func _process(_dt: float) -> void:
 	# Floor near 0 so the daylight surface isn't washed out by an additive glow;
 	# ramps up only as it actually gets dark/deep (keeps caves navigable).
 	var darkness := maxf(1.0 - day_light, cave)
-	_player_light.energy = lerpf(0.04, 2.0, darkness * darkness)
+	# Stronger, linear ramp so the carry-glow actually lights the pocket the
+	# DarknessOverlay reveals around the player (dark rock needs real light to read).
+	_player_light.energy = lerpf(0.06, 2.6, darkness)
 
 	# ── Sun: directional light that shades the normal-mapped tiles ───────────────
 	if _sun:

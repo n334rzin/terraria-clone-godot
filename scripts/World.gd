@@ -23,6 +23,7 @@ var _hud           : HUD
 var _inv_ui        : InventoryUI
 var _sky           : SkyView
 var _lighting      : Lighting
+var _darkness      : Node2D   # DarknessOverlay — per-tile underground darkness
 var _enemies       : EnemyManager
 var _quests        : QuestSystem
 var _npcs                       # NPC.NPCManager
@@ -58,6 +59,7 @@ func start(seed_val: int) -> void:
 	_setup_camera()
 	_setup_sky()
 	_setup_lighting()
+	_setup_darkness()
 	_setup_hud()
 	_setup_inventory_ui()
 	_setup_chests()
@@ -522,6 +524,12 @@ func _setup_lighting() -> void:
 	_lighting = Lighting.new()
 	_lighting.setup(_player, _generator, _sky)
 	add_child(_lighting)
+
+
+func _setup_darkness() -> void:
+	_darkness = preload("res://scripts/DarknessOverlay.gd").new()
+	_darkness.setup(_player, _generator, _chunk_manager)
+	add_child(_darkness)
 
 
 # ── Per-frame ─────────────────────────────────────────────────────────────────

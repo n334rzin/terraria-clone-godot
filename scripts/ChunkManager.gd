@@ -178,8 +178,8 @@ func _spawn_block_light(cell: Vector2i, block_id: int) -> void:
 	var light := PointLight2D.new()
 	light.texture       = _crystal_light_tex
 	light.color         = Blocks.get_color(block_id).lerp(Color(1.0, 0.85, 0.5), 0.4)
-	light.energy        = clampf(0.7 + float(Blocks.get_light_emission(block_id)) * 0.06, 0.7, 1.5)
-	light.texture_scale = 1.3
+	light.energy        = clampf(1.1 + float(Blocks.get_light_emission(block_id)) * 0.07, 1.1, 2.1)
+	light.texture_scale = 1.5
 	light.blend_mode    = Light2D.BLEND_MODE_ADD
 	light.global_position = Vector2(cell.x * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
 		cell.y * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5)

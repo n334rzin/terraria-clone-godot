@@ -90,6 +90,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "fps":
 		_run_fps(args)
 		return
+	if args.size() > 0 and args[0] == "dark":
+		_run_dark(args)
+		return
 	if args.size() > 0 and args[0] == "vault":
 		_run_vault(args)
 		return
@@ -810,6 +813,46 @@ func _run_mine(args: Array) -> void:
 	var path := dir + "/mine.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("MINE seed=%d -> mine (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Underground-darkness check: carves a deep tunnel, drops the player in, and captures
+## the scene BEFORE (only the carry-glow pocket is visible, the rest black) and AFTER
+## placing a torch (which reveals its surroundings).  godot --path . -- dark [seed]
+func _run_dark(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0   # noon — so any darkness on screen is UNDERGROUND, not night
+	var bs := Blocks.BLOCK_SIZE
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var cx := int(player.global_position.x / bs)
+	var surf := int(gen.get_surface_row(cx))
+	var ty := surf + 26             # deep enough to sit in full darkness
+	for dx in range(-16, 17):
+		for dy in range(-2, 3):
+			cm.set_block(cx + dx, ty + dy, Blocks.AIR)   # carve an air pocket
+		cm.set_block(cx + dx, ty - 3, Blocks.STONE)       # solid ceiling overhead
+	player.global_position = Vector2(cx * bs + bs * 0.5, ty * bs)
+	player.velocity = Vector2.ZERO
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.2, 2.2)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	await _settle(20)
+	await get_tree().create_timer(0.4).timeout
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/dark.png")
+	cm.set_block(cx + 8, ty, Blocks.TORCH_BLOCK)          # a torch a few tiles away
+	if _world._darkness:
+		_world._darkness._dirty = true
+	await get_tree().create_timer(0.4).timeout
+	await _settle(6)
+	get_viewport().get_texture().get_image().save_png(dir + "/dark_torch.png")
+	print("DARK done surf=%d ty=%d abs=%s" % [surf, ty, ProjectSettings.globalize_path(dir + "/dark.png")])
 	get_tree().quit()
 
 
