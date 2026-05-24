@@ -57,6 +57,16 @@ const LAB_MAX_HALFW := 7
 const LAB_MIN_H := 4               # interior height
 const LAB_MAX_H := 6
 
+# ── Underground band (broken mines) ───────────────────────────────────────────
+const MINE_BAND_TOP := 110         # tunnel top row (shallow underground)
+const MINE_BAND_BOT := 378         # tunnel top row (deepest)
+const MINE_LATTICE      := 120     # one candidate per ~120 columns (world is only 1024 wide)
+const MINE_SPAWN_CHANCE := 0.62
+const MINE_MIN_LEN := 16
+const MINE_MAX_LEN := 30
+const MINE_H := 5                  # interior height (head-room under the timbers)
+const MINE_FRAME_SPACING := 5      # columns between support frames
+
 # Per-cell decay/detail salts (decorrelate the position hashes).
 const SALT_ROOF    := 11
 const SALT_CEIL    := 17
@@ -66,6 +76,9 @@ const SALT_RUBBLE  := 53
 const SALT_LABCRACK := 67
 const SALT_LABORE   := 71
 const SALT_LABRUBBLE := 89
+const SALT_MINEBEAM := 97
+const SALT_MINEPOST := 101
+const SALT_MINEORE  := 103
 
 var _seed : int = 0
 var _gen  : WorldGenerator
@@ -108,6 +121,16 @@ func stamp_chunk(cp: Vector2i, data: PackedByteArray) -> Dictionary:
 			if not lab.is_empty():
 				_stamp_lab(lab, base_bx, base_by, data, walls, chests)
 
+	# Underground broken mines.
+	if base_by + CHUNK > MINE_BAND_TOP - 2 and base_by < MINE_BAND_BOT + MINE_H + 4:
+		var mreach := MINE_MAX_LEN / 2 + 2
+		var mgi0 := floori(float(base_bx - mreach) / float(MINE_LATTICE)) - 1
+		var mgi1 := floori(float(base_bx + CHUNK - 1 + mreach) / float(MINE_LATTICE)) + 1
+		for gi: int in range(mgi0, mgi1 + 1):
+			var mine := _mine_at(gi)
+			if not mine.is_empty():
+				_stamp_mine(mine, base_bx, base_by, data, walls, chests)
+
 	return { "walls": walls, "chests": chests }
 
 
@@ -131,6 +154,17 @@ func nearest_lab_center(from_bx: int) -> Vector2i:
 			var lab := _lab_at(gi)
 			if not lab.is_empty():
 				return Vector2i(int(lab["cx"]), (int(lab["y0"]) + int(lab["y1"])) / 2)
+	return Vector2i(-1, -1)
+
+
+## Nearest spawned mine centre (cx, tunnel-centre row) to a column, for the harness.
+func nearest_mine_center(from_bx: int) -> Vector2i:
+	var gi_c := floori(float(from_bx) / float(MINE_LATTICE))
+	for r: int in range(0, 96):
+		for gi: int in [gi_c + r, gi_c - r]:
+			var mine := _mine_at(gi)
+			if not mine.is_empty():
+				return Vector2i(int(mine["cx"]), int(mine["ty"]) + MINE_H / 2)
 	return Vector2i(-1, -1)
 
 
@@ -357,6 +391,116 @@ func _stamp_lab(lab: Dictionary, base_bx: int, base_by: int, data: PackedByteArr
 	for col: int in range(x0 + 2, x1 - 1):
 		if col != chest_col and _hash01(SALT_LABRUBBLE, col, y1) < 0.12:
 			_put(data, base_bx, base_by, col, y1, Blocks.SILICON_STONE)
+
+
+# ── Broken mine (collapsed mining drift) ──────────────────────────────────────
+
+## Returns the mine at lattice cell `gi`, or {} if none spawns there. A long,
+## low horizontal drift carved through the rock at an arbitrary underground depth.
+func _mine_at(gi: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (hash(gi) * 668265263) ^ (_seed * 374761393) ^ 0x3117
+	if rng.randf() >= MINE_SPAWN_CHANCE:
+		return {}
+	var length := rng.randi_range(MINE_MIN_LEN, MINE_MAX_LEN)
+	var margin := 16
+	var cx := gi * MINE_LATTICE + rng.randi_range(margin, MINE_LATTICE - margin)
+	var x0 := cx - length / 2
+	var x1 := x0 + length - 1
+	if x0 < 6 or x1 >= WorldGenerator.WORLD_WIDTH - 6:
+		return {}
+	var ty := rng.randi_range(MINE_BAND_TOP, MINE_BAND_BOT)
+	if ty + MINE_H + 1 >= WorldGenerator.WORLD_HEIGHT - 22:
+		return {}
+	var collapse_start := rng.randi_range(x0 + 3, maxi(x0 + 3, x1 - 4))
+	var collapse_len := rng.randi_range(2, 4)
+	var chest_col := clampi(collapse_start - 2, x0 + 2, x1 - 2)
+	var pot_col := clampi(collapse_start + collapse_len + 1, x0 + 2, x1 - 2)
+	return {
+		"x0": x0, "x1": x1, "cx": cx, "ty": ty,
+		"collapse_start": collapse_start, "collapse_len": collapse_len,
+		"chest_col": chest_col, "pot_col": pot_col,
+	}
+
+
+func _stamp_mine(mine: Dictionary, base_bx: int, base_by: int, data: PackedByteArray,
+		walls: Array[Vector3i], chests: Array[Vector2i]) -> void:
+	var x0 := int(mine["x0"]); var x1 := int(mine["x1"]); var ty := int(mine["ty"])
+	var collapse_start := int(mine["collapse_start"]); var collapse_len := int(mine["collapse_len"])
+	var chest_col := int(mine["chest_col"]); var pot_col := int(mine["pot_col"])
+	var floor_y := ty + MINE_H - 1                         # lowest interior row (rock floor sits at ty+MINE_H)
+
+	# 1) Carve the drift (rock floor at ty+MINE_H is left intact to stand on).
+	for col: int in range(x0, x1 + 1):
+		for row: int in range(ty, ty + MINE_H):
+			_put(data, base_bx, base_by, col, row, Blocks.AIR)
+
+	# 2) Timbered ceiling beam (WOOD) with the odd rotted gap.
+	for col: int in range(x0, x1 + 1):
+		if _hash01(SALT_MINEBEAM, col, ty) < 0.15:
+			continue
+		_put(data, base_bx, base_by, col, ty, Blocks.WOOD)
+
+	# 3) Vertical end posts framing the drift mouths (against the rock; off the path).
+	for row: int in range(ty + 1, ty + MINE_H):
+		_put(data, base_bx, base_by, x0, row, Blocks.WOOD)
+		_put(data, base_bx, base_by, x1, row, Blocks.WOOD)
+
+	# 4) Support-frame brackets hanging from the beam at intervals (head-room kept
+	#    clear below them). Non-collapsed bays only.
+	var fx := x0 + MINE_FRAME_SPACING
+	while fx < x1 - 1:
+		if not (fx >= collapse_start and fx < collapse_start + collapse_len):
+			_put(data, base_bx, base_by, fx, ty + 1, Blocks.WOOD)
+		fx += MINE_FRAME_SPACING
+
+	# 5) Cave-in: a rubble mound (taller toward its centre) blocking the collapse bay.
+	var cmid := collapse_start + collapse_len / 2
+	for col: int in range(collapse_start, collapse_start + collapse_len):
+		var mound := MINE_H - 1 - absi(col - cmid)
+		for k: int in range(0, maxi(1, mound)):
+			var mat := Blocks.STONE if _hash01(SALT_MINEORE, col, floor_y - k) < 0.7 else Blocks.DIRT
+			_put(data, base_bx, base_by, col, floor_y - k, mat)
+
+	# 6) Loot — an old miners' chest + a pot on the floor (registered for loot).
+	_put(data, base_bx, base_by, chest_col, floor_y, Blocks.CHEST)
+	if _in_chunk(base_bx, base_by, chest_col, floor_y):
+		chests.append(Vector2i(chest_col, floor_y))
+	if pot_col != chest_col:
+		_put(data, base_bx, base_by, pot_col, floor_y, Blocks.POT)
+
+	# 7) Exposed Aetherium veins (cyan glow + light) spread along the drift floor —
+	#    what the Aethel miners were chasing (the lore reason Core-9 dug too deep).
+	#    Spaced so a long shaft stays navigable instead of pitch-black.
+	var gx := x0 + 1
+	while gx <= x1 - 1:
+		if gx != chest_col and gx != pot_col and not (gx >= collapse_start and gx < collapse_start + collapse_len):
+			_put(data, base_bx, base_by, gx, floor_y, Blocks.GLOW_CRYSTAL)
+		gx += 7
+
+	# 8) A couple of still-glowing torches (emissive bloom décor; non-solid).
+	fx = x0 + MINE_FRAME_SPACING
+	while fx < x1 - 1:
+		if _hash01(SALT_MINEPOST, fx, ty) < 0.5 and not (fx >= collapse_start and fx < collapse_start + collapse_len):
+			_put(data, base_bx, base_by, fx, ty + 2, Blocks.TORCH_BLOCK)
+		fx += MINE_FRAME_SPACING
+
+	# 9) Exposed ore the miners left in the surrounding rock (ceiling + floor seams).
+	for col: int in range(x0 + 1, x1):
+		if _hash01(SALT_MINEORE, col, ty - 1) < 0.16:
+			_put(data, base_bx, base_by, col, ty - 1, _mine_ore(col, ty - 1))
+		if _hash01(SALT_MINEORE, col, ty + MINE_H) < 0.16:
+			_put(data, base_bx, base_by, col, ty + MINE_H, _mine_ore(col, ty + MINE_H))
+
+
+## Picks a believable mine ore for a rock cell (mostly coal, some copper/iron).
+func _mine_ore(bx: int, by: int) -> int:
+	var r := _hash01(SALT_MINEBEAM, bx + 700, by)
+	if r < 0.55:
+		return Blocks.COAL
+	if r < 0.8:
+		return Blocks.COPPER_ORE
+	return Blocks.IRON_ORE
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
