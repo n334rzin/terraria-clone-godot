@@ -43,7 +43,9 @@ func setup(cm, plyr, gen: WorldGenerator, dm) -> void:
 
 
 func _process(dt: float) -> void:
-	if player == null or player.is_dead:
+	# is_instance_valid (not == null) so a FREED player reference can't slip through to
+	# player.is_dead / the per-frame sub-calls (_check_vaults, _update_combat_state).
+	if not is_instance_valid(player) or player.is_dead:
 		return
 	_timer -= dt
 	if _timer <= 0.0:
@@ -72,6 +74,8 @@ func _dawn_cleanup() -> void:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(e):
 			continue
+		if e.is_in_group("bosses"):
+			continue                                   # a summoned boss must not burn away at sunrise
 		var ebx := floori(e.global_position.x / Blocks.BLOCK_SIZE)
 		var eby := floori(e.global_position.y / Blocks.BLOCK_SIZE)
 		if eby - generator.get_surface_row(ebx) < 8:

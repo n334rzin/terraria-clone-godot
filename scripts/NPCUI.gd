@@ -96,6 +96,7 @@ func _open_nearest() -> void:
 func _close() -> void:
 	_root.visible = false
 	_current_npc = null
+	Events.set_modal(self, false)   # release the world-input gate (was latched on close)
 
 
 func _process(_dt: float) -> void:

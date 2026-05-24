@@ -407,7 +407,7 @@ func _update_oxygen(delta: float) -> void:
 			_drown_t -= delta
 			if _drown_t <= 0.0:
 				_drown_t = DROWN_INTERVAL
-				take_damage(maxi(1, int(round(float(effective_max_hp()) * 0.08))))
+				take_damage_raw(maxi(1, int(round(float(effective_max_hp()) * 0.08))))
 	else:
 		_drown_t = 0.0
 		oxygen = minf(MAX_OXYGEN, oxygen + delta * OXY_REFILL)
@@ -979,12 +979,12 @@ func _no_resource_feedback(msg: String) -> void:
 
 ## Brief freeze-frame on landing a hit — cheap, high-impact combat juice.
 ## Uses an ignore_time_scale timer so the restore fires in real time.
-func _hit_stop(scale: float = 0.05, dur: float = 0.06) -> void:
-	if Engine.time_scale < 1.0:
-		return   # already in a hit-stop
-	Engine.time_scale = scale
-	var t := get_tree().create_timer(dur, true, false, true)
-	t.timeout.connect(func(): Engine.time_scale = 1.0)
+func _hit_stop(_scale: float = 0.05, dur: float = 0.06) -> void:
+	# Route through the single debounced owner (World._on_hit_stop, via Events.hit_stop)
+	# instead of writing Engine.time_scale directly here. The enemy already emits a
+	# crit/kill-aware hit_stop on taking the hit, so a second direct write here could
+	# stomp that freeze's real-time restore — debouncing in one place fixes it.
+	Events.hit_stop.emit(dur)
 
 
 ## Safety net: never leave global time scaled down if the player leaves the tree

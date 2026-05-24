@@ -904,7 +904,7 @@ func _build_items() -> void:
 
 	# --- ADDED: progression ---
 	# Permanent upgrade crystals (used from the inventory; apply once, then consumed).
-	_add({ "id": "life_crystal", "name": "Cristal de Vida", "type": TYPE_SPECIAL, "stack": 99, "block_id": Blocks.LIFE_CRYSTAL, "color": Color("#ff3a6a"), "bg": Color("#aa1133"), "lore": "Aumenta permanentemente a vida máxima em 20." })
+	_add({ "id": "life_crystal", "name": "Cristal de Vida", "type": TYPE_SPECIAL, "stack": 99, "color": Color("#ff3a6a"), "bg": Color("#aa1133"), "lore": "Aumenta permanentemente a vida máxima em 20." })
 	_add({ "id": "mana_crystal", "name": "Cristal de Mana", "type": TYPE_SPECIAL, "stack": 99, "color": Color("#4488ff"), "bg": Color("#224488"), "lore": "Aumenta permanentemente a mana máxima em 20." })
 	# Fallen Stars rain at night; craft into a Mana Crystal at the workbench.
 	_add({ "id": "fallen_star", "name": "Estrela Cadente", "type": TYPE_MATERIAL, "stack": 50, "color": Color("#fff2a0"), "bg": Color("#ccaa44") })
