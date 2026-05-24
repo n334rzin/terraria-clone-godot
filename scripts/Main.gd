@@ -1255,16 +1255,17 @@ func _run_bubble(args: Array) -> void:
 	if _world._camera:
 		_world._camera.zoom = Vector2(2.6, 2.6)
 		_world._camera.position_smoothing_enabled = false
-	# Flat full-bright + no bloom for a CLEAN bubble capture (the day/night glow + sun
-	# bloom otherwise wash out the balloon in the shot — it renders fine in real play).
+	# Flat full-bright but GLOW STAYS ON — we must see the balloon under the real bloom
+	# (disabling glow before hid the bubble blowing out into a white blob).
 	if _world._lighting:
 		_world._lighting.set_process(false)
 		if _world._lighting._modulate:
 			_world._lighting._modulate.color = Color(1, 1, 1)
-		if _world._lighting._env:
-			_world._lighting._env.glow_enabled = false
 	await get_tree().create_timer(2.0).timeout    # let the village build
 	await _settle(8)
+	var _beat_ui = StoryManager.get_node_or_null("StoryBeatUI")   # hide the act card so only the bubble shows
+	if _beat_ui:
+		_beat_ui.visible = false
 	var npc = get_tree().get_first_node_in_group("npcs")
 	if npc != null:
 		player.global_position = npc.global_position + Vector2(-2.0 * bs, 0.0)

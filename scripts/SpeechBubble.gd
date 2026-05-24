@@ -13,9 +13,13 @@ const RISE      := 26.0          # bubble bottom sits this far above the NPC ori
 const TAIL_DROP := 10.0          # how far the tail dips toward the mouth
 const FONT_SIZE := 13
 
-const BG      := Color("#f6efe0")   # warm paper
-const OUTLINE := Color("#2a2014")   # dark ink border
-const INK     := Color("#241c12")   # text
+# Muted kraft-paper tone (NOT near-white): the world's WorldEnvironment has
+# glow_bloom on, which makes any bright fill blow out into a white glare blob. A
+# mid-tone parchment stays clearly below that, so the balloon reads as paper, not a
+# light source. Dark ink + outline keep it legible.
+const BG      := Color("#b9a87f")   # parchment (~0.66 luma — below bloom glare)
+const OUTLINE := Color("#241a10")   # dark ink border
+const INK     := Color("#221a10")   # text
 
 var _text : String = ""
 var _t    : float  = 0.0            # time left (hold + fade)
