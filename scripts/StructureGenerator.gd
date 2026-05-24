@@ -987,12 +987,21 @@ func _stamp_city(c: Dictionary, base_bx: int, base_by: int, data: PackedByteArra
 			if _hash01(SALT_CITYCRACK, col, row) >= 0.05:
 				_put(data, base_bx, base_by, col, row, Blocks.STONE)
 
-	# 3) Interior dividing walls between dwellings, each with a 2-tall doorway.
+	# 2b) A built PLANK floor along the whole district — warmer + more "lived-in"
+	#     than the bare stone shell, so the dwellings read as homes, not caves.
+	for col: int in range(x0 + 1, x1):
+		_put(data, base_bx, base_by, col, y1 + 1, Blocks.PLANK)
+
+	# 3) Interior dividing walls between dwellings, each with a 2-tall doorway and a
+	#    lit WINDOW set in at eye level (warm facade glow down the street).
 	for k: int in range(1, num_rooms):
 		var wx := x0 + k * step
+		var win_row := (y0 + y1) / 2
 		for row: int in range(y0, y1 + 1):
 			if row >= y1 - 1:
 				_put(data, base_bx, base_by, wx, row, Blocks.DOOR_OPEN)
+			elif row == win_row:
+				_put(data, base_bx, base_by, wx, row, Blocks.WINDOW)
 			elif _hash01(SALT_CITYCRACK, wx, row) >= 0.07:
 				_put(data, base_bx, base_by, wx, row, Blocks.STONE)
 
@@ -1011,8 +1020,10 @@ func _stamp_city(c: Dictionary, base_bx: int, base_by: int, data: PackedByteArra
 		_put(data, base_bx, base_by, rxc, y1, furn)
 		if furn == Blocks.CHEST and _in_chunk(base_bx, base_by, rxc, y1):
 			chests.append(Vector2i(rxc, y1))
-		if r % 2 == 0:
-			_put(data, base_bx, base_by, rxc, y0, Blocks.GLOW_CRYSTAL)
+		# A ceiling lamp in EVERY dwelling (alternating cool crystal / warm lamp) so the
+		# district reads as a lit settlement instead of a row of dark rooms.
+		_put(data, base_bx, base_by, rxc, y0,
+			Blocks.GLOW_CRYSTAL if r % 2 == 0 else Blocks.TORCH_BLOCK)
 
 	# 5) The Corrupção Primal creeping into one end dwelling + Aetherium ceiling veins.
 	var crm := (x1 - 2) if _hash01(SALT_CITYDECOR, x0, y1) < 0.5 else (x0 + 2)

@@ -605,6 +605,9 @@ func _run_city(args: Array) -> void:
 		_world._hud.visible = false
 	if StoryManager._sam_entity:
 		StoryManager._sam_entity.visible = false
+	var _beat_ui = StoryManager.get_node_or_null("StoryBeatUI")   # hide the opening act card
+	if _beat_ui:
+		_beat_ui.visible = false
 	if _world._camera:
 		_world._camera.zoom = Vector2(1.0, 1.0)
 		_world._camera.position_smoothing_enabled = false
