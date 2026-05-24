@@ -491,7 +491,7 @@ func _draw_probe(look: Vector2) -> void:
 	var hull := Color("#a85a32")       # rusty orange-brown metal
 	var dark := Color("#5e3018")       # corroded shadow
 	var rust := Color("#7a3d20")       # mid rust streaks
-	var scan := Color(2.0, 0.45, 0.2)   # warm scanner glow — bright enough to bloom, not wash out the hull
+	var scan := Color(1.5, 0.45, 0.2)   # warm scanner glow — blooms a touch, never washes out the hull
 	draw_circle(Vector2.ZERO, r * 1.6, Color(scan.r, scan.g, scan.b, 0.12))   # aura
 	# bulky cargo hull
 	Art.ellipse(self, Vector2(0, 2), r, r * 0.66, hull)
@@ -525,12 +525,12 @@ func _draw_golem(look: Vector2) -> void:
 	var r := radius
 	var pcb := Color("#1d4d33")        # dark green PCB body
 	var dark := Color("#0f3322")       # board shadow
-	var trace := Color(0.2, 2.6, 2.0)  # HDR teal circuit traces → bloom
+	var trace := Color(0.35, 1.5, 1.25) # teal circuit traces: glow, but don't wash out the body
 	var copper := Color("#d98a3a")     # copper pads / vias
-	var magma := Color(2.1, 0.7, 0.15) # hot magma cracks (toned so the chassis reads)
+	var magma := Color(1.5, 0.55, 0.15)# hot magma cracks (toned so the PCB chassis reads)
 	# Magma runs hotter as it loses HP / nears a slam.
 	if _phase >= 2:
-		magma = Color(2.4, 0.5, 0.1)
+		magma = Color(1.75, 0.45, 0.12)
 	draw_circle(Vector2.ZERO, r * 1.5, Color(magma.r, magma.g, magma.b, 0.10))   # heat aura
 	# torso (rounded PCB block)
 	Art.round_rect(self, Rect2(-r * 0.85, -r * 0.8, r * 1.7, r * 1.7), r * 0.28, pcb)
@@ -554,8 +554,8 @@ func _draw_golem(look: Vector2) -> void:
 	var ex := look.x * r * 0.06
 	Art.glow_eye(self, Vector2(-r * 0.18 + ex, -r * 0.88), r * 0.10, trace)
 	Art.glow_eye(self, Vector2(r * 0.18 + ex, -r * 0.88), r * 0.10, trace)
-	# molten fusion core
-	Art.glow_eye(self, Vector2(0, r * 0.05), r * (0.26 + 0.05 * float(_phase - 1)), magma)
+	# molten fusion core (kept compact so it's a glowing heart, not a blob)
+	Art.glow_eye(self, Vector2(0, r * 0.05), r * (0.17 + 0.04 * float(_phase - 1)), magma)
 
 
 ## Diretor Infectado — the corrupted Aethel Corp director, host of the Corruption:
@@ -564,7 +564,7 @@ func _draw_eye(look: Vector2) -> void:
 	var r := radius
 	var chrome := Color("#c4ccd6")    # chrome plating
 	var flesh := Color("#7a2630")     # dark red flesh
-	var aether := Color(0.3, 2.4, 3.2)  # HDR cyan Aetherium veins → bloom
+	var aether := Color(0.4, 1.6, 1.9)  # cyan Aetherium veins: glow without washing out the iris
 	draw_circle(Vector2.ZERO, r * 1.7, Color(_color.r, _color.g, _color.b, 0.14))   # menace aura
 	# chrome biomechanical socket ring
 	draw_circle(Vector2.ZERO, r * 1.18, chrome.darkened(0.45))
@@ -608,7 +608,7 @@ func _draw_flesh(look: Vector2) -> void:
 	var flesh := Color("#b03040")
 	var dark := Color("#6e1822")
 	var lite := Color("#d8556a")
-	var eye_col := Color(2.6, 0.4, 0.5)   # HDR → blooms
+	var eye_col := Color(1.7, 0.4, 0.45)  # glowing eyes: bloom a little, don't wash the maw
 	draw_circle(Vector2.ZERO, r * 1.8, Color(_color.r, _color.g, _color.b, 0.12))  # gore aura
 	# Bulky body
 	Art.ellipse(self, Vector2(0, 4), r, r * 0.92, flesh)
