@@ -65,7 +65,7 @@ func _ready() -> void:
 
 	_stat_row(grid, "⏱  Tempo",         "%d:%02d" % [m, s])
 	_stat_row(grid, "💀  Mortes",        str(stats["death_count"]))
-	_stat_row(grid, "⚔  Bosses",        "%d / 3" % stats["boss_count"])
+	_stat_row(grid, "⚔  Bosses",        "%d / 3" % mini(int(stats["boss_count"]), 3))
 	_stat_row(grid, "📍  Prof. máxima",  "%d blocos" % stats["max_depth"])
 	_stat_row(grid, "⛏  Minerados",     "%d blocos" % stats["blocks_mined"])
 

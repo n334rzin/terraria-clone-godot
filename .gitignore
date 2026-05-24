@@ -6,3 +6,13 @@
 *.tmp
 Thumbs.db
 .DS_Store
+
+# Stray stdout dumps from headless/CLI capture runs & orphaned agents
+# (these land in the project root, e.g. _v123.txt / _vc / _vi); never source.
+_v*.txt
+_vc
+_vi
+*.log
+
+# Godot export output
+/build/
