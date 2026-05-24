@@ -1,17 +1,18 @@
 ## HeroSprite.gd
-## A purpose-built pixel-art protagonist for "O Eco de Core-9": a hooded scrap
-## scavenger with a glowing cyan visor, a rust scarf, a worn teal jumpsuit and a
-## salvage backpack. Drawn deliberately (not procedurally noisy) at a small bold
-## resolution so it reads cleanly against the chunky world, with a cohesive
-## limited palette + a dark contour. Returns the SAME frame dict shape as the old
-## CharacterComposer ({ idle, walk1, walk2, jump, mine1, mine2, h }) so Player.gd
-## needs only to swap the source. Faces RIGHT; Player flips for left.
+## Purpose-built pixel-art humanoids for "O Eco de Core-9", sharing ONE cohesive
+## body so the whole cast (the protagonist + the townsfolk) reads as the same
+## world. compose(kit) returns frames ({ idle, walk1, walk2, jump, mine1, mine2,
+## h }) — same shape the old CharacterComposer returned, so Player/NPC just swap
+## the source. A `kit` Dictionary customises colours + head:
+##   • the hero  → hooded, glowing cyan VISOR, salvage backpack (the default kit);
+##   • townsfolk → a bare FACE (so they read as people), role-coloured suit/scarf,
+##     no pack. Faces RIGHT; the caller flips for left.
 class_name HeroSprite
 
 const W := 24
 const H := 34
 
-# ── Palette (cohesive scavenger) ──────────────────────────────────────────────
+# ── Default palette (the protagonist: a hooded scrap scavenger) ────────────────
 const OUTLINE  := Color(0.05, 0.07, 0.10)
 const HOOD_D   := Color(0.11, 0.17, 0.20)
 const HOOD     := Color(0.17, 0.27, 0.30)
@@ -25,9 +26,9 @@ const BOOT     := Color(0.09, 0.13, 0.16)
 const PACK     := Color(0.17, 0.26, 0.29)
 const PACK_D   := Color(0.10, 0.16, 0.19)
 const GLOVE    := Color(0.15, 0.21, 0.24)
-const VISOR    := Color(0.45, 1.5, 1.8)    # cyan, mildly HDR (gentle bloom, not a white block)
+const VISOR    := Color(0.45, 1.5, 1.8)
 const VISOR_HI := Color(0.95, 2.1, 2.4)
-const CHEST    := Color(0.45, 1.7, 2.0)    # chest tech light
+const CHEST    := Color(0.45, 1.7, 2.0)
 
 const POSES := {
 	"idle":  { "legf": Vector2i(0, 0),  "legb": Vector2i(0, 0),  "arm": Vector2i(0, 0),  "bob": 0 },
@@ -39,11 +40,36 @@ const POSES := {
 }
 
 
-static func compose() -> Dictionary:
+static func compose(kit := {}) -> Dictionary:
+	var k := _resolve_kit(kit)
 	var out := { "h": H }
 	for pose_name in POSES:
-		out[pose_name] = ImageTexture.create_from_image(_render(POSES[pose_name]))
+		out[pose_name] = ImageTexture.create_from_image(_render(POSES[pose_name], k))
 	return out
+
+
+## Fills a kit with defaults. Pass just a few keys (e.g. suit/scarf/face) and the
+## shades derive automatically.
+static func _resolve_kit(o: Dictionary) -> Dictionary:
+	var suit: Color = o.get("suit", SUIT)
+	var scarf: Color = o.get("scarf", SCARF)
+	var skin: Color = o.get("skin", Color(0.80, 0.60, 0.46))
+	var hair: Color = o.get("hair", Color(0.28, 0.18, 0.11))
+	return {
+		"suit":   suit,
+		"suit_d": o.get("suit_d", suit.darkened(0.34)),
+		"suit_l": o.get("suit_l", suit.lightened(0.26)),
+		"scarf":  scarf,
+		"scarf_l": scarf.lightened(0.20),
+		"accent": o.get("accent", CHEST),
+		"face":   o.get("face", false),
+		"pack":   o.get("pack", true),
+		"skin":   skin,
+		"skin_l": skin.lightened(0.16),
+		"skin_d": skin.darkened(0.22),
+		"hair":   hair,
+		"hair_l": hair.lightened(0.20),
+	}
 
 
 # ── Raster helpers ─────────────────────────────────────────────────────────────
@@ -74,73 +100,86 @@ static func _limb(img: Image, a: Vector2i, b: Vector2i, half: int, c: Color) -> 
 		_rect(img, x - half, y - half, half * 2 + 1, half * 2 + 1, c)
 
 
-# ── Body parts (facing right; light from upper-left) ──────────────────────────
+# ── Render ─────────────────────────────────────────────────────────────────────
 
-static func _leg(img: Image, base_x: int, dy: int, back: bool) -> void:
-	var pants := SUIT_D if back else SUIT
-	_rect(img, base_x, 24 + dy, 3, 5, pants)        # thigh/shin
+static func _leg(img: Image, base_x: int, dy: int, pants: Color) -> void:
+	_rect(img, base_x, 24 + dy, 3, 5, pants)        # shin
 	_rect(img, base_x, 29 + dy, 4, 3, BOOT)         # boot (toe points right)
 
 
-static func _render(p: Dictionary) -> Image:
+static func _render(p: Dictionary, k: Dictionary) -> Image:
 	var img := Image.create(W, H, false, Image.FORMAT_RGBA8)
 	var bob: int = p["bob"]
 	var lf: Vector2i = p["legf"]
 	var lb: Vector2i = p["legb"]
 	var arm: Vector2i = p["arm"]
+	var suit: Color = k["suit"]
+	var suit_d: Color = k["suit_d"]
+	var suit_l: Color = k["suit_l"]
 
-	# Salvage backpack (behind the body).
-	_rect(img, 3, 14 + bob, 4, 9, PACK_D)
-	_rect(img, 4, 15 + bob, 3, 7, PACK)
-	_rect(img, 4, 17 + bob, 3, 1, PACK_D)           # strap seam
-	_px(img, 5, 13 + bob, SCARF)                    # bedroll strap
+	# Salvage backpack (behind the body) — hero only.
+	if k["pack"]:
+		_rect(img, 3, 14 + bob, 4, 9, PACK_D)
+		_rect(img, 4, 15 + bob, 3, 7, PACK)
+		_rect(img, 4, 17 + bob, 3, 1, PACK_D)
+		_px(img, 5, 13 + bob, k["scarf"])
 
 	# Legs (back first).
-	_leg(img, 8 + lb.x, lb.y + bob, true)
-	_leg(img, 12 + lf.x, lf.y + bob, false)
+	_leg(img, 8 + lb.x, lb.y + bob, suit_d)
+	_leg(img, 12 + lf.x, lf.y + bob, suit)
 
-	# Torso (jumpsuit).
-	_rect(img, 7, 14 + bob, 9, 10, SUIT)
-	_rect(img, 7, 14 + bob, 2, 10, SUIT_L)          # lit back edge
-	_rect(img, 14, 14 + bob, 2, 10, SUIT_D)         # shaded front edge
-	_rect(img, 7, 22 + bob, 9, 2, SUIT_D)           # belt/hip shade
-	_limb(img, Vector2i(8, 15 + bob), Vector2i(15, 20 + bob), 0, SUIT_D)  # chest strap
-	_disc(img, 13, 17 + bob, 1, CHEST)              # chest tech light
+	# Torso (jumpsuit) with top-left light.
+	_rect(img, 7, 14 + bob, 9, 10, suit)
+	_rect(img, 7, 14 + bob, 2, 10, suit_l)
+	_rect(img, 14, 14 + bob, 2, 10, suit_d)
+	_rect(img, 7, 22 + bob, 9, 2, suit_d)
+	_limb(img, Vector2i(8, 15 + bob), Vector2i(15, 20 + bob), 0, suit_d)   # chest strap
+	_disc(img, 13, 17 + bob, 1, k["accent"])                              # chest light/badge
 
-	# Scarf around the collar.
-	_rect(img, 6, 12 + bob, 10, 2, SCARF)
-	_rect(img, 6, 12 + bob, 10, 1, SCARF_L)
-	_px(img, 6, 14 + bob, SCARF)                    # loose tail
-	_px(img, 5, 15 + bob, SCARF)
+	# Scarf / collar.
+	_rect(img, 6, 12 + bob, 10, 2, k["scarf"])
+	_rect(img, 6, 12 + bob, 10, 1, k["scarf_l"])
+	_px(img, 6, 14 + bob, k["scarf"])
+	_px(img, 5, 15 + bob, k["scarf"])
 
-	# Hood / head.
-	_rect(img, 6, 4 + bob, 11, 9, HOOD)
-	_rect(img, 6, 4 + bob, 11, 2, HOOD_L)           # top-lit crown
-	_rect(img, 6, 4 + bob, 2, 9, HOOD_L)            # lit back
-	_rect(img, 15, 5 + bob, 2, 8, HOOD_D)           # shaded front
-	_px(img, 6, 4 + bob, Color(0, 0, 0, 0))         # round the corners
-	_px(img, 16, 4 + bob, Color(0, 0, 0, 0))
-	_px(img, 16, 12 + bob, Color(0, 0, 0, 0))
-	_rect(img, 8, 11 + bob, 7, 2, HOOD_D)           # jaw / breather shadow
-	# Sleek glowing visor slit (front-facing) — a thin cyan band, not a big block.
-	_rect(img, 8, 8 + bob, 8, 2, VISOR)
-	_rect(img, 9, 8 + bob, 3, 1, VISOR_HI)          # brighter scan segment
-	_px(img, 14, 8 + bob, VISOR_HI)                 # forward glint
-	_rect(img, 8, 7 + bob, 8, 1, HOOD_D)            # visor brow shadow
+	# Head: hooded + visor (hero) OR bare face (townsfolk).
+	if k["face"]:
+		_rect(img, 6, 3 + bob, 11, 3, k["hair"])         # hair cap
+		_rect(img, 6, 3 + bob, 11, 1, k["hair_l"])
+		_rect(img, 7, 5 + bob, 9, 8, k["skin"])          # face
+		_rect(img, 7, 5 + bob, 9, 2, k["skin_l"])        # forehead light
+		_rect(img, 14, 6 + bob, 2, 7, k["skin_d"])       # shaded cheek
+		_px(img, 6, 3 + bob, Color(0, 0, 0, 0))
+		_px(img, 16, 3 + bob, Color(0, 0, 0, 0))
+		_px(img, 11, 8 + bob, OUTLINE)                   # eyes (toward front)
+		_px(img, 14, 8 + bob, OUTLINE)
+		_rect(img, 9, 12 + bob, 5, 1, k["skin_d"])       # jaw shade
+	else:
+		_rect(img, 6, 4 + bob, 11, 9, HOOD)
+		_rect(img, 6, 4 + bob, 11, 2, HOOD_L)
+		_rect(img, 6, 4 + bob, 2, 9, HOOD_L)
+		_rect(img, 15, 5 + bob, 2, 8, HOOD_D)
+		_px(img, 6, 4 + bob, Color(0, 0, 0, 0))
+		_px(img, 16, 4 + bob, Color(0, 0, 0, 0))
+		_px(img, 16, 12 + bob, Color(0, 0, 0, 0))
+		_rect(img, 8, 11 + bob, 7, 2, HOOD_D)            # breather shadow
+		_rect(img, 8, 8 + bob, 8, 2, VISOR)              # visor slit
+		_rect(img, 9, 8 + bob, 3, 1, VISOR_HI)
+		_px(img, 14, 8 + bob, VISOR_HI)
+		_rect(img, 8, 7 + bob, 8, 1, HOOD_D)             # brow shadow
 
-	# Front arm + gloved hand (holds the tool — drawn by Player as _held).
+	# Front arm + gloved hand.
 	var shoulder := Vector2i(14, 15 + bob)
 	var hand := Vector2i(16 + arm.x, 21 + bob + arm.y)
-	_limb(img, shoulder, hand, 1, SUIT)
-	_limb(img, shoulder, Vector2i(shoulder.x, shoulder.y + 2), 1, SUIT_L)  # shoulder cap
-	_disc(img, hand.x, hand.y, 1, GLOVE)            # hand
+	_limb(img, shoulder, hand, 1, suit)
+	_limb(img, shoulder, Vector2i(shoulder.x, shoulder.y + 2), 1, suit_l)
+	_disc(img, hand.x, hand.y, 1, GLOVE)
 
 	_outline(img)
 	return img
 
 
-## Dark 1px contour around the silhouette + a faint lit rim on the upper-left, so
-## the character pops against busy backgrounds.
+## Dark 1px contour + a faint lit rim on the upper-left so the figure pops.
 static func _outline(img: Image) -> void:
 	var dst := img.duplicate()
 	for y in range(H):

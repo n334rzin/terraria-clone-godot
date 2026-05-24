@@ -182,9 +182,22 @@ func _ready() -> void:
 	_setup_sprite()
 
 
+# Townsfolk share the protagonist's body (HeroSprite) for a cohesive cast, but
+# wear a bare FACE + role-coloured suit/scarf so each reads as a distinct Core-9
+# colonist instead of a clone of the hooded hero. Preloaded so it resolves in
+# headless CLI runs (a new class_name isn't in the global class cache there).
+const HERO_SPRITE := preload("res://scripts/HeroSprite.gd")
+const NPC_KITS := {
+	"_default": { "suit": Color("#46584e"), "scarf": Color("#b5723a"), "accent": Color("#9fd0c0"), "face": true, "pack": false, "hair": Color("#2a1c12") },
+	"guide":    { "suit": Color("#36506e"), "scarf": Color("#d8c24a"), "accent": Color("#7fe0ff"), "face": true, "pack": false, "hair": Color("#3a2616") },
+	"merchant": { "suit": Color("#6a4a2a"), "scarf": Color("#cf9a3a"), "accent": Color("#ffd24a"), "face": true, "pack": true,  "hair": Color("#22160e") },
+	"nurse":    { "suit": Color("#c6ced4"), "scarf": Color("#d24a4a"), "accent": Color("#ff6a8a"), "face": true, "pack": false, "hair": Color("#5a3a22") },
+}
+
+
 func _setup_sprite() -> void:
-	var sel: Dictionary = NPC_LOOKS.get(npc_type, NPC_LOOKS["guide"])
-	var parts := CharacterComposer.compose(sel)
+	var kit: Dictionary = NPC_KITS.get(npc_type, NPC_KITS["_default"])
+	var parts := HERO_SPRITE.compose(kit)
 	if parts.is_empty():
 		return   # fall back to procedural _draw()
 
