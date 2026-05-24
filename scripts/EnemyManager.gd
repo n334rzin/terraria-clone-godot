@@ -27,6 +27,11 @@ const VAULT_TRIGGER_BLOCKS := 7
 var _pending_vaults : Array[Vector2i] = []
 var _triggered_vaults : Dictionary = {}   # Vector2i → true (woken; never re-wakes)
 
+# Adaptive music: report when a hostile is within this range of the player so the
+# soundtrack can switch to a tense combat theme.
+const DANGER_BLOCKS := 22
+var _combat_active := false
+
 
 func setup(cm, plyr, gen: WorldGenerator, dm) -> void:
 	chunk_manager = cm
@@ -46,6 +51,7 @@ func _process(dt: float) -> void:
 		_try_spawn()
 	_despawn_far()
 	_check_vaults()
+	_update_combat_state()
 
 
 func _enemy_count() -> int:
@@ -155,3 +161,17 @@ func _wake_guardians(v: Vector2i) -> void:
 	_spawn("scrap_sentinel", v.x - 3, v.y)
 	_spawn("scrap_sentinel", v.x + 3, v.y)
 	Events.toast.emit("Os guardiões do cofre despertam!", Color(1.0, 0.5, 0.3))
+
+
+## Reports to the music system whether a hostile is close enough to count as "in
+## combat", so the soundtrack tenses up (and relaxes once they're gone or dead).
+func _update_combat_state() -> void:
+	var limit := DANGER_BLOCKS * Blocks.BLOCK_SIZE
+	var danger := false
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.global_position.distance_to(player.global_position) <= limit:
+			danger = true
+			break
+	if danger != _combat_active:
+		_combat_active = danger
+		Events.combat_state_changed.emit(danger)

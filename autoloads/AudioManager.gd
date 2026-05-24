@@ -16,7 +16,9 @@ const SR  := 22050   # SFX sample rate
 const MSR := 16000   # music sample rate (lower → cheaper to synthesise)
 
 # Depth (absolute block row) at/below which we switch to the underground theme.
-const CAVE_DEPTH_ROWS := 64
+# Must sit BELOW the surface band (surface row ≈ 80 ± 20) or the surface itself would
+# play cave music; ~110 means you descend ~10-30 blocks underground before it kicks in.
+const CAVE_DEPTH_ROWS := 110
 # Fraction of a day below which it counts as "night" (mirrors WorldEvents._is_night).
 const DAY_DURATION := 180.0
 const NIGHT_THRESHOLD := 0.30
@@ -42,6 +44,7 @@ var _last_hp   : int = -1
 
 # Music state inputs (combined into one resolved track in _resolve_music()).
 var _boss_active := false
+var _in_combat := false
 var _underground := false
 var _in_game := false
 
@@ -99,6 +102,8 @@ func _connect_events() -> void:
 	Events.player_crit.connect(func(_p): _play("crit"))
 	Events.player_attack.connect(func(): _play("swing"))
 	Events.enemy_killed.connect(_on_enemy_killed)
+	# Adaptive music: tense up while hostiles are near (EnemyManager reports it).
+	Events.combat_state_changed.connect(func(active: bool): _in_combat = active)
 
 	# Pickups & progression
 	Events.item_pickup.connect(func(): _play("pickup"))
@@ -123,7 +128,7 @@ func _connect_events() -> void:
 	# Game flow
 	Events.game_started.connect(func(_s):
 		_last_hp = -1; _low_hp = false; _boss_active = false
-		_underground = false; _in_game = true)
+		_in_combat = false; _underground = false; _in_game = true)
 	Events.game_paused.connect(func(): _play("ui"))
 	Events.game_resumed.connect(func(): _play("ui"))
 	Events.game_won.connect(func(): _play("win"); _in_game = false; _stop_music())
@@ -225,6 +230,8 @@ func _resolve_music() -> String:
 		return ""
 	if _boss_active:
 		return "boss"
+	if _in_combat:
+		return "combat"
 	if _underground:
 		return "cave"
 	return "night" if _is_night() else "day"
@@ -409,6 +416,8 @@ func _build_music() -> void:
 	_tracks["cave"]  = _render_music([0, -2, 3, -2], 130.0, 4.0, true, 0.0, 0.55)
 	# Boss: low minor pad with a driving bass pulse and a saw edge.
 	_tracks["boss"]  = _render_music([0, 0, -2, 3], 110.0, 2.0, true, 0.6, 1.0)
+	# Combat: a driving minor pulse — tenser than exploring, lighter than a boss.
+	_tracks["combat"] = _render_music([0, -2, 3, 0], 150.0, 2.2, true, 0.35, 0.5)
 	# Back-compat alias for any code still requesting the old "explore" track.
 	_tracks["explore"] = _tracks["day"]
 

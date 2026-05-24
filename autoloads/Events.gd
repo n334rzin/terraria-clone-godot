@@ -22,6 +22,9 @@ signal level_up(level: int)
 signal quest_updated(quest: Dictionary)           # { id, title, desc, progress, target, done }
 signal reputation_changed(value: int)
 signal enemy_killed(kind: String)
+# Emitted when hostiles enter/leave the player's vicinity, so the music can shift to
+# a tense "combat" theme (adaptive audio). Driven by EnemyManager proximity.
+signal combat_state_changed(active: bool)
 signal boss_defeated(boss_id: String)
 signal boss_spawned(boss_name: String, max_hp: int)
 signal boss_health(current: int, maximum: int)

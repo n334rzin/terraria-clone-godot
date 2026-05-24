@@ -78,6 +78,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "sand":
 		_run_sand(args)
 		return
+	if args.size() > 0 and args[0] == "music":
+		_run_music(args)
+		return
 	_show_menu()
 
 
@@ -629,6 +632,31 @@ func _run_sand(args: Array) -> void:
 		if cm.get_block(px, top + 13 - dy) == Blocks.SAND:
 			settled += 1
 	print("SAND seed=%d -> settled_sand=%d (want 4) frames=%d abs=%s" % [seed_v, settled, saved, ProjectSettings.globalize_path(dir)])
+	get_tree().quit()
+
+
+## Adaptive-music diagnostic (BEHAVIOURAL, not audible): confirms the soundtrack
+## switches to the combat theme when a hostile is near and relaxes when it's gone.
+## Prints MUSIC lines. Run WITHOUT --headless (it awaits real time):  -- music [seed]
+func _run_music(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0
+	var player = _world.get_player()
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	await _settle(20)
+	print("MUSIC | at spawn: in_combat=%s track=%s (want day/night)" % [str(AudioManager._in_combat), AudioManager._cur_track])
+	# Spawn a hostile near the player → expect the combat theme within ~1s.
+	var px := int(player.global_position.x / bs)
+	_world._enemies._spawn("zombie", px + 6, gen.get_surface_row(px + 6) - 2)
+	await get_tree().create_timer(1.0).timeout
+	print("MUSIC | enemy near: in_combat=%s track=%s (want combat)" % [str(AudioManager._in_combat), AudioManager._cur_track])
+	# Clear the hostiles → expect it to relax back.
+	for e in get_tree().get_nodes_in_group("enemies"):
+		e.queue_free()
+	await get_tree().create_timer(1.2).timeout
+	print("MUSIC | enemies gone: in_combat=%s track=%s (want day/night)" % [str(AudioManager._in_combat), AudioManager._cur_track])
 	get_tree().quit()
 
 
