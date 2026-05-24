@@ -245,6 +245,8 @@ func set_block(bx: int, by: int, block_id: int) -> void:
 		Events.block_broken.emit(Vector2i(bx, by), old_id)
 	else:
 		Events.block_placed.emit(Vector2i(bx, by), block_id)
+	# Let nearby liquids react to this edit (e.g. water falls into a freed cell).
+	_queue_liquid_around(bx, by)
 
 
 ## Like set_block but emits NO block_broken/placed signal — so no debris/FX/quest
@@ -260,6 +262,60 @@ func set_block_silent(bx: int, by: int, block_id: int) -> void:
 	changes[Vector2i(bx, by)] = block_id
 	_set_tile(bx, by, block_id)
 	_refresh_overlay_around(bx, by)
+
+
+# ── Liquid physics (water/lava fall + obsidian) ───────────────────────────────
+# A bounded cellular update: liquids fall STRAIGHT DOWN into air (volume-conserving,
+# so it can never loop or duplicate), and lava hardens to obsidian where it meets
+# water. Only cells near player edits are queued, and a per-frame budget keeps it
+# cheap. (Horizontal levelling is intentionally left for a later pass.)
+var _liquid_dirty : Dictionary = {}
+var _liquid_t : float = 0.0
+const LIQUID_TICK := 0.06
+const LIQUID_BUDGET := 128
+
+func queue_liquid(bx: int, by: int) -> void:
+	_liquid_dirty[Vector2i(bx, by)] = true
+
+## Queue a just-changed cell + the neighbours that might now flow: the cell ABOVE can
+## fall into a freed space, sides may spill in. Called from set_block (player edits).
+func _queue_liquid_around(bx: int, by: int) -> void:
+	queue_liquid(bx, by)
+	queue_liquid(bx, by - 1)
+	queue_liquid(bx - 1, by)
+	queue_liquid(bx + 1, by)
+
+## Steps the liquid sim: pops a budget of dirty cells per tick. Called every frame.
+func tick_physics(dt: float) -> void:
+	_liquid_t -= dt
+	if _liquid_t > 0.0 or _liquid_dirty.is_empty():
+		return
+	_liquid_t = LIQUID_TICK
+	var n := 0
+	for cell: Vector2i in _liquid_dirty.keys():
+		if n >= LIQUID_BUDGET:
+			break
+		_liquid_dirty.erase(cell)
+		n += 1
+		_flow_cell(cell.x, cell.y)
+
+func _flow_cell(bx: int, by: int) -> void:
+	var id := get_block(bx, by)
+	if id != Blocks.WATER and id != Blocks.LAVA:
+		return
+	# Lava hardens to obsidian where it touches water.
+	if id == Blocks.LAVA:
+		for d: Vector2i in [Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 0), Vector2i(-1, 0)]:
+			if get_block(bx + d.x, by + d.y) == Blocks.WATER:
+				set_block_silent(bx, by, Blocks.OBSIDIAN)
+				queue_liquid(bx + d.x, by + d.y)
+				return
+	# Fall straight down into air.
+	if get_block(bx, by + 1) == Blocks.AIR:
+		set_block_silent(bx, by + 1, id)
+		set_block_silent(bx, by, Blocks.AIR)
+		queue_liquid(bx, by + 1)   # may keep falling
+		queue_liquid(bx, by - 1)   # liquid above can follow
 
 
 # ── TileSet construction ──────────────────────────────────────────────────────

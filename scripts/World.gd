@@ -545,6 +545,7 @@ func _process(delta: float) -> void:
 		floori(_player.global_position.y / BLOCK_SIZE)
 	)
 	_chunk_manager.update_around(player_block)
+	_chunk_manager.tick_physics(delta)
 	_check_victory(player_block)
 	_update_shake(delta)
 

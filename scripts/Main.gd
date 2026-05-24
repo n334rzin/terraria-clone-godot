@@ -96,6 +96,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "ores":
 		_run_ores(args)
 		return
+	if args.size() > 0 and args[0] == "water":
+		_run_water(args)
+		return
 	if args.size() > 0 and args[0] == "vault":
 		_run_vault(args)
 		return
@@ -816,6 +819,38 @@ func _run_mine(args: Array) -> void:
 	var path := dir + "/mine.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("MINE seed=%d -> mine (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Liquid-physics check: carves a shaft, drops water in at the top (it should fall to
+## the floor), then puts lava next to water (it should harden to obsidian). -- water
+func _run_water(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	await _settle(10)
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var cx : int = WorldGenerator.WORLD_WIDTH / 2
+	var top : int = int(gen.get_surface_row(cx)) + 5
+	for dy in range(0, 10):
+		cm.set_block(cx, top + dy, Blocks.AIR)   # carve a vertical shaft
+	cm.set_block(cx, top + 10, Blocks.STONE)      # solid floor at the bottom
+	cm.set_block(cx, top, Blocks.WATER)           # water at the TOP of the shaft
+	await get_tree().create_timer(2.0).timeout    # let it fall (tick runs in _process)
+	var landed := -1
+	for dy in range(9, -1, -1):
+		if cm.get_block(cx, top + dy) == Blocks.WATER:
+			landed = dy
+			break
+	print("WATER fell to offset=%d of 9 (9 = resting on the floor)" % landed)
+	# Obsidian reaction: lava cell next to a water cell.
+	var ox : int = cx + 24
+	var oy : int = int(gen.get_surface_row(ox)) + 6
+	cm.set_block(ox, oy, Blocks.LAVA)
+	cm.set_block(ox + 1, oy, Blocks.WATER)
+	await get_tree().create_timer(1.0).timeout
+	print("OBSIDIAN: lava cell is now %d (OBSIDIAN=%d, match=%s)" % [
+		cm.get_block(ox, oy), Blocks.OBSIDIAN, str(cm.get_block(ox, oy) == Blocks.OBSIDIAN)])
 	get_tree().quit()
 
 
