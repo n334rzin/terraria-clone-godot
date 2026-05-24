@@ -75,6 +75,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "city":
 		_run_city(args)
 		return
+	if args.size() > 0 and args[0] == "sand":
+		_run_sand(args)
+		return
 	_show_menu()
 
 
@@ -570,6 +573,61 @@ func _run_city(args: Array) -> void:
 	var path := dir + "/city.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("CITY seed=%d -> district (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Falling-sand test — builds a sand column on a support over a shaft, mines the
+## support, and captures the collapse frame-by-frame (and prints how much sand
+## settled at the bottom). Run WITHOUT --headless:  -- sand [seed]
+func _run_sand(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs) + 12
+	var top := gen.get_surface_row(px) + 8
+	await _settle(20)
+	# A vertical shaft with a stone floor + a 4-tall sand column on a stone ledge.
+	for dy in range(-4, 14):
+		for dx in range(-3, 4):
+			cm.set_block_silent(px + dx, top + dy, Blocks.AIR)
+	for dx in range(-3, 4):
+		cm.set_block_silent(px + dx, top + 14, Blocks.STONE)
+	for k in range(0, 4):
+		cm.set_block_silent(px, top - 1 - k, Blocks.SAND)
+	cm.set_block_silent(px, top, Blocks.STONE)            # the support ledge
+	cm.set_block_silent(px - 6, top + 11, Blocks.STONE)   # a ledge for the camera/player
+	player.global_position = Vector2((px - 6) * bs + 8, (top + 10) * bs)
+	player.velocity = Vector2.ZERO
+	if _world._camera:
+		_world._camera.zoom = Vector2(1.5, 1.5)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
+	if _world._lighting:
+		_world._lighting.set_process(false)
+		for c in _world._lighting.get_children():
+			if c is CanvasModulate:
+				c.color = Color(1, 1, 1)
+	await _settle(16)
+	cm.set_block(px, top, Blocks.AIR)                     # mine the support → collapse
+	var dir := "user://shots/sand"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var saved := 0
+	for _i in range(0, 12):
+		await _settle(4)
+		get_viewport().get_texture().get_image().save_png("%s/%02d.png" % [dir, saved])
+		saved += 1
+	var settled := 0
+	for dy in range(0, 14):
+		if cm.get_block(px, top + 13 - dy) == Blocks.SAND:
+			settled += 1
+	print("SAND seed=%d -> settled_sand=%d (want 4) frames=%d abs=%s" % [seed_v, settled, saved, ProjectSettings.globalize_path(dir)])
 	get_tree().quit()
 
 

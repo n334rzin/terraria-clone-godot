@@ -16,6 +16,7 @@ const MINE_REACH    := 5         # blocks
 const PLACE_REACH   := 5
 const BARE_HAND_SPEED := 0.4     # mine speed with no tool
 const COYOTE_TIME   := 0.10
+const HARD_LAND_VY  := 520.0      # downward speed above which a landing shakes the camera
 
 # Per-level growth — the concrete payoff for the XP grind.
 const HP_PER_LEVEL  := 8         # +max HP each level
@@ -342,11 +343,15 @@ func _physics_process(delta: float) -> void:
 	_handle_movement()
 	_handle_jump()
 	_handle_dash()
+	var fall_vy := velocity.y          # downward speed before the floor zeroes it
 	move_and_slide()
 
 	if is_on_floor():
-		if not _was_on_floor and velocity.y >= 0.0:
+		if not _was_on_floor and fall_vy >= 0.0:
 			Events.player_landed.emit(global_position + Vector2(W * 0.5, H))
+			# A hard landing from a height punches the camera (game-feel).
+			if fall_vy > HARD_LAND_VY:
+				Events.camera_shake.emit(clampf((fall_vy - HARD_LAND_VY) / 700.0, 0.12, 0.5))
 		_coyote_timer = COYOTE_TIME
 	else:
 		_coyote_timer = max(0.0, _coyote_timer - delta)

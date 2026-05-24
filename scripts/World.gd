@@ -7,6 +7,8 @@ class_name World
 extends Node2D
 
 const BLOCK_SIZE := Blocks.BLOCK_SIZE
+# Gravity-block (falling sand) entity — preloaded for CLI safety.
+const FallingBlockScript := preload("res://scripts/FallingBlock.gd")
 
 var _chunk_manager : ChunkManager
 var _generator     : WorldGenerator
@@ -295,6 +297,28 @@ func _on_block_broken_world(pos: Vector2i, old_id: int) -> void:
 		for entry in _chests.discard(pos):
 			_drop_manager.spawn(entry[0], entry[1],
 				Vector2(pos.x * BLOCK_SIZE + BLOCK_SIZE * 0.5, pos.y * BLOCK_SIZE + BLOCK_SIZE * 0.5))
+	_collapse_gravity_above(pos)
+
+
+## True for blocks that tumble when unsupported (sand, ash).
+func _is_gravity_block(id: int) -> bool:
+	return id == Blocks.SAND or id == Blocks.ASH
+
+
+## When the cell at `pos` empties, any stack of gravity blocks resting directly on
+## it loses support: remove each (silently) and drop a FallingBlock that re-settles
+## on the first solid below — so mining out from under a dune makes it cave in.
+func _collapse_gravity_above(pos: Vector2i) -> void:
+	if _chunk_manager == null:
+		return
+	var row := pos.y - 1
+	while _is_gravity_block(_chunk_manager.get_block(pos.x, row)):
+		var gid := _chunk_manager.get_block(pos.x, row)
+		_chunk_manager.set_block_silent(pos.x, row, Blocks.AIR)
+		var fb := FallingBlockScript.new()
+		fb.setup(_chunk_manager, gid, Vector2(pos.x * BLOCK_SIZE + BLOCK_SIZE * 0.5, row * BLOCK_SIZE + BLOCK_SIZE * 0.5))
+		add_child(fb)
+		row -= 1
 
 
 func _setup_enemies() -> void:
