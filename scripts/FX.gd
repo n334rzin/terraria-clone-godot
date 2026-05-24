@@ -76,7 +76,15 @@ func _on_block_broken(world_pos: Vector2i, _id: int) -> void:
 	var center := Vector2(
 		world_pos.x * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
 		world_pos.y * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5)
-	_burst(center, col, 10, 90.0, true)
+	# Chunkier blocks throw a little more debris, so breaking stone/ore feels heftier
+	# than snipping leaves — per-material weight without new art.
+	var amount := clampi(8 + Blocks.get_hardness(_id), 8, 20)
+	_burst(center, col, amount, 90.0, true)
+	# Emissive blocks (crystals, Aetherium/mithril/adamantite veins, hellstone, lava)
+	# throw a bright HDR spark that blooms — breaking something glowing reads as a
+	# satisfying little "pop" (reuses the proven impact-flash burst).
+	if Blocks.get_light_emission(_id) > 0:
+		_burst(center, Color(2.4, 2.4, 2.6), 6, 120.0, false)
 
 
 func _on_hit(world_pos: Vector2, color: Color) -> void:
