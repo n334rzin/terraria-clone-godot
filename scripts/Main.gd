@@ -909,9 +909,11 @@ func _run_sand(args: Array) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	var saved := 0
 	for _i in range(0, 12):
-		await _settle(4)
+		await get_tree().create_timer(0.12).timeout   # REAL time: the harness runs uncapped, so
+		await _settle(1)                               # _settle(frames) gave the sand too little
 		get_viewport().get_texture().get_image().save_png("%s/%02d.png" % [dir, saved])
 		saved += 1
+	await get_tree().create_timer(1.5).timeout   # let the last (highest) grain finish falling
 	var settled := 0
 	for dy in range(0, 14):
 		if cm.get_block(px, top + 13 - dy) == Blocks.SAND:

@@ -40,6 +40,11 @@ func _process(dt: float) -> void:
 	# Land once the cell under the block's foot is solid: settle one cell above it.
 	if Blocks.is_solid(_cm.get_block(col, foot_row)) or foot_row >= WorldGenerator.WORLD_HEIGHT - 1:
 		var rest_row := foot_row - 1
+		# Stacking fix: when several grains collapse together, a lower one may already
+		# have filled rest_row this frame. Climb to the first FREE cell above so the
+		# grain stacks instead of vanishing (the old code queue_free'd without settling).
+		while rest_row > 0 and Blocks.is_solid(_cm.get_block(col, rest_row)):
+			rest_row -= 1
 		if not Blocks.is_solid(_cm.get_block(col, rest_row)):
 			_cm.set_block_silent(col, rest_row, block_id)   # silent → no re-trigger / debris storm
 		queue_free()
