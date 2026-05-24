@@ -36,6 +36,7 @@ var _hp_label    : Label
 var _mana_bar    : ProgressBar   # --- ADDED: progression ---
 var _mana_label  : Label
 var _oxygen_bar  : ProgressBar   # breath underwater (hidden when full)
+var _zone_label : Label
 var _depth_label : Label
 var _fps_label   : Label
 var _toast_panel : PanelContainer
@@ -274,7 +275,11 @@ func _build_labels() -> void:
 	tr.custom_minimum_size = Vector2(248, 0)
 	frame.add_child(tr)
 
-	_depth_label = _stat_label("Prof: 0 blocos", 19, Color("#cfe9ff"))
+	# Terraria-style depth ZONE headline (aligned to the biome bands), with the exact
+	# block depth as a smaller sub-line beneath it.
+	_zone_label = _stat_label("Superfície de Ferro", 22, C_ACCENT)
+	tr.add_child(_zone_label)
+	_depth_label = _stat_label("Prof: 0 blocos", 15, Color("#9fc0d2"))
 	tr.add_child(_depth_label)
 
 	# A faint cyan rule separates the depth readout from progression below.
@@ -513,7 +518,28 @@ func _on_oxygen_changed(current: float, maximum: float) -> void:
 
 
 func _on_depth_changed(depth_blocks: int) -> void:
+	var zi := _zone_info(depth_blocks)
+	var zname: String = zi[0]
+	var zcol: Color = zi[1]
+	_zone_label.text = zname
+	_zone_label.add_theme_color_override("font_color", zcol)
 	_depth_label.text = "Prof: %d blocos" % depth_blocks
+
+
+## Geological depth zone for an absolute block row, aligned to the world's biome
+## wall bands (silicon ≥179, flesh ≥317) and the underworld row (≥419), themed to
+## Core-9. Returns [name, colour]. The surface/cave split is an absolute band (like
+## Terraria's layers), so it is approximate over uneven terrain.
+func _zone_info(by: int) -> Array:
+	if by >= 419:
+		return ["O Abismo Senciente", Color("#ff6a5a")]
+	if by >= 317:
+		return ["Câmaras de Carne", Color("#e8675f")]
+	if by >= 179:
+		return ["Jardins de Silício", Color("#79d68a")]
+	if by >= 110:
+		return ["Cavernas de Ferro", Color("#cfe9ff")]
+	return ["Superfície de Ferro", C_ACCENT]
 
 
 func _on_toast(text: String, color: Color) -> void:
