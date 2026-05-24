@@ -17,6 +17,10 @@ const QUALITY_TIERS := ["low", "medium", "high", "extreme"]
 var graphics_quality : String = "high"
 signal graphics_quality_changed(quality: String)
 
+# Set once the player beats the game; unlocks the seed picker in the main menu
+# (new games are random until then). Persisted across runs.
+var game_beaten : bool = false
+
 
 func _ready() -> void:
 	_ensure_buses()
@@ -39,6 +43,12 @@ func set_master(v: float) -> void:    master_vol = clampf(v, 0.0, 1.0); _apply()
 func set_music(v: float) -> void:     music_vol  = clampf(v, 0.0, 1.0); _apply(); _save()
 func set_sfx(v: float) -> void:       sfx_vol    = clampf(v, 0.0, 1.0); _apply(); _save()
 func set_fullscreen(on: bool) -> void: fullscreen = on; _apply(); _save()
+
+func set_game_beaten(on: bool) -> void:
+	if game_beaten == on:
+		return
+	game_beaten = on
+	_save()
 
 func set_graphics_quality(q: String) -> void:
 	if not QUALITY_TIERS.has(q):
@@ -94,6 +104,7 @@ func _load() -> void:
 	fullscreen = bool(data.get("fullscreen", fullscreen))
 	var q := str(data.get("graphics_quality", graphics_quality))
 	graphics_quality = q if QUALITY_TIERS.has(q) else "high"
+	game_beaten = bool(data.get("game_beaten", game_beaten))
 
 
 func _save() -> void:
@@ -102,5 +113,5 @@ func _save() -> void:
 		return
 	f.store_string(JSON.stringify({
 		"master": master_vol, "music": music_vol, "sfx": sfx_vol, "fullscreen": fullscreen,
-		"graphics_quality": graphics_quality,
+		"graphics_quality": graphics_quality, "game_beaten": game_beaten,
 	}))

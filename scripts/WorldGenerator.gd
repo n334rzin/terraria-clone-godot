@@ -21,7 +21,11 @@ class_name WorldGenerator
 extends RefCounted
 
 # ── World dimensions ──────────────────────────────────────────────────────────
-const WORLD_WIDTH  := 1024   # blocks
+# Effectively endless: 16× the old width. Generation is deterministic per column and
+# chunks stream around the player, so the only practical cap is float precision far
+# from the origin — 16384 blocks keeps the centre spawn (~131k px) well inside the
+# safe range. (True unbounded infinity would need origin-rebasing — a future pass.)
+const WORLD_WIDTH  := 16384  # blocks
 const WORLD_HEIGHT := 512    # blocks
 const CHUNK_SIZE   := 16     # blocks per chunk side
 const SURFACE_ROW  := 80     # average surface row (0 = top)

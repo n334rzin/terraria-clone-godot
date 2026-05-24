@@ -197,6 +197,10 @@ func _build_main_panel(root: Control) -> void:
 	_seed_field.add_theme_stylebox_override("normal", seed_style)
 	_seed_field.add_theme_stylebox_override("focus", seed_focus)
 	vbox.add_child(_seed_field)
+	# New worlds are random (no seed picker) until the player beats the game; then the
+	# field unlocks so they can replay specific seeds. Hidden controls are skipped by
+	# the VBox layout, so this leaves no empty gap.
+	_seed_field.visible = Settings.game_beaten
 
 	var start_btn := _menu_button("INICIAR JOGO")
 	start_btn.pressed.connect(_on_start_pressed)

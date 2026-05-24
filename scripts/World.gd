@@ -590,6 +590,7 @@ func _check_victory(player_block: Vector2i) -> void:
 		return
 	if player_block.y <= _generator.get_surface_row(player_block.x) + 2:
 		_won = true
+		Settings.set_game_beaten(true)   # unlocks the seed picker for future runs
 		Events.game_won.emit()
 
 
