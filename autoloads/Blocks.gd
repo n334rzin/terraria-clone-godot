@@ -101,7 +101,7 @@ const TIER_ADAMANTITE := 5
 
 # ── Block definitions ─────────────────────────────────────────────────────────
 const DATA: Dictionary = {
-	AIR:           { "name": "Air",            "color": Color(0,0,0,0),          "hardness": 0,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "",             "emissive": false },
+	AIR:           { "name": "Ar",            "color": Color(0,0,0,0),          "hardness": 0,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "",             "emissive": false },
 	DIRT:          { "name": "Terra",          "color": Color("#6e4a2b"),         "hardness": 3,  "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "dirt",         "emissive": false },
 	GRASS:         { "name": "Grama",          "color": Color("#5c8038"),         "hardness": 3,  "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "dirt",         "emissive": false },
 	STONE:         { "name": "Pedra",          "color": Color("#6b6f79"),         "hardness": 8,  "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "stone",        "emissive": false },

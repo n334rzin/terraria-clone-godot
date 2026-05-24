@@ -2311,7 +2311,7 @@ func _on_game_won() -> void:
 	title.add_theme_color_override("font_color", Color("#ffee88"))
 	box.add_child(title)
 	var sub := Label.new()
-	sub.text = "Você purificou o Núcleo e salvou o mundo.\nTempo: %s  •  Mortes: %d" % [
+	sub.text = "Você derrubou os três chefes e voltou vivo à superfície de Core-9.\nTempo: %s  •  Mortes: %d" % [
 		"%d:%02d" % [int(Progression.play_time) / 60, int(Progression.play_time) % 60],
 		Progression.death_count]
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

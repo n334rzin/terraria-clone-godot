@@ -32,9 +32,9 @@ func _ready() -> void:
 	vbox.alignment              = BoxContainer.ALIGNMENT_CENTER
 	root.add_child(vbox)
 
-	# "GAME OVER" title
+	# "FIM DE JOGO" title
 	var title := Label.new()
-	title.text                  = "GAME OVER"
+	title.text                  = "FIM DE JOGO"
 	title.horizontal_alignment  = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 52)
 	title.add_theme_color_override("font_color", Color("#ff3311"))

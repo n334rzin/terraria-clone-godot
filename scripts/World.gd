@@ -482,7 +482,7 @@ func _setup_onboarding() -> void:
 	vb.add_child(t)
 
 	var body := Label.new()
-	body.text = "[A/D] ou [←/→] Mover     [Espaço] Pular     [Shift] Esquiva\n[Clique Esq.] Minerar / Atacar (armas à distância miram no mouse)     [Clique Dir.] Colocar\n[E] Inventário e Criação     [Q] Usar item     [F] Falar / Abrir baú\n[M] Mapa     [G] Montaria     [Esc] Pausar\n\nObjetivo: minere, fabrique equipamentos melhores, derrote os 3 chefes\ne leve o Artefato de Luz de volta à superfície."
+	body.text = "[A/D] ou [←/→] Mover     [Espaço] Pular     [Shift] Esquiva\n[Clique Esq.] Minerar / Atacar (armas à distância miram no mouse)     [Clique Dir.] Colocar\n[E] Inventário e Criação     [Q] Usar item     [F] Falar / Abrir baú\n[M] Mapa     [G] Montaria     [Esc] Pausar\n\nObjetivo: cave fundo rumo ao núcleo de Core-9, forje equipamento melhor,\nderrote os três chefes que guardam a descida e alcance o Elevador de Massa."
 	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.add_theme_font_size_override("font_size", 13)
 	body.add_theme_color_override("font_color", Color("#cfe0f0"))

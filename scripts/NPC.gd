@@ -73,10 +73,10 @@ func _configure() -> void:
 			_atk_range = 240.0; _atk_damage = 14; _atk_interval = 0.9
 			_proj_color = Color(1.0, 0.8, 0.3); _help_interval = 20.0
 			dialogue = [
-				"Antes do Cataclismo de Silício, máquinas mantinham o Núcleo estável.",
-				"Quando o Núcleo rachou, elas enlouqueceram — viraram os guardiões.",
+				"Antes da Corrupção, as máquinas da Aethel mantinham Core-9 estável.",
+				"Quando a infecção se espalhou, elas enlouqueceram — viraram monstros.",
 				"Forje uma fornalha pro ferro, depois uma bigorna pro ouro.",
-				"Eu cubro você com tiros. Vá fundo e quebre os três guardiões.",
+				"Eu cubro você com tiros. Desça fundo e derrube os três chefes da descida.",
 			]
 			shop = [
 				{ "id": "copper_pickaxe", "price": 40 },
@@ -92,7 +92,7 @@ func _configure() -> void:
 			_atk_range = 200.0; _atk_damage = 10; _atk_interval = 1.4
 			_proj_color = Color(0.8, 0.6, 1.0); _help_interval = 18.0
 			dialogue = [
-				"Dizem que o Núcleo purificado devolve a luz ao mundo.",
+				"Dizem que o Elevador de Massa, lá no fundo, ainda pode te tirar deste planeta.",
 				"Reputação alta = preços melhores, amigo.",
 				"Compre poções antes de descer — lá embaixo é só escuridão.",
 				"Eu divido meus suprimentos com você quando estamos perto.",
@@ -149,7 +149,7 @@ func _configure() -> void:
 			dialogue = [
 				"O mundo rachou em hardmode... a magia ficou mais selvagem.",
 				"Mana é vontade refinada. Beba uma poção de magia e sinta.",
-				"Cajados de gelo retardam até os guardiões. Útil, muito útil.",
+				"Cajados de gelo retardam até os chefes. Útil, muito útil.",
 				"O Núcleo sussurra. Eu ouço. Você deveria ouvir também.",
 			]
 			shop = [
@@ -165,11 +165,11 @@ func _configure() -> void:
 			_atk_range = 170.0; _atk_damage = 8; _atk_interval = 1.3
 			_proj_color = Color(0.6, 1.0, 0.7); _help_interval = 12.0
 			dialogue = [
-				"Bem-vindo, viajante. Este mundo foi partido pelo Cataclismo de Silício.",
-				"Três guardiões protegem os fragmentos do Núcleo lá no fundo.",
+				"Bem-vindo, catador. A Aethel Corp cavou fundo demais e despertou a Corrupção.",
+				"Três chefes infectados guardam a descida até o Elevador de Massa.",
 				"Use a picareta nos minérios e o machado nas árvores.",
-				"À noite saem monstros — acenda tochas e fique perto de nós.",
-				"Eu te abençôo com vigor enquanto estiver por perto.",
+				"À noite saem criaturas infectadas — acenda tochas e fique perto de nós.",
+				"Eu te abençoo com vigor enquanto estiver por perto.",
 			]
 			shop = []
 
@@ -368,13 +368,13 @@ func contextual_line() -> String:
 		0:
 			if Progression.blocks_mined < 30:
 				return "Comece minerando: pedra e minério, com a PICARETA na mão. Cave pra baixo."
-			return "Fabrique equipamento melhor perto da bancada e da fornalha, então desça atrás do primeiro guardião."
+			return "Fabrique equipamento melhor perto da bancada e da fornalha, então desça atrás do primeiro chefe."
 		1:
-			return "Um guardião caiu. Desça mais fundo — o próximo te espera nas profundezas."
+			return "Um chefe caiu. Desça mais fundo — o próximo te espera nas profundezas."
 		2:
-			return "Falta o Olho, bem lá embaixo. Derrote-o e traga o Artefato de Luz à superfície."
+			return "Falta o Diretor Infectado, lá no fundo. Derrote-o e alcance o Elevador de Massa."
 		_:
-			return "Você tem tudo que precisa, colono. O Núcleo aguarda."
+			return "Você tem tudo que precisa, catador. O Elevador de Massa aguarda."
 
 
 func _draw() -> void:
@@ -459,14 +459,14 @@ class NPCManager extends Node2D:
 	# The villagers narrate their own slow attempt at sealing the Core. Pure
 	# flavour — it never wins the game for the player, just adds living lore.
 	const SAGA := [
-		"Guia: o Cataclismo de Silício partiu o Núcleo do mundo em três.",
-		"Cada fragmento despertou um guardião — Sentinela, Golem e o Olho.",
+		"Guia: a Aethel Corp cavou atrás do Aetherium e despertou a Corrupção Primal.",
+		"A infecção tomou as máquinas e devorou os níveis inferiores.",
 		"Os aldeões fortificaram o acampamento.",
-		"Construa casas (paredes, luz e mobília) para atrair mais gente.",
-		"Mercador: reunimos poções. Vamos tentar selar o Núcleo também.",
-		"Os aldeões desceram às cavernas atrás da Sentinela...",
-		"Rumores: a Sentinela foi avistada nas profundezas.",
-		"Se você não selar o Núcleo, nós tentaremos — mas somos lentos.",
+		"Construa casas (paredes, luz e mobília) para atrair mais sobreviventes.",
+		"Mercador: reunimos suprimentos. O Elevador de Massa é a única saída.",
+		"Mas três travas seladas guardam a descida até ele.",
+		"Os aldeões tentaram descer atrás das travas... poucos voltaram.",
+		"Se você chegar ao Elevador antes de nós, catador — vá. Não olhe pra trás.",
 	]
 	var _saga_i : int = 0
 	var _saga_t : float = 20.0
