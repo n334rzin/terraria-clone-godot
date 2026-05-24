@@ -209,6 +209,8 @@ func _run_invui(args: Array) -> void:
 	inv.add_item("primal_totem", 1)
 	inv.add_item("bone_blade", 1)
 	inv.add_item("recall_mirror", 1)
+	for bp in ["bone_helmet", "bone_chest", "bone_legs"]:
+		inv.add_item(bp, 1)
 	var ui = _world._inv_ui
 	ui._toggle()                       # open the panel
 	await _settle(6)

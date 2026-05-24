@@ -853,6 +853,12 @@ func _build_items() -> void:
 	_add({ "id": "adamantite_helmet", "name": "Elmo de Adamantita",    "type": TYPE_SPECIAL, "stack": 1, "slot": "head",  "defense": 11, "crit_bonus": 0.06, "color": Color("#ff5a8a"), "bg": Color("#aa2a55") })
 	_add({ "id": "adamantite_chest",  "name": "Peitoral de Adamantita","type": TYPE_SPECIAL, "stack": 1, "slot": "chest", "defense": 15, "maxhp_bonus": 45,  "color": Color("#ff5a8a"), "bg": Color("#aa2a55") })
 	_add({ "id": "adamantite_legs",   "name": "Grevas de Adamantita",  "type": TYPE_SPECIAL, "stack": 1, "slot": "legs",  "defense": 10, "move_bonus": 0.18, "color": Color("#ff5a8a"), "bg": Color("#aa2a55") })
+	# --- ADDED: fossils wave --- early-tier BONE armor set from fossil-dig bone_fragment;
+	# ~copper-tier defense with a survival lean (chest +maxhp), the "endured the Corrupção"
+	# resilience theme. Completes the fossil gear tree (material → accessory + weapon + armor).
+	_add({ "id": "bone_helmet", "name": "Elmo Primal",     "type": TYPE_SPECIAL, "stack": 1, "slot": "head",  "defense": 2, "color": Color("#e6dcc0"), "bg": Color("#8a7d5c") })
+	_add({ "id": "bone_chest",  "name": "Peitoral Primal", "type": TYPE_SPECIAL, "stack": 1, "slot": "chest", "defense": 3, "maxhp_bonus": 15, "color": Color("#e6dcc0"), "bg": Color("#8a7d5c") })
+	_add({ "id": "bone_legs",   "name": "Grevas Primais",  "type": TYPE_SPECIAL, "stack": 1, "slot": "legs",  "defense": 2, "color": Color("#e6dcc0"), "bg": Color("#8a7d5c") })
 
 	# ---- Accessories ----
 	_add({ "id": "speed_boots", "name": "Botas de Vento",       "type": TYPE_SPECIAL, "stack": 1, "slot": "accessory", "move_bonus": 0.15, "color": Color("#88ccff"), "bg": Color("#4488aa") })
@@ -937,6 +943,9 @@ func _build_recipes() -> void:
 	RECIPES["copper_pickaxe"] = { "station": "workbench", "materials": { "copper_ore": 12, "stone": 5 }, "yield": 1 }
 	RECIPES["copper_sword"]   = { "station": "workbench", "materials": { "copper_ore": 10, "stone": 3 }, "yield": 1 }
 	RECIPES["bone_blade"]     = { "station": "workbench", "materials": { "bone_fragment": 12, "wood": 8 }, "yield": 1 }
+	RECIPES["bone_helmet"]    = { "station": "workbench", "materials": { "bone_fragment": 8 }, "yield": 1 }
+	RECIPES["bone_chest"]     = { "station": "workbench", "materials": { "bone_fragment": 14 }, "yield": 1 }
+	RECIPES["bone_legs"]      = { "station": "workbench", "materials": { "bone_fragment": 10 }, "yield": 1 }
 	RECIPES["bow"]            = { "station": "workbench", "materials": { "wood": 14, "plank": 6, "wire": 2 }, "yield": 1 }
 	# --- ADDED: Combat & Classes wave --- arrows + campfire at the workbench.
 	RECIPES["wooden_arrow"]   = { "station": "workbench", "materials": { "wood": 1 }, "yield": 5 }
