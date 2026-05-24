@@ -188,7 +188,11 @@ func _mountain_layer(size: Vector2, cam_x: float, sky_vis: float, factor: float,
 		var sx := size.x * float(i) / n
 		var wx := (sx + cam_x * factor) * freq + phase
 		var hgt := sin(wx) * 0.6 + sin(wx * 2.3 + 1.7) * 0.28 + sin(wx * 0.5 + 0.4) * 0.5
-		pts.append(Vector2(sx, base_y - hgt * amp))
+		# Clamp to the screen bottom: if the profile dipped below size.y it would
+		# cross the polygon's own base edge → self-intersection → the triangulator
+		# spams "Invalid polygon data, triangulation failed". The part below screen
+		# is hidden behind terrain anyway, so clamping is visually free.
+		pts.append(Vector2(sx, minf(base_y - hgt * amp, size.y)))
 	pts.append(Vector2(size.x, size.y))
 	_painter.draw_colored_polygon(pts, col)
 
@@ -209,7 +213,11 @@ func _treeline_layer(size: Vector2, cam_x: float, sky_vis: float, factor: float,
 		var sx := size.x * float(i) / n
 		var wx := (sx + cam_x * factor) * freq
 		var hgt := absf(sin(wx)) * 0.7 + absf(sin(wx * 2.7 + 1.3)) * 0.3
-		pts.append(Vector2(sx, base_y - hgt * amp))
+		# Clamp to the screen bottom: if the profile dipped below size.y it would
+		# cross the polygon's own base edge → self-intersection → the triangulator
+		# spams "Invalid polygon data, triangulation failed". The part below screen
+		# is hidden behind terrain anyway, so clamping is visually free.
+		pts.append(Vector2(sx, minf(base_y - hgt * amp, size.y)))
 	pts.append(Vector2(size.x, size.y))
 	_painter.draw_colored_polygon(pts, col)
 
@@ -230,16 +238,14 @@ func _god_rays(sun: Vector2, size: Vector2, intensity: float) -> void:
 	for i in range(n):
 		var ang := lerpf(0.62, PI - 0.62, float(i) / float(n - 1)) + 0.06 * sin(t * 0.5 + float(i))
 		var dir := Vector2(cos(ang), sin(ang))
-		var perp := Vector2(-dir.y, dir.x)
 		var far := sun + dir * size.y * 1.5
-		var w_near := 4.0
-		var w_far := 22.0 + 12.0 * sin(t * 0.8 + float(i) * 1.7)
-		var quad := PackedVector2Array([
-			sun + perp * w_near, far + perp * w_far,
-			far - perp * w_far, sun - perp * w_near])
+		var beam_w := 13.0 + 6.0 * sin(t * 0.8 + float(i) * 1.7)
 		var col := warm
 		col.a = intensity * (0.035 + 0.025 * (0.5 + 0.5 * sin(t * 0.7 + float(i) * 1.3)))
-		_painter.draw_colored_polygon(quad, col)
+		# A thick line, not a tapered quad: a long thin trapezoid trips the polygon
+		# triangulator ("Invalid polygon data, triangulation failed") on sliver phases.
+		# A line never triangulates and at this alpha the taper loss is invisible.
+		_painter.draw_line(sun, far, col, beam_w)
 
 
 func _draw_cloud(pos: Vector2, sc: float, col: Color) -> void:

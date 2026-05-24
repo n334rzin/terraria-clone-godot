@@ -447,24 +447,43 @@ func _draw_telegraph() -> void:
 
 ## Vigilante Enferrujado — a giant derelict cargo drone: rusty orange-brown
 ## metal, a glowing red scanner eye, heavy and industrial.
-## Safe polygon fill: properly triangulates (so concave shapes keep their form)
-## and silently skips a polygon the triangulator rejects, instead of spamming
-## "Invalid polygon data, triangulation failed" for a degenerate boss shape.
+## Pixel-rasterized polygon fill. We DON'T call draw_colored_polygon: its
+## triangulator spams "Invalid polygon data, triangulation failed" on the
+## self-intersecting shapes animated boss parts make. Filling with draw_rect
+## cells on Art's coarse PX grid can never trip triangulation and matches the
+## chunky pixel-art look.
 func _poly(pts: PackedVector2Array, col: Color) -> void:
-	if pts.size() < 3:
+	var n := pts.size()
+	if n < 3:
 		return
-	var idx := Geometry2D.triangulate_polygon(pts)
-	if idx.is_empty():
-		return
-	for i in range(0, idx.size(), 3):
-		var a := pts[idx[i]]
-		var b := pts[idx[i + 1]]
-		var c := pts[idx[i + 2]]
-		# Skip near-collinear slivers — drawing a zero-area triangle re-triggers the
-		# "Invalid polygon data" error (animated/self-intersecting shapes produce them).
-		if absf((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) < 2.0:
-			continue
-		draw_colored_polygon(PackedVector2Array([a, b, c]), col)
+	var px := Art.PX
+	var minx := pts[0].x
+	var maxx := pts[0].x
+	var miny := pts[0].y
+	var maxy := pts[0].y
+	for p in pts:
+		minx = minf(minx, p.x)
+		maxx = maxf(maxx, p.x)
+		miny = minf(miny, p.y)
+		maxy = maxf(maxy, p.y)
+	var gx := floorf(minx / px) * px
+	while gx <= maxx:
+		var gy := floorf(miny / px) * px
+		while gy <= maxy:
+			var cx := gx + px * 0.5
+			var cy := gy + px * 0.5
+			var inside := false
+			var j := n - 1
+			for i in range(n):
+				var vi := pts[i]
+				var vj := pts[j]
+				if ((vi.y > cy) != (vj.y > cy)) and (cx < (vj.x - vi.x) * (cy - vi.y) / (vj.y - vi.y) + vi.x):
+					inside = not inside
+				j = i
+			if inside:
+				draw_rect(Rect2(gx, gy, px, px), col)
+			gy += px
+		gx += px
 
 
 func _draw_probe(look: Vector2) -> void:
