@@ -323,7 +323,14 @@ func _poly(pts: PackedVector2Array, col: Color) -> void:
 	if idx.is_empty():
 		return
 	for i in range(0, idx.size(), 3):
-		draw_colored_polygon(PackedVector2Array([pts[idx[i]], pts[idx[i + 1]], pts[idx[i + 2]]]), col)
+		var a := pts[idx[i]]
+		var b := pts[idx[i + 1]]
+		var c := pts[idx[i + 2]]
+		# Skip near-collinear slivers — drawing a zero-area triangle re-triggers the
+		# "Invalid polygon data" error (animated/self-intersecting shapes produce them).
+		if absf((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) < 2.0:
+			continue
+		draw_colored_polygon(PackedVector2Array([a, b, c]), col)
 
 
 func _draw_bat(c: Color, dark: Color, lite: Color) -> void:
