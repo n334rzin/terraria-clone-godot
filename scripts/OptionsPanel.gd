@@ -57,6 +57,8 @@ func _build() -> void:
 	fs.toggled.connect(func(on): Settings.set_fullscreen(on))
 	vb.add_child(fs)
 
+	_add_quality_selector(vb)
+
 	var back := Button.new()
 	back.text = "VOLTAR"
 	back.custom_minimum_size = Vector2(220, 44)
@@ -77,6 +79,35 @@ func _build() -> void:
 	back.add_theme_stylebox_override("focus", hov)
 	back.pressed.connect(func(): closed.emit(); queue_free())
 	vb.add_child(back)
+
+
+## Graphics-quality picker: four mutually-exclusive buttons (ButtonGroup), reflecting
+## and setting Settings.graphics_quality live.
+func _add_quality_selector(parent: VBoxContainer) -> void:
+	var row := VBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	var lbl := Label.new()
+	lbl.text = "Qualidade gráfica"
+	lbl.add_theme_font_size_override("font_size", 14)
+	lbl.add_theme_color_override("font_color", Color("#cfe0f0"))
+	row.add_child(lbl)
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 6)
+	row.add_child(hb)
+
+	var labels := { "low": "Baixo", "medium": "Médio", "high": "Alto", "extreme": "Extremo" }
+	var bg := ButtonGroup.new()
+	for tier in Settings.QUALITY_TIERS:
+		var b := Button.new()
+		b.text = str(labels.get(tier, tier))
+		b.toggle_mode = true
+		b.button_group = bg
+		b.button_pressed = (Settings.graphics_quality == tier)
+		b.custom_minimum_size = Vector2(74, 32)
+		b.pressed.connect(Settings.set_graphics_quality.bind(tier))
+		hb.add_child(b)
+	parent.add_child(row)
 
 
 func _add_slider(parent: VBoxContainer, label_text: String, value: float, setter: Callable) -> void:

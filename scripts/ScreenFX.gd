@@ -9,8 +9,6 @@
 class_name ScreenFX
 extends CanvasLayer
 
-const DAY_DURATION := 180.0
-
 var _player
 var _generator : WorldGenerator
 var _chunk_manager
@@ -18,6 +16,9 @@ var _chunk_manager
 var _distort_mat : ShaderMaterial
 var _ray_mat     : ShaderMaterial
 var _fog_mat     : ShaderMaterial
+var _distort_rect : ColorRect
+var _ray_rect     : ColorRect
+var _fog_rect     : ColorRect
 var _time        : float = 0.0
 
 var _heat := 0.0
@@ -90,12 +91,24 @@ func setup(player, gen: WorldGenerator, cm) -> void:
 
 func _ready() -> void:
 	layer = 5
-	_distort_mat = _make_rect(DISTORT_CODE)
-	_fog_mat     = _make_rect(FOG_CODE)
-	_ray_mat     = _make_rect(RAY_CODE)
+	_distort_rect = _make_rect(DISTORT_CODE); _distort_mat = _distort_rect.material as ShaderMaterial
+	_fog_rect     = _make_rect(FOG_CODE);     _fog_mat     = _fog_rect.material as ShaderMaterial
+	_ray_rect     = _make_rect(RAY_CODE);     _ray_mat     = _ray_rect.material as ShaderMaterial
+	# Fog + god-rays are the heavy passes — disabled on Low/Medium. Distort is cheap
+	# and always on. Re-apply live when the player changes graphics quality.
+	_apply_shader_quality()
+	Settings.graphics_quality_changed.connect(func(_q): _apply_shader_quality())
 
 
-func _make_rect(code: String) -> ShaderMaterial:
+func _apply_shader_quality() -> void:
+	var heavy : bool = bool(Settings.quality_params().get("heavy_shaders", true))
+	if _fog_rect:
+		_fog_rect.visible = heavy
+	if _ray_rect:
+		_ray_rect.visible = heavy
+
+
+func _make_rect(code: String) -> ColorRect:
 	var sh := Shader.new()
 	sh.code = code
 	var mat := ShaderMaterial.new()
@@ -106,7 +119,7 @@ func _make_rect(code: String) -> ShaderMaterial:
 	r.set_anchors_preset(Control.PRESET_FULL_RECT)
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(r)
-	return mat
+	return r
 
 
 func _process(dt: float) -> void:
@@ -119,7 +132,7 @@ func _process(dt: float) -> void:
 	var surf := _generator.get_surface_row(pbx)
 	var below := pby - surf
 	var cave := clampf(float(below) / 40.0, 0.0, 1.0)
-	var t := fmod(Progression.play_time / DAY_DURATION, 1.0)
+	var t := fmod(Progression.play_time / Lighting.DAY_DURATION, 1.0)
 	var day_light := 0.5 - 0.5 * cos(t * TAU)
 
 	# State detection

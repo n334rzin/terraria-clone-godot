@@ -31,6 +31,8 @@ var _player_light : PointLight2D
 var _sun          : DirectionalLight2D
 var _light_tex    : Texture2D
 var _env          : Environment       # post-processing: bloom + colour grading
+var _glow_on   : bool  = true          # driven by Settings graphics quality
+var _glow_base : float = 0.9           # tier's baseline glow intensity
 
 
 func setup(player: Player, gen: WorldGenerator, sky) -> void:
@@ -90,6 +92,22 @@ func _ready() -> void:
 	we.environment = env
 	add_child(we)
 
+	# Glow is the single biggest GPU cost — drive it from the graphics-quality tier
+	# (off on Low) and re-apply live when the player changes the setting.
+	_apply_glow_quality()
+	Settings.graphics_quality_changed.connect(func(_q): _apply_glow_quality())
+
+
+func _apply_glow_quality() -> void:
+	if _env == null:
+		return
+	var p := Settings.quality_params()
+	_glow_on   = bool(p.get("glow", true))
+	_glow_base = float(p.get("glow_intensity", 0.9))
+	_env.glow_enabled = _glow_on
+	if _glow_on:
+		_env.glow_intensity = _glow_base
+
 
 func _process(_dt: float) -> void:
 	if _player == null or _generator == null:
@@ -135,7 +153,9 @@ func _process(_dt: float) -> void:
 	if _env:
 		_env.adjustment_contrast   = lerpf(1.08, 1.20, cave)
 		_env.adjustment_saturation = lerpf(1.05, 1.0, cave) + deep * 0.10
-		_env.glow_intensity        = lerpf(0.85, 1.15, maxf(cave, 1.0 - day_light))
+		# Punchier glow in caves/at night, but scaled to the tier's base (skipped on Low).
+		if _glow_on:
+			_env.glow_intensity = lerpf(_glow_base, minf(_glow_base + 0.3, 1.3), maxf(cave, 1.0 - day_light))
 
 
 # ── Light texture ─────────────────────────────────────────────────────────────

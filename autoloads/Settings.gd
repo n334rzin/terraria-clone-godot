@@ -11,6 +11,12 @@ var music_vol  : float = 0.8
 var sfx_vol    : float = 1.0
 var fullscreen : bool  = false
 
+# Graphics quality preset. The renderers (Lighting glow, AmbientFX particles,
+# ScreenFX shaders) read quality_params() and re-apply on graphics_quality_changed.
+const QUALITY_TIERS := ["low", "medium", "high", "extreme"]
+var graphics_quality : String = "high"
+signal graphics_quality_changed(quality: String)
+
 
 func _ready() -> void:
 	_ensure_buses()
@@ -33,6 +39,26 @@ func set_master(v: float) -> void:    master_vol = clampf(v, 0.0, 1.0); _apply()
 func set_music(v: float) -> void:     music_vol  = clampf(v, 0.0, 1.0); _apply(); _save()
 func set_sfx(v: float) -> void:       sfx_vol    = clampf(v, 0.0, 1.0); _apply(); _save()
 func set_fullscreen(on: bool) -> void: fullscreen = on; _apply(); _save()
+
+func set_graphics_quality(q: String) -> void:
+	if not QUALITY_TIERS.has(q):
+		q = "high"
+	graphics_quality = q
+	_save()
+	graphics_quality_changed.emit(q)
+
+## Per-tier render knobs. Keep "light but very pretty": low kills the expensive
+## glow + heavy shaders + particles but keeps gameplay lighting; extreme maxes it.
+func quality_params() -> Dictionary:
+	match graphics_quality:
+		"low":
+			return { "glow": false, "glow_intensity": 0.0,  "particles": 0.0, "heavy_shaders": false }
+		"medium":
+			return { "glow": true,  "glow_intensity": 0.55, "particles": 0.6, "heavy_shaders": false }
+		"extreme":
+			return { "glow": true,  "glow_intensity": 1.15, "particles": 1.2, "heavy_shaders": true }
+		_:  # high (default)
+			return { "glow": true,  "glow_intensity": 0.9,  "particles": 1.0, "heavy_shaders": true }
 
 
 func _apply() -> void:
@@ -66,6 +92,8 @@ func _load() -> void:
 	music_vol  = clampf(float(data.get("music", music_vol)), 0.0, 1.0)
 	sfx_vol    = clampf(float(data.get("sfx", sfx_vol)), 0.0, 1.0)
 	fullscreen = bool(data.get("fullscreen", fullscreen))
+	var q := str(data.get("graphics_quality", graphics_quality))
+	graphics_quality = q if QUALITY_TIERS.has(q) else "high"
 
 
 func _save() -> void:
@@ -74,4 +102,5 @@ func _save() -> void:
 		return
 	f.store_string(JSON.stringify({
 		"master": master_vol, "music": music_vol, "sfx": sfx_vol, "fullscreen": fullscreen,
+		"graphics_quality": graphics_quality,
 	}))

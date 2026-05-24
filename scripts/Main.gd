@@ -87,6 +87,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "intro":
 		_run_intro(args)
 		return
+	if args.size() > 0 and args[0] == "fps":
+		_run_fps(args)
+		return
 	if args.size() > 0 and args[0] == "vault":
 		_run_vault(args)
 		return
@@ -228,6 +231,8 @@ func _run_town(args: Array) -> void:
 	var seed_v : int   = int(args[1]) if args.size() > 1 else 7
 	var zoom   : float = float(args[2]) if args.size() > 2 else 0.55
 	_on_start_requested(seed_v)
+	if args.size() > 3:
+		Settings.set_graphics_quality(str(args[3]))
 	Progression.play_time = 210.0
 	# Unlock the townsfolk arrival conditions + wait by REAL time so the village
 	# populates for the shot. (Arrivals fire ~1 per 3.5s of GAME time; the harness
@@ -805,6 +810,37 @@ func _run_mine(args: Array) -> void:
 	var path := dir + "/mine.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("MINE seed=%d -> mine (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## FPS benchmark for the graphics-quality tiers. Disables vsync/cap to expose the
+## RAW render cost, drops the player into the lit village at deep night (glow +
+## block-lights + particles all active), and prints the average FPS for the chosen
+## tier so the perf gains are measurable.  godot --path . -- fps [low|medium|high|extreme]
+func _run_fps(args: Array) -> void:
+	var quality : String = str(args[1]) if args.size() > 1 else Settings.graphics_quality
+	Settings.set_graphics_quality(quality)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	_on_start_requested(7)
+	Progression.play_time = Lighting.DAY_DURATION   # midnight — max lights + particles
+	await _settle(20)
+	await get_tree().create_timer(6.0).timeout       # let the village + its lamps build
+	var samples : PackedFloat32Array = PackedFloat32Array()
+	for i in range(90):
+		await get_tree().process_frame
+		samples.append(float(Engine.get_frames_per_second()))
+	var sum := 0.0
+	var mn := 99999.0
+	var warm := 30
+	for i in range(warm, samples.size()):
+		sum += samples[i]
+		mn = minf(mn, samples[i])
+	var avg : float = sum / float(maxi(1, samples.size() - warm))
+	var p := Settings.quality_params()
+	print("FPS quality=%s avg=%.0f min=%.0f (glow=%s particles=%.1f heavy_shaders=%s)" % [
+		Settings.graphics_quality, avg, mn,
+		str(p.get("glow")), float(p.get("particles")), str(p.get("heavy_shaders"))])
 	get_tree().quit()
 
 

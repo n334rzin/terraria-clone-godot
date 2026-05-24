@@ -6,14 +6,13 @@
 class_name AmbientFX
 extends Node2D
 
-const DAY_DURATION := 180.0
-
 var _player    : Player
 var _generator : WorldGenerator
 var _fireflies : CPUParticles2D
 var _embers    : CPUParticles2D
 var _motes      : CPUParticles2D   # drifting cave dust caught in the carry-light
 var _pollen     : CPUParticles2D   # daytime surface pollen/spores drifting in the sun
+var _particle_scale : float = 1.0  # density multiplier from the graphics-quality tier
 
 
 func setup(player: Player, gen: WorldGenerator) -> void:
@@ -40,6 +39,18 @@ func _ready() -> void:
 	add_child(_embers)
 	add_child(_motes)
 	add_child(_pollen)
+	_apply_particle_quality()
+	Settings.graphics_quality_changed.connect(func(_q): _apply_particle_quality())
+
+
+## Scales emitter density by the graphics-quality tier (0 on Low → off in _process).
+func _apply_particle_quality() -> void:
+	_particle_scale = float(Settings.quality_params().get("particles", 1.0))
+	if _particle_scale > 0.0:
+		_fireflies.amount = maxi(1, int(round(18 * _particle_scale)))
+		_embers.amount    = maxi(1, int(round(30 * _particle_scale)))
+		_motes.amount     = maxi(1, int(round(22 * _particle_scale)))
+		_pollen.amount    = maxi(1, int(round(20 * _particle_scale)))
 
 
 func _make_emitter(col: Color, amount: int, gravity: Vector2, lifetime: float, scale: float) -> CPUParticles2D:
@@ -63,7 +74,14 @@ func _make_emitter(col: Color, amount: int, gravity: Vector2, lifetime: float, s
 func _process(_dt: float) -> void:
 	if _player == null or _generator == null:
 		return
-	var t := fmod(Progression.play_time / DAY_DURATION, 1.0)
+	# Low tier (scale 0): ambient particles fully off for performance.
+	if _particle_scale <= 0.0:
+		_fireflies.emitting = false
+		_embers.emitting = false
+		_motes.emitting = false
+		_pollen.emitting = false
+		return
+	var t := fmod(Progression.play_time / Lighting.DAY_DURATION, 1.0)
 	var day_light := 0.5 - 0.5 * cos(t * TAU)
 	var pbx := floori(_player.global_position.x / Blocks.BLOCK_SIZE)
 	var pby := floori(_player.global_position.y / Blocks.BLOCK_SIZE)
