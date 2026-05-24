@@ -1727,6 +1727,10 @@ func _run_rain(args: Array) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	var path := dir + "/rain.png"
 	get_viewport().get_texture().get_image().save_png(path)
+	# Also capture a lightning-strike flash frame for review.
+	Events.lightning.emit()
+	await _settle(2)
+	get_viewport().get_texture().get_image().save_png(dir + "/rain_flash.png")
 	print("RAIN seed=%d -> %s" % [seed_v, ProjectSettings.globalize_path(path)])
 	get_tree().quit()
 

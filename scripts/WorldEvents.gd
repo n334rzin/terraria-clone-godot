@@ -39,6 +39,7 @@ const WEATHER_RAIN_MIN  := 45.0
 const WEATHER_RAIN_MAX  := 95.0
 var _raining   : bool = false
 var _weather_t : float = 0.0
+var _lightning_t : float = 0.0
 
 
 func setup(cm, plyr, gen: WorldGenerator, em, dm) -> void:
@@ -88,8 +89,17 @@ func _process(dt: float) -> void:
 	if _weather_t <= 0.0:
 		_raining = not _raining
 		_weather_t = randf_range(WEATHER_RAIN_MIN, WEATHER_RAIN_MAX) if _raining else randf_range(WEATHER_CLEAR_MIN, WEATHER_CLEAR_MAX)
+		if _raining:
+			_lightning_t = randf_range(3.0, 8.0)
 		Events.weather_changed.emit(_raining)
 		Events.toast.emit("Começou a chover." if _raining else "A chuva passou.", Color("#9fc0e0"))
+	# Lightning punctuates a storm: a bright flash (ScreenFX) + a thunder shake.
+	if _raining:
+		_lightning_t -= dt
+		if _lightning_t <= 0.0:
+			_lightning_t = randf_range(5.0, 13.0)
+			Events.lightning.emit()
+			Events.camera_shake.emit(2.5)
 
 
 func _try_horde() -> void:

@@ -81,6 +81,8 @@ signal hit_stop(duration: float)
 signal recall_requested()
 # --- ADDED: weather --- surface rain toggles on/off; FX layers react (particles + dim).
 signal weather_changed(raining: bool)
+# --- ADDED: weather --- a lightning strike during a storm; ScreenFX flashes the screen.
+signal lightning()
 
 # ── Story choice ──────────────────────────────────────────────────────────────
 # --- ADDED: endgame binary-choice flow ---

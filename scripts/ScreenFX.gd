@@ -29,6 +29,9 @@ var _fog := 0.0
 var _rain_dim : ColorRect
 var _raining  : bool = false
 var _rain     : float = 0.0
+# --- ADDED: weather --- a brief bright flash on a lightning strike, decays fast.
+var _flash_rect : ColorRect
+var _flash      : float = 0.0
 
 const DISTORT_CODE := """
 shader_type canvas_item;
@@ -110,6 +113,13 @@ func _ready() -> void:
 	_rain_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_rain_dim)
 	Events.weather_changed.connect(func(r: bool): _raining = r)
+	# Lightning flash — a bright white-blue rect on top, alpha spiked by the strike.
+	_flash_rect = ColorRect.new()
+	_flash_rect.color = Color(0.85, 0.90, 1.0, 0.0)
+	_flash_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_flash_rect)
+	Events.lightning.connect(func(): _flash = 1.0)
 
 
 func _apply_shader_quality() -> void:
@@ -170,6 +180,8 @@ func _process(dt: float) -> void:
 	# Weather: ease the overcast in/out; the dim only reads on the surface (1 - cave).
 	_rain  = move_toward(_rain, 1.0 if _raining else 0.0, dt * 0.4)
 	_rain_dim.color = Color(0.10, 0.13, 0.22, _rain * 0.22 * (1.0 - cave))
+	_flash = move_toward(_flash, 0.0, dt * 5.0)   # fast decay
+	_flash_rect.color = Color(0.85, 0.90, 1.0, _flash * 0.55 * (1.0 - cave))
 
 	_distort_mat.set_shader_parameter("time", _time)
 	_distort_mat.set_shader_parameter("heat", _heat)
