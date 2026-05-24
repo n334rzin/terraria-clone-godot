@@ -145,7 +145,7 @@ func _make_rect(code: String) -> ColorRect:
 
 
 func _process(dt: float) -> void:
-	if _player == null:
+	if _player == null or _chunk_manager == null or _generator == null:
 		return
 	_time += dt
 
@@ -160,10 +160,11 @@ func _process(dt: float) -> void:
 	# State detection
 	var submerged: bool = _chunk_manager.get_block(pbx, pby) == Blocks.WATER
 	var near_lava := false
-	for dy in range(-2, 3):
-		for dx in range(-2, 3):
-			if _chunk_manager.get_block(pbx + dx, pby + dy) == Blocks.LAVA:
-				near_lava = true
+	if cave > 0.0:   # lava only exists underground — skip the 25-cell scan on the surface
+		for dy in range(-2, 3):
+			for dx in range(-2, 3):
+				if _chunk_manager.get_block(pbx + dx, pby + dy) == Blocks.LAVA:
+					near_lava = true
 	var underworld := below > int(WorldGenerator.WORLD_HEIGHT * 0.82) - surf
 
 	# Targets, smoothed

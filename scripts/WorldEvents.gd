@@ -93,13 +93,17 @@ func _process(dt: float) -> void:
 			_lightning_t = randf_range(3.0, 8.0)
 		Events.weather_changed.emit(_raining)
 		Events.toast.emit("Começou a chover." if _raining else "A chuva passou.", Color("#9fc0e0"))
-	# Lightning punctuates a storm: a bright flash (ScreenFX) + a thunder shake.
+	# Lightning punctuates a storm: a bright flash (ScreenFX) + a thunder shake. Only
+	# while the player is near the surface — otherwise they'd feel a thunder shake with
+	# no visible flash deep underground (ScreenFX gates the flash to the surface).
 	if _raining:
 		_lightning_t -= dt
 		if _lightning_t <= 0.0:
 			_lightning_t = randf_range(5.0, 13.0)
-			Events.lightning.emit()
-			Events.camera_shake.emit(2.5)
+			var lpbx := floori(player.global_position.x / Blocks.BLOCK_SIZE)
+			if floori(player.global_position.y / Blocks.BLOCK_SIZE) - generator.get_surface_row(lpbx) < 12:
+				Events.lightning.emit()
+				Events.camera_shake.emit(2.5)
 
 
 func _try_horde() -> void:
