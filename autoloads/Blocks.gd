@@ -72,6 +72,9 @@ const FLESH_STONE        = 37   # Abismo Senciente décor stone (metallic-red ve
 const GLOW_CRYSTAL       = 38   # non-solid glowing Aetherium crystal cluster (cave décor)
 # --- ADDED: structures wave --- salvageable wreck-hull plating (Wrecked Ship structure)
 const METAL_HULL         = 39   # riveted metal plate; the crashed-ship hull
+# --- ADDED: structures wave (mine rails) ---
+const RAIL               = 40   # non-solid mine-cart track laid on a floor (décor)
+const MINECART           = 41   # non-solid ore-cart prop; salvages to scrap ore
 
 const BLOCK_SIZE := 16  # pixels per block tile
 
@@ -147,10 +150,13 @@ const DATA: Dictionary = {
 	GLOW_CRYSTAL:       { "name": "Cristal de Aetherium",      "color": Color("#3fe8ff"), "hardness": 6,  "solid": false, "light": 9, "min_tier": 0, "tool": "pickaxe", "drop": "aetherium_raw",  "emissive": true  },
 	# --- ADDED: structures wave --- wreck-hull plating; salvages to scrap (iron_ore).
 	METAL_HULL:         { "name": "Casco Metálico",           "color": Color("#7a828c"), "hardness": 16, "solid": true,  "light": 0, "min_tier": 2, "tool": "pickaxe", "drop": "iron_ore",       "emissive": false },
+	# --- ADDED: structures wave (mine rails) --- non-solid track + salvageable ore cart.
+	RAIL:               { "name": "Trilho",                   "color": Color("#6a6a72"), "hardness": 3,  "solid": false, "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "",               "emissive": false },
+	MINECART:           { "name": "Vagão de Minério",         "color": Color("#5a5a64"), "hardness": 4,  "solid": false, "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "iron_ore",       "emissive": false },
 }
 
 # Blocks that don't block light
-const TRANSPARENT := [AIR, WATER, LEAVES, TORCH_BLOCK, LAVA, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL]
+const TRANSPARENT := [AIR, WATER, LEAVES, TORCH_BLOCK, LAVA, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART]
 
 
 func _field(id: int, key: String, fallback):

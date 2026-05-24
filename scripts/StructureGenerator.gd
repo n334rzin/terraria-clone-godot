@@ -542,6 +542,12 @@ func _stamp_mine(mine: Dictionary, base_bx: int, base_by: int, data: PackedByteA
 		for row: int in range(ty, ty + MINE_H):
 			_put(data, base_bx, base_by, col, row, Blocks.AIR)
 
+	# 1b) Mine-cart rails laid along the drift floor (rock below stays solid; the
+	#     cave-in bay is left un-railed since the rubble buried it).
+	for col: int in range(x0 + 1, x1):
+		if not (col >= collapse_start and col < collapse_start + collapse_len):
+			_put(data, base_bx, base_by, col, floor_y, Blocks.RAIL)
+
 	# 2) Timbered ceiling beam (WOOD) with the odd rotted gap.
 	for col: int in range(x0, x1 + 1):
 		if _hash01(SALT_MINEBEAM, col, ty) < 0.15:
@@ -598,6 +604,12 @@ func _stamp_mine(mine: Dictionary, base_bx: int, base_by: int, data: PackedByteA
 			_put(data, base_bx, base_by, col, ty - 1, _mine_ore(col, ty - 1))
 		if _hash01(SALT_MINEORE, col, ty + MINE_H) < 0.16:
 			_put(data, base_bx, base_by, col, ty + MINE_H, _mine_ore(col, ty + MINE_H))
+
+	# 10) A salvageable ore cart parked near each drift mouth (on the rails, clear of
+	#     the central cave-in/chest/pot; placed last so it sits on top of the track).
+	for cart_col: int in [x0 + 2, x1 - 2]:
+		if not (cart_col >= collapse_start and cart_col < collapse_start + collapse_len):
+			_put(data, base_bx, base_by, cart_col, floor_y, Blocks.MINECART)
 
 
 ## Picks a believable mine ore for a rock cell (mostly coal, some copper/iron).

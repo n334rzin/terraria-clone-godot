@@ -546,6 +546,47 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 			for x in range(S):
 				img.set_pixel(x, 1, _shade(base, 0.12))
 
+		Blocks.RAIL:
+			# A mine-cart track laid on a floor: wooden ties + a sheened steel rail.
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			var tie := Color("#4a3320")
+			for tx in range(0, S, 4):
+				img.set_pixel(tx, 13, tie)
+				img.set_pixel(tx, 14, tie)
+			var railc := Color("#80828c")
+			for x in range(S):
+				img.set_pixel(x, 12, railc)
+				img.set_pixel(x, 13, _shade(railc, -0.30))
+		Blocks.MINECART:
+			# An ore cart on the rail: an outlined steel tub of ore on two wheels
+			# (light body + dark outline so it reads against the dark mine floor).
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			var outl := Color("#15151b")
+			var cbody := Color("#777787")
+			for y in range(6, 13):
+				for x in range(3, 13):
+					if x == 3 or x == 12 or y == 12:
+						img.set_pixel(x, y, outl)
+					elif x <= 5 or x >= 10 or y >= 10:
+						img.set_pixel(x, y, cbody)
+			for x in range(4, 12):
+				img.set_pixel(x, 6, Color("#9c9cac"))
+			var core := Color("#8a6a44")
+			for x in range(5, 11):
+				img.set_pixel(x, 7, core)
+				img.set_pixel(x, 8, _shade(core, -0.12))
+			img.set_pixel(6, 7, Color("#d4b474"))
+			img.set_pixel(9, 8, Color("#c4a464"))
+			var wheel := Color("#222228")
+			for wx: int in [5, 10]:
+				img.set_pixel(wx - 1, 13, wheel)
+				img.set_pixel(wx, 13, wheel)
+				img.set_pixel(wx, 14, wheel)
+
 	# Ore speckles: vein blobs in the ore colour + a couple of bright glints.
 	if is_ore:
 		var ore_col := Blocks.get_color(block_id)
