@@ -1649,15 +1649,29 @@ func _run_gallery(args: Array) -> void:
 	# (No carving — mass set_block floods block-break debris particles.)
 	var kinds := ["slime", "zombie", "bat", "crystal_spider", "cyber_infiltrator",
 		"fire_demon", "scrap_sentinel", "caster"]
+	# Carve a flat stage (set_block_silent → no debris storm) so the whole cast lines
+	# up at ONE height for a clean side-by-side portrait, instead of scattering across
+	# the natural stepped terrain.
+	var fy := gen.get_surface_row(px)
+	for col: int in range(px - 18, px + 18):
+		for ry: int in range(fy - 10, fy):
+			cm.set_block_silent(col, ry, Blocks.AIR)
+		for ry: int in range(fy, fy + 4):
+			cm.set_block_silent(col, ry, Blocks.DIRT)
 	for i in range(kinds.size()):
 		var bx := px - 14 + i * 4
-		em._spawn(kinds[i], bx, gen.get_surface_row(bx) - 2)
+		em._spawn(kinds[i], bx, fy - 2)
 	# Freeze creatures in place for a clean portrait (no charging the player).
 	await _settle(10)
 	for e in get_tree().get_nodes_in_group("enemies"):
 		e.set_physics_process(false)
 	if _world._camera:
-		_world._camera.zoom = Vector2(1.7, 1.7)
+		_world._camera.zoom = Vector2(2.2, 2.2)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
 	await _settle(30)
 	var dir := "user://shots"
 	DirAccess.make_dir_recursive_absolute(dir)
