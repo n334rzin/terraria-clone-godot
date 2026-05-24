@@ -533,6 +533,19 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 					if tdx <= tw:
 						img.set_pixel(x, y, Color(2.8, 1.6, 0.5).lerp(Color(2.9, 0.6, 0.15), tdx / maxf(tw, 0.01)))
 
+		Blocks.METAL_HULL:
+			# Riveted hull plating: an 8px panel grid + corner rivet studs + a top sheen.
+			for sx: int in [0, 8]:
+				for y in range(S):
+					img.set_pixel(sx, y, _shade(base, -0.24))
+			for sy: int in [0, 8]:
+				for x in range(S):
+					img.set_pixel(x, sy, _shade(base, -0.24))
+			for rv: Vector2i in [Vector2i(3, 3), Vector2i(3, 11), Vector2i(11, 3), Vector2i(11, 11)]:
+				img.set_pixel(rv.x, rv.y, _shade(base, 0.30))
+			for x in range(S):
+				img.set_pixel(x, 1, _shade(base, 0.12))
+
 	# Ore speckles: vein blobs in the ore colour + a couple of bright glints.
 	if is_ore:
 		var ore_col := Blocks.get_color(block_id)

@@ -70,6 +70,8 @@ const DATA_TERMINAL      = 35   # emissive minable data chip; drops data_termina
 const SILICON_STONE      = 36   # Jardins de Silício décor stone (circuit traces)
 const FLESH_STONE        = 37   # Abismo Senciente décor stone (metallic-red veins)
 const GLOW_CRYSTAL       = 38   # non-solid glowing Aetherium crystal cluster (cave décor)
+# --- ADDED: structures wave --- salvageable wreck-hull plating (Wrecked Ship structure)
+const METAL_HULL         = 39   # riveted metal plate; the crashed-ship hull
 
 const BLOCK_SIZE := 16  # pixels per block tile
 
@@ -143,6 +145,8 @@ const DATA: Dictionary = {
 	SILICON_STONE:      { "name": "Pedra de Silício",          "color": Color("#5a6660"), "hardness": 9,  "solid": true,  "light": 0, "min_tier": 1, "tool": "pickaxe", "drop": "stone",          "emissive": false },
 	FLESH_STONE:        { "name": "Pedra de Carne",            "color": Color("#5a2a30"), "hardness": 12, "solid": true,  "light": 0, "min_tier": 1, "tool": "pickaxe", "drop": "stone",          "emissive": false },
 	GLOW_CRYSTAL:       { "name": "Cristal de Aetherium",      "color": Color("#3fe8ff"), "hardness": 6,  "solid": false, "light": 9, "min_tier": 0, "tool": "pickaxe", "drop": "aetherium_raw",  "emissive": true  },
+	# --- ADDED: structures wave --- wreck-hull plating; salvages to scrap (iron_ore).
+	METAL_HULL:         { "name": "Casco Metálico",           "color": Color("#7a828c"), "hardness": 16, "solid": true,  "light": 0, "min_tier": 2, "tool": "pickaxe", "drop": "iron_ore",       "emissive": false },
 }
 
 # Blocks that don't block light

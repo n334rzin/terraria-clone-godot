@@ -27,6 +27,7 @@ const CHUNK := WorldGenerator.CHUNK_SIZE
 
 # Background wall types for interior backing. Mirror ChunkManager.WALL_* (kept as
 # literals to avoid a circular preload between the two scripts).
+const WALL_STONE   := 1
 const WALL_SILICON := 2
 const WALL_DEEP    := 4
 const WALL_WOOD    := 5
@@ -78,6 +79,19 @@ const VAULT_MAX_HALFW := 6
 const VAULT_MIN_H := 5
 const VAULT_MAX_H := 7
 
+# ── Surface band (wrecked ships) ──────────────────────────────────────────────
+# A half-buried crashed hull — the protagonist is a space-scrap scavenger, so the
+# planet is littered with the wrecks of others who tried to reach (or flee) it.
+const SHIP_BAND_MIN := 44
+const SHIP_BAND_MAX := 112
+const SHIP_LATTICE      := 150
+const SHIP_SPAWN_CHANCE := 0.55
+const SHIP_MIN_HALFW := 8          # half-length → 17- to 25-long hull
+const SHIP_MAX_HALFW := 12
+const SHIP_MIN_HALFH := 3          # half-height → 7- to 9-tall hull
+const SHIP_MAX_HALFH := 4
+const SHIP_MAX_SLOPE := 7          # crashed hulls tolerate more uneven ground than houses
+
 # Per-cell decay/detail salts (decorrelate the position hashes).
 const SALT_ROOF    := 11
 const SALT_CEIL    := 17
@@ -92,6 +106,8 @@ const SALT_MINEPOST := 101
 const SALT_MINEORE  := 103
 const SALT_VAULTCRACK := 107
 const SALT_VAULTGEM   := 109
+const SALT_SHIPSCORCH := 113
+const SALT_SHIPBREACH := 127
 
 var _seed : int = 0
 var _gen  : WorldGenerator
@@ -155,6 +171,16 @@ func stamp_chunk(cp: Vector2i, data: PackedByteArray) -> Dictionary:
 			if not vault.is_empty():
 				_stamp_vault(vault, base_bx, base_by, data, walls, chests, guardians)
 
+	# Surface wrecked ships.
+	if base_by + CHUNK > SHIP_BAND_MIN and base_by < SHIP_BAND_MAX:
+		var sreach := SHIP_MAX_HALFW + 5
+		var sgi0 := floori(float(base_bx - sreach) / float(SHIP_LATTICE)) - 1
+		var sgi1 := floori(float(base_bx + CHUNK - 1 + sreach) / float(SHIP_LATTICE)) + 1
+		for gi: int in range(sgi0, sgi1 + 1):
+			var ship := _ship_at(gi)
+			if not ship.is_empty():
+				_stamp_ship(ship, base_bx, base_by, data, walls, chests)
+
 	return { "walls": walls, "chests": chests, "guardians": guardians }
 
 
@@ -200,6 +226,17 @@ func nearest_vault_center(from_bx: int) -> Vector2i:
 			var vault := _vault_at(gi)
 			if not vault.is_empty():
 				return Vector2i(int(vault["cx"]), (int(vault["y0"]) + int(vault["y1"])) / 2)
+	return Vector2i(-1, -1)
+
+
+## Nearest spawned ship centre (cx, hull-centre row) to a column, for the harness.
+func nearest_ship_center(from_bx: int) -> Vector2i:
+	var gi_c := floori(float(from_bx) / float(SHIP_LATTICE))
+	for r: int in range(0, 96):
+		for gi: int in [gi_c + r, gi_c - r]:
+			var ship := _ship_at(gi)
+			if not ship.is_empty():
+				return Vector2i(int(ship["cx"]), int(ship["cy"]))
 	return Vector2i(-1, -1)
 
 
@@ -603,6 +640,131 @@ func _stamp_vault(vault: Dictionary, base_bx: int, base_by: int, data: PackedByt
 	#    cell's home chunk).
 	if _in_chunk(base_bx, base_by, cx, y1):
 		guardians.append(Vector2i(cx, y1))
+
+
+# ── Wrecked ship (half-buried crashed hull) ───────────────────────────────────
+
+## Returns the ship at lattice cell `gi`, or {} if none spawns there. A surface
+## wreck: an elliptical hull half-sunk into the ground on fairly even terrain.
+func _ship_at(gi: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (hash(gi) * 40503) ^ (_seed * 2654435761) ^ 0x5417
+	if rng.randf() >= SHIP_SPAWN_CHANCE:
+		return {}
+	var half_w := rng.randi_range(SHIP_MIN_HALFW, SHIP_MAX_HALFW)
+	var half_h := rng.randi_range(SHIP_MIN_HALFH, SHIP_MAX_HALFH)
+	var margin := 14
+	var cx := gi * SHIP_LATTICE + rng.randi_range(margin, SHIP_LATTICE - margin)
+	var x0 := cx - half_w
+	var x1 := cx + half_w
+	if x0 < 6 or x1 >= WorldGenerator.WORLD_WIDTH - 6:
+		return {}
+	if absi(cx - WorldGenerator.WORLD_WIDTH / 2) < TOWN_EXCLUSION:
+		return {}
+	var smin := 1000000
+	var smax := -1000000
+	for bx: int in range(x0, x1 + 1):
+		var s := _gen.get_surface_row(bx)
+		if s < smin: smin = s
+		if s > smax: smax = s
+	if smax - smin > SHIP_MAX_SLOPE:
+		return {}
+	var cy := _gen.get_surface_row(cx) - half_h + 2   # mostly above ground → the wreck silhouette shows
+	var nose_right := rng.randf() < 0.5
+	return {
+		"x0": x0, "x1": x1, "cx": cx, "cy": cy,
+		"half_w": half_w, "half_h": half_h, "nose_right": nose_right,
+	}
+
+
+func _stamp_ship(ship: Dictionary, base_bx: int, base_by: int, data: PackedByteArray,
+		walls: Array[Vector3i], chests: Array[Vector2i]) -> void:
+	var x0 := int(ship["x0"]); var x1 := int(ship["x1"])
+	var cx := int(ship["cx"]); var cy := int(ship["cy"])
+	var half_w := int(ship["half_w"]); var half_h := int(ship["half_h"])
+	var nose_right := bool(ship["nose_right"])
+	var a := float(half_w); var b := float(half_h)
+	var deck_y := cy + half_h - 1
+
+	# 1) TILTED elliptical hull (nose dug into the ground, stern kicked up) — a thick
+	#    METAL_HULL shell + hollow interior (dark backing).
+	var dir := 1 if nose_right else -1
+	var slope := 0.4 * float(dir)
+	for col: int in range(x0, x1 + 1):
+		var nx := float(col - cx) / a
+		if nx * nx > 1.0:
+			continue
+		var cyc := cy + int(round(slope * float(col - cx)))
+		var span := sqrt(1.0 - nx * nx)
+		var top := cyc - int(round(b * span))
+		var bot := cyc + int(round(b * span))
+		for row: int in range(top, bot + 1):
+			var ny := float(row - cyc) / b
+			if nx * nx + ny * ny > 0.6:
+				_put(data, base_bx, base_by, col, row, Blocks.METAL_HULL)
+			else:
+				_put(data, base_bx, base_by, col, row, Blocks.AIR)
+				if _in_chunk(base_bx, base_by, col, row):
+					walls.append(Vector3i(col, row, WALL_STONE))
+
+	# 2) A small flat deck at the centre (where the salvage settled) + head-room.
+	for col: int in range(cx - 3, cx + 4):
+		_put(data, base_bx, base_by, col, deck_y, Blocks.METAL_HULL)
+		for r: int in [deck_y - 1, deck_y - 2]:
+			_put(data, base_bx, base_by, col, r, Blocks.AIR)
+			if _in_chunk(base_bx, base_by, col, r):
+				walls.append(Vector3i(col, r, WALL_STONE))
+
+	# 3) Torn-open breach in the hull top over the centre (drop in from above).
+	for col: int in range(cx - 2, cx + 3):
+		var nx2 := float(col - cx) / a
+		var span2 := sqrt(maxf(0.0, 1.0 - nx2 * nx2))
+		var top2 := cy + int(round(slope * float(col - cx))) - int(round(b * span2))
+		_put(data, base_bx, base_by, col, top2, Blocks.AIR)
+		_put(data, base_bx, base_by, col, top2 + 1, Blocks.AIR)
+
+	# 4) Salvage on the deck: a loot chest + the ship's-log data terminal, lit by a
+	#    leaking-reactor Aetherium crystal; scorch (ash) + a touch of corruption.
+	var fy := deck_y - 1
+	_put(data, base_bx, base_by, cx - 3, fy, Blocks.CHEST)
+	if _in_chunk(base_bx, base_by, cx - 3, fy):
+		chests.append(Vector2i(cx - 3, fy))
+	_put(data, base_bx, base_by, cx + 3, fy, Blocks.DATA_TERMINAL)
+	_put(data, base_bx, base_by, cx, fy, Blocks.GLOW_CRYSTAL)
+	if _hash01(SALT_SHIPSCORCH, cx + 1, fy) < 0.6:
+		_put(data, base_bx, base_by, cx + 1, fy, Blocks.ASH)
+	if _hash01(SALT_SHIPSCORCH, cx - 1, fy) < 0.4:
+		_put(data, base_bx, base_by, cx - 1, fy, Blocks.FLESH_STONE)
+
+	# 5) Tapered nose cone driven into the ground (the low end) + a cockpit glow.
+	var nose_col := x1 if nose_right else x0
+	var nose_cyc := cy + int(round(slope * float(nose_col - cx)))
+	for d: int in range(1, 4):
+		var half_t := maxi(0, 2 - d)                  # 3 cells tall, then taper to a point
+		for off: int in range(-half_t, half_t + 1):
+			_put(data, base_bx, base_by, nose_col + dir * d, nose_cyc + off, Blocks.METAL_HULL)
+	_put(data, base_bx, base_by, nose_col - dir, nose_cyc, Blocks.GLOW_CRYSTAL)
+
+	# 5b) Crash site: a scorched scar on the surface at the impact + scattered debris.
+	var impact_x := nose_col + dir * 2
+	for sx: int in range(impact_x - 2, impact_x + 3):
+		var sgrass := _gen.get_surface_row(sx)
+		if _hash01(SALT_SHIPSCORCH, sx, sgrass) < 0.8:
+			_put(data, base_bx, base_by, sx, sgrass, Blocks.ASH)
+	for bx2: int in [x0 - 1, x0 - 2, x1 + 1, x1 + 2]:
+		if _hash01(SALT_SHIPBREACH, bx2, 3) < 0.5:
+			var s2 := _gen.get_surface_row(bx2)
+			var debris := Blocks.METAL_HULL if _hash01(SALT_SHIPSCORCH, bx2, 7) < 0.5 else Blocks.ASH
+			_put(data, base_bx, base_by, bx2, s2 - 1, debris)
+
+	# 6) Raised stern: a swept tail fin (leans toward the nose so it reads as a fin,
+	#    not a mast) + an engine nozzle that still glows.
+	var tail_col := x0 if nose_right else x1
+	var tail_cyc := cy + int(round(slope * float(tail_col - cx)))
+	for fh: int in range(0, 3):
+		_put(data, base_bx, base_by, tail_col + dir * (fh / 2), tail_cyc - half_h - fh, Blocks.METAL_HULL)
+	_put(data, base_bx, base_by, tail_col - dir, tail_cyc, Blocks.GLOW_CRYSTAL)
+	_put(data, base_bx, base_by, tail_col - dir, tail_cyc + 1, Blocks.METAL_HULL)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
