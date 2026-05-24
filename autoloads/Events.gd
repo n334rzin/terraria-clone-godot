@@ -28,6 +28,9 @@ signal combat_state_changed(active: bool)
 signal boss_defeated(boss_id: String)
 signal boss_spawned(boss_name: String, max_hp: int)
 signal boss_health(current: int, maximum: int)
+# Boss left WITHOUT being killed (e.g. the player fled and it despawned). Lets the
+# HUD clear the boss bar without the kill side-effects of boss_defeated.
+signal boss_despawned()
 # --- ADDED: Bosses & Hardmode wave --- emitted once when the world enters hardmode
 # (the endgame "Devorador de Mundos" / flesh-wall boss has been defeated).
 signal hardmode_started

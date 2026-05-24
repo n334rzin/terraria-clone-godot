@@ -402,6 +402,14 @@ func _die() -> void:
 	queue_free()
 
 
+## If the boss leaves the tree WITHOUT dying (the EnemyManager despawns it once the
+## player flees beyond DESPAWN_BLOCKS), tell the HUD to clear the boss bar — otherwise
+## it stays stuck on screen, since only boss_defeated hides it.
+func _exit_tree() -> void:
+	if not _dead:
+		Events.boss_despawned.emit()
+
+
 # ── Drawing ───────────────────────────────────────────────────────────────────
 
 func _draw() -> void:

@@ -30,6 +30,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "doors":
 		_run_doors(args)
 		return
+	if args.size() > 0 and args[0] == "bossflee":
+		_run_bossflee(args)
+		return
 	if args.size() > 0 and args[0] == "qa":
 		_run_qa(args)
 		return
@@ -1197,6 +1200,35 @@ func _run_doors(args: Array) -> void:
 			saved += 1
 	print("DOORS done tested=%d fails=%d saved=%d abs=%s" % [
 		tested, fails, saved, ProjectSettings.globalize_path(dir)])
+	get_tree().quit()
+
+
+## Boss-flee QA: summons a boss, then teleports the player far so the EnemyManager
+## despawns it WITHOUT a kill. Asserts the boss_despawned signal fires and the boss
+## is removed — so the HUD boss bar clears (it used to stay stuck on screen).
+##   godot --path . -- bossflee [seed]
+func _run_bossflee(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0
+	var player = _world.get_player()
+	var em = _world._enemies
+	var bs := Blocks.BLOCK_SIZE
+	player.hp = 100000
+	await _settle(8)
+	var despawned := [false]
+	var defeated := [false]
+	Events.boss_despawned.connect(func(): despawned[0] = true)
+	Events.boss_defeated.connect(func(_id): defeated[0] = true)
+	em.spawn_boss("golem")
+	await _settle(8)
+	var before : int = get_tree().get_nodes_in_group("bosses").size()
+	# Flee well past DESPAWN_BLOCKS (46) so the manager drops the boss next tick.
+	player.global_position += Vector2(70.0 * bs, 0.0)
+	await _settle(30)
+	var after : int = get_tree().get_nodes_in_group("bosses").size()
+	print("BOSSFLEE bosses=%d->%d despawned_signal=%s false_kill=%s" % [
+		before, after, str(despawned[0]), str(defeated[0])])
 	get_tree().quit()
 
 

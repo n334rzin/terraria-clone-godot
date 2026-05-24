@@ -379,6 +379,7 @@ func _connect_events() -> void:
 	Events.boss_spawned.connect(_on_boss_spawned)
 	Events.boss_health.connect(_on_boss_health)
 	Events.boss_defeated.connect(func(_id): _boss_box.visible = false)
+	Events.boss_despawned.connect(func(): _boss_box.visible = false)
 	Events.level_up.connect(_on_level_up)
 
 
