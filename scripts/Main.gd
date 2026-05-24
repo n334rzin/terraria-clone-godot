@@ -108,6 +108,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "fps":
 		_run_fps(args)
 		return
+	if args.size() > 0 and args[0] == "perfwalk":
+		_run_perfwalk(args)
+		return
 	if args.size() > 0 and args[0] == "dark":
 		_run_dark(args)
 		return
@@ -1339,6 +1342,51 @@ func _run_fps(args: Array) -> void:
 		Settings.graphics_quality, avg, mn,
 		str(p.get("glow")), float(p.get("particles")), str(p.get("heavy_shaders"))])
 	get_tree().quit()
+
+
+## Perf-regression check for "FPS drops as I walk forward". Hops the player far across
+## the world (chunks load + evict), then measures steady-state FPS + the live _loaded
+## chunk count. The eviction bug leaves _loaded unbounded (every visited chunk stays,
+## re-unpainted each frame) and FPS collapses; the fix keeps _loaded bounded to the
+## render window and FPS stable.  Run WITHOUT --headless:  -- perfwalk [seed] [steps]
+func _run_perfwalk(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	var steps  : int = int(args[2]) if args.size() > 2 else 240
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	await _settle(30)
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var loaded0: int = cm._loaded.size()
+	var fps0: float = await _sample_fps(60)
+	# Simulate a long forward trek: hop ~half a chunk right each step, letting
+	# World._process → update_around run every frame (load near, evict far).
+	var px := int(player.global_position.x / bs)
+	for _i in range(steps):
+		px += 16
+		if px > WorldGenerator.WORLD_WIDTH - 40:
+			break
+		var surf: int = gen.get_surface_row(px)
+		player.global_position = Vector2(px * bs + 8, (surf - 3) * bs)
+		player.velocity = Vector2.ZERO
+		await get_tree().process_frame
+	var loaded1: int = cm._loaded.size()
+	var fps1: float = await _sample_fps(60)
+	print("PERFWALK | steps=%d loaded %d->%d  fps %.0f->%.0f" % [steps, loaded0, loaded1, fps0, fps1])
+	get_tree().quit()
+
+
+## Averages the real render FPS over `frames` processed frames.
+func _sample_fps(frames: int) -> float:
+	var sum := 0.0
+	for _i in range(frames):
+		await get_tree().process_frame
+		sum += float(Engine.get_frames_per_second())
+	return sum / float(maxi(1, frames))
 
 
 ## Intro-flow check: confirms a fresh run starts with NO S.A.M. (drone or companion),

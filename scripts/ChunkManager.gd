@@ -1460,7 +1460,12 @@ func _unpaint_chunk(cp: Vector2i) -> void:
 			_free_crystal_light(cell)
 			_free_lava_light(cell)
 			_free_block_light(cell)
-	_loaded[cp] = false
+	# ERASE the key (not `= false`): the eviction loop in update_around iterates
+	# _loaded.keys(), so leaving evicted chunks in the dict meant every out-of-range
+	# chunk was re-unpainted (a full CHUNK_SIZE² scan) EVERY frame — and _loaded grew
+	# without bound as you explored, so the per-frame cost climbed until the FPS
+	# collapsed. Erasing keeps _loaded scoped to the currently-painted window.
+	_loaded.erase(cp)
 	Events.emit_signal("chunk_unloaded", cp)
 
 
