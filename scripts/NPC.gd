@@ -176,6 +176,10 @@ func _configure() -> void:
 
 func _ready() -> void:
 	add_to_group("npcs")
+	# Render in front of world tiles (trees/blocks at z0), on the same entity layer
+	# as enemies/animals (z2) and below the player (z3) — otherwise NPCs draw behind
+	# tree trunks/canopies.
+	z_index = 2
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(W, H)
 	var col := CollisionShape2D.new()

@@ -960,6 +960,12 @@ func _run_treez(args: Array) -> void:
 	if am != null:
 		am._spawn("sheep", tree_col, base_row - 1)
 		am._spawn("bird",  tree_col, top_row - 1)
+	# Also place an NPC against the trunk — NPCs had the same z-order bug. Loaded by
+	# path (CLI-safe); physics off immediately so it can't wander before the shot.
+	var npc = (load("res://scripts/NPC.gd") as GDScript).new()
+	npc.setup("merchant", _world._chunk_manager, null)
+	_world.add_child(npc)
+	npc.set_physics_process(false)
 	await _settle(6)
 	# Freeze every spawned entity ONTO the trunk column so collision can't nudge it off
 	# the tree before the shot — we only care about draw order, not physics here.
@@ -979,6 +985,12 @@ func _run_treez(args: Array) -> void:
 			n.velocity = Vector2.ZERO
 		froze.append(n)
 		zlist.append("%s z=%d" % [str(e.kind), n.z_index])
+	if is_instance_valid(npc):
+		npc.global_position = Vector2(tree_col * bs + bs * 0.5, (base_row - 2) * bs + bs * 0.5)
+		if "velocity" in npc:
+			npc.velocity = Vector2.ZERO
+		froze.append(npc)
+		zlist.append("npc z=%d" % npc.z_index)
 	# Frame: park the player a couple columns to the side so it doesn't occlude the trio,
 	# and let the camera follow it (setting camera.position directly gets overwritten by
 	# the follow each frame, which is why an explicit camera pos won't stick here).
