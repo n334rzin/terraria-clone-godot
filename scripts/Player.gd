@@ -105,6 +105,7 @@ const SPRITE_H := 34.0   # on-screen height of the character art
 # Preloaded (not referenced by global class_name) so it resolves in headless CLI
 # runs too, where a newly-added class_name isn't in the global class cache yet.
 const HERO_SPRITE := preload("res://scripts/HeroSprite.gd")
+const CHAR_COMPOSER := preload("res://scripts/CharacterComposer.gd")
 
 var _sprite     : AnimatedSprite2D
 var _use_sprite : bool = false
@@ -158,8 +159,18 @@ func _build_kit() -> Dictionary:
 	return equipment.armor_kit()
 
 
+## The player's body frames: the customizable modular HUMAN (CharacterComposer, driven by
+## the Appearance the player picks in the main menu), with the procedural HeroSprite as a
+## fallback only if the part assets fail to compose.
+func _compose_body() -> Dictionary:
+	var parts := CHAR_COMPOSER.compose(Appearance.sel)
+	if parts.is_empty():
+		parts = HERO_SPRITE.compose(_build_kit())
+	return parts
+
+
 func _setup_sprite() -> void:
-	var parts := HERO_SPRITE.compose(_build_kit())
+	var parts := _compose_body()
 	if parts.is_empty():
 		return   # fall back to procedural drawing
 	# Soft ground shadow under the feet (added first, so it draws behind the body).
@@ -229,7 +240,7 @@ func _on_appearance_changed() -> void:
 func _rebuild_appearance() -> void:
 	if not _use_sprite:
 		return
-	var parts := HERO_SPRITE.compose(_build_kit())
+	var parts := _compose_body()
 	if parts.is_empty():
 		return
 	var current := _sprite.animation
