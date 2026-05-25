@@ -106,6 +106,7 @@ const SPRITE_H := 34.0   # on-screen height of the character art
 # runs too, where a newly-added class_name isn't in the global class cache yet.
 const HERO_SPRITE := preload("res://scripts/HeroSprite.gd")
 const CHAR_COMPOSER := preload("res://scripts/CharacterComposer.gd")
+const HERO_RONIN := preload("res://scripts/HeroRonin.gd")
 
 var _sprite     : AnimatedSprite2D
 var _use_sprite : bool = false
@@ -163,7 +164,9 @@ func _build_kit() -> Dictionary:
 ## the Appearance the player picks in the main menu), with the procedural HeroSprite as a
 ## fallback only if the part assets fail to compose.
 func _compose_body() -> Dictionary:
-	var parts := CHAR_COMPOSER.compose(Appearance.sel)
+	# The KOF-inspired protagonist (player-chosen look), recoloured live from the
+	# customizer's per-region palette selection. HeroSprite stays as a safety net.
+	var parts := HERO_RONIN.compose(Appearance.sel)
 	if parts.is_empty():
 		parts = HERO_SPRITE.compose(_build_kit())
 	return parts

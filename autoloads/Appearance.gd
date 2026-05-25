@@ -1,20 +1,23 @@
 ## Appearance.gd — Autoload singleton
-## Stores the player's modular look as a per-slot selection (skin/hair/face/
-## shirt/pants/shoe), persisted to user://. Emits `changed` so the Player and
-## the customization UI rebuild. Also keeps a few flat colours for the
-## procedural fallback character (used only if part assets are missing).
+## Stores the player's look as a per-region palette selection for the HeroRonin
+## protagonist sprite (hair / collar+tail / jacket / pants+boots / skin), persisted
+## to user://. Emits `changed` so the Player and the customization UI rebuild.
 extends Node
 
 signal changed
 
+# Preloaded (not the `HeroRonin` global) so this autoload parses even before the
+# class-name cache is warm in headless runs.
+const HR := preload("res://scripts/HeroRonin.gd")
+
 const PATH := "user://appearance.json"
-const SLOTS := ["skin", "hair", "face", "shirt", "pants", "shoe"]
+const SLOTS := ["hair", "coat", "jacket", "trim", "skin"]
 const SLOT_LABELS := {
-	"skin": "Pele", "hair": "Cabelo", "face": "Rosto",
-	"shirt": "Camisa", "pants": "Calça", "shoe": "Sapato",
+	"hair": "Cabelo", "coat": "Gola / Capa", "jacket": "Jaqueta",
+	"trim": "Calça / Botas", "skin": "Pele",
 }
 
-var sel: Dictionary = { "skin": 0, "hair": 0, "face": 0, "shirt": 0, "pants": 0, "shoe": 0 }
+var sel: Dictionary = { "hair": 0, "coat": 0, "jacket": 0, "trim": 0, "skin": 2 }
 
 
 func _ready() -> void:
@@ -24,22 +27,22 @@ func _ready() -> void:
 func cycle(slot: String, dir: int) -> void:
 	if not sel.has(slot):
 		return
-	sel[slot] = wrapi(int(sel[slot]) + dir, 0, int(CharacterComposer.COUNTS[slot]))
+	sel[slot] = wrapi(int(sel[slot]) + dir, 0, int(HR.COUNTS[slot]))
 	_save()
 	changed.emit()
 
 
 func randomize_all() -> void:
 	for s in SLOTS:
-		sel[s] = randi() % int(CharacterComposer.COUNTS[s])
+		sel[s] = randi() % int(HR.COUNTS[s])
 	_save()
 	changed.emit()
 
 
-# ── Procedural-fallback colours (only used if charparts assets are missing) ────
-func body() -> Color:   return Color("#4060c0")
-func head() -> Color:   return Color("#e8c880")
-func accent() -> Color: return Color("#2a3aa0")
+# ── Procedural-fallback colours (only used if the sprite fails to compose) ─────
+func body() -> Color:   return Color("#b01818")
+func head() -> Color:   return Color("#e0b48a")
+func accent() -> Color: return Color("#1a1a20")
 
 
 # ── Persistence ───────────────────────────────────────────────────────────────
@@ -54,7 +57,7 @@ func _load() -> void:
 	if typeof(d) == TYPE_DICTIONARY and d.has("sel"):
 		for s in SLOTS:
 			if d["sel"].has(s):
-				sel[s] = clampi(int(d["sel"][s]), 0, int(CharacterComposer.COUNTS[s]) - 1)
+				sel[s] = clampi(int(d["sel"][s]), 0, int(HR.COUNTS[s]) - 1)
 
 
 func _save() -> void:

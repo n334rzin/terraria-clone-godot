@@ -8,6 +8,10 @@
 class_name MainMenu
 extends CanvasLayer
 
+# Preloaded (not the global class name) so headless parse runs resolve it before
+# the class-name cache is warm.
+const HERO_RONIN := preload("res://scripts/HeroRonin.gd")
+
 signal start_requested(seed: int)
 signal continue_requested
 
@@ -454,11 +458,9 @@ func _slot_row(slot: String) -> HBoxContainer:
 
 
 func _update_custom_preview(_u = null) -> void:
-	var parts := CharacterComposer.compose(Appearance.sel)
-	if parts.has("idle"):
-		_cust_preview.texture = parts["idle"]
+	_cust_preview.texture = HERO_RONIN.texture(Appearance.sel)
 	for slot in _slot_value_labels:
-		var total: int = int(CharacterComposer.COUNTS[slot])
+		var total: int = int(HERO_RONIN.COUNTS[slot])
 		_slot_value_labels[slot].text = "%s  %d/%d" % [Appearance.SLOT_LABELS[slot], int(Appearance.sel[slot]) + 1, total]
 
 

@@ -3061,8 +3061,8 @@ func _run_ronin(args: Array) -> void:
 		lbl.add_theme_font_size_override("font_size", 16)
 		cell.add_child(lbl)
 		grid.add_child(cell)
-	for kit in HR.kits():
-		add_card.call(HR.texture(kit), String(kit.get("label", kit.get("id", ""))))
+	for p in HR.presets():
+		add_card.call(HR.texture(p["sel"]), String(p.get("label", p.get("id", ""))))
 	var npc_kit := { "face": true, "pack": false, "suit": Color(0.5, 0.32, 0.22), "scarf": Color(0.3, 0.5, 0.6) }
 	var npc_parts: Dictionary = HS.compose(npc_kit)
 	add_card.call(npc_parts["idle"], "NPC (escala)")
