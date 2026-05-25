@@ -111,6 +111,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "spread":
 		_run_spread(args)
 		return
+	if args.size() > 0 and args[0] == "stack":
+		_run_stack(args)
+		return
 	if args.size() > 0 and args[0] == "lab":
 		_run_lab(args)
 		return
@@ -1127,6 +1130,63 @@ func _run_spread(args: Array) -> void:
 	print("SPREAD seed=%d src_x=%d water_cells=%d span=%d thin=%s RESULT=%s abs=%s" % [
 		seed_v, src_x, cells, span, str(thin), "PASS" if ok else "FAIL",
 		ProjectSettings.globalize_path(dir + "/spread_after.png")])
+	get_tree().quit()
+
+
+## Enemy-stacking behavioural test: spawns 6 zombies at ONE spot by the player, lets them
+## run, then asserts they FANNED OUT horizontally (not piled into a vertical tower at one
+## column). Daylight capture. Run WITHOUT --headless: -- stack [seed]
+func _run_stack(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	await _settle(20)
+	var player = _world.get_player()
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs)
+	var surf: int = gen.get_surface_row(px)
+	player.global_position = Vector2(px * bs + 8, (surf - 1) * bs)
+	player.velocity = Vector2.ZERO
+	player.hp = 99999          # survive the swarm so death doesn't change their behaviour
+	# Spawn 6 zombies all at the SAME column, a few tiles to the right of the player.
+	var spawn_bx := px + 4
+	for _i in range(6):
+		_world._enemies._spawn("zombie", spawn_bx, surf - 2)
+	await _settle(8)
+	if _world._camera:
+		_world._camera.zoom = Vector2(1.7, 1.7)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
+	# Let them settle/separate in REAL time.
+	await get_tree().create_timer(2.5).timeout
+	# Measure spread + per-column crowding.
+	var per_col := {}
+	var min_bx := 99999
+	var max_bx := -99999
+	var count := 0
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if not is_instance_valid(e):
+			continue
+		var ebx := int((e as Node2D).global_position.x / bs)
+		per_col[ebx] = int(per_col.get(ebx, 0)) + 1
+		min_bx = mini(min_bx, ebx)
+		max_bx = maxi(max_bx, ebx)
+		count += 1
+	var max_per_col := 0
+	for k in per_col:
+		max_per_col = maxi(max_per_col, int(per_col[k]))
+	var span := (max_bx - min_bx) if count > 0 else 0
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/stack.png")
+	var ok := count >= 4 and span >= 3 and max_per_col <= 3
+	print("STACK seed=%d enemies=%d span=%d max_per_col=%d RESULT=%s abs=%s" % [
+		seed_v, count, span, max_per_col, "PASS" if ok else "FAIL",
+		ProjectSettings.globalize_path(dir + "/stack.png")])
 	get_tree().quit()
 
 

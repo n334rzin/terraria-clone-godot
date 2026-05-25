@@ -94,6 +94,11 @@ func _configure() -> void:
 
 func _ready() -> void:
 	add_to_group("enemies")
+	# Collide with the WORLD + player (layer 1) but NOT with other enemies: enemies sit on
+	# their own layer (2) and don't mask it, so they pass THROUGH each other instead of
+	# standing on each other's heads and piling into vertical towers.
+	collision_layer = 2
+	collision_mask  = 1
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(w, h)
 	var col := CollisionShape2D.new()
@@ -174,8 +179,14 @@ func _physics_process(dt: float) -> void:
 			velocity = dir.normalized() * speed
 		else:
 			velocity.y += GRAVITY * dt
-			var dx: float = signf(_player.global_position.x - global_position.x)
-			velocity.x = dx * speed
+			var dxp2: float = _player.global_position.x - global_position.x
+			# Advance until ADJACENT, then hold — don't keep charging into the player's exact
+			# column, so a pack lines up around the player (with the separation push below)
+			# instead of every enemy piling onto one spot.
+			if absf(dxp2) > 13.0:
+				velocity.x = signf(dxp2) * speed
+			else:
+				velocity.x = move_toward(velocity.x, 0.0, speed * 2.0 * dt)
 			# Hop if blocked or the target is above
 			if is_on_floor() and (is_on_wall() or _player.global_position.y < global_position.y - 10):
 				velocity.y = -260.0
@@ -184,11 +195,34 @@ func _physics_process(dt: float) -> void:
 			velocity.y += GRAVITY * dt
 		velocity.x = move_toward(velocity.x, 0.0, speed * dt)
 
+	# Spread out: nudge away from enemies crowding the same spot so they fan out around
+	# the player instead of piling into one overlapping clump (works with the no-stack
+	# collision change). Skipped while staggered so a hit's knockback still reads.
+	if _hitstun <= 0.0:
+		velocity.x += _separation_push() * speed * 0.9
+
 	move_and_slide()
 	_contact_damage()
 	if _use_sprite:
 		_update_enemy_sprite()
 	queue_redraw()
+
+
+## A small horizontal steer away from enemies crowding the same spot (so a pack fans out
+## instead of overlapping at one point). Returns ~-1..1. O(n²) over the enemy group, fine
+## for the handful that are ever active at once.
+func _separation_push() -> float:
+	var push := 0.0
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e == self or not is_instance_valid(e):
+			continue
+		var off: Vector2 = global_position - (e as Node2D).global_position
+		if absf(off.x) < 20.0 and absf(off.y) < 20.0:
+			if absf(off.x) > 0.5:
+				push += signf(off.x)
+			else:
+				push += 1.0 if (get_instance_id() & 1) else -1.0   # break exact overlaps
+	return clampf(push, -1.0, 1.0)
 
 
 func _handle_shoot(dt: float) -> void:
