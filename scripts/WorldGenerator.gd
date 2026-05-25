@@ -343,7 +343,7 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 		var is_pine := false
 		match biome:
 			BIOME_FOREST:
-				tree_chance = 0.42
+				tree_chance = 0.26                  # spaced like a Terraria wood (gaps + sky)
 			BIOME_DESERT:
 				tree_chance = 0.0
 			BIOME_CORRUPT:
@@ -368,6 +368,22 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 		var trunk_h := rng.randi_range(trunk_min, trunk_max)
 		for dy in range(1, trunk_h + 1):
 			_tree_set(data, base_bx, base_by, bx, surf - dy, Blocks.TREE_TRUNK, true)
+
+		# Flared roots + a couple of leafy side branches give broadleaf trees a real
+		# silhouette instead of a bare pole (Terraria-style). Firs keep a clean narrow
+		# bole. All via _tree_set, so they're chunk-clip-safe and only land on air.
+		if not is_pine:
+			if rng.randf() < 0.7:
+				_tree_set(data, base_bx, base_by, bx - 1, surf - 1, Blocks.TREE_TRUNK, false)
+			if rng.randf() < 0.7:
+				_tree_set(data, base_bx, base_by, bx + 1, surf - 1, Blocks.TREE_TRUNK, false)
+			if trunk_h >= 5:
+				for _bi in range(rng.randi_range(0, 2)):
+					var brow := surf - rng.randi_range(2, trunk_h - 2)
+					var bdir := 1 if rng.randf() < 0.5 else -1
+					_tree_set(data, base_bx, base_by, bx + bdir, brow, Blocks.TREE_TRUNK, false)
+					_tree_set(data, base_bx, base_by, bx + bdir, brow - 1, leaf_block, false)
+					_tree_set(data, base_bx, base_by, bx + bdir * 2, brow, leaf_block, false)
 
 		var canopy_cy := surf - trunk_h - 1
 		var rad := rng.randi_range(rad_min, rad_max)

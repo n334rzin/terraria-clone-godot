@@ -1046,6 +1046,14 @@ func _fell_tree(origin: Vector2i, pos: Vector2) -> void:
 		trunk_count += 1
 		seeds.append(Vector2i(origin.x, ty))
 		ty -= 1
+	# 1b) If we cut at the base, sweep the flared ROOT stubs flanking it. A root is a lone
+	#     trunk tile with no trunk above it; a neighbour's trunk HAS trunk above, so it stays.
+	for rdx: int in [-1, 1]:
+		var rp := Vector2i(origin.x + rdx, origin.y)
+		if _chunk_manager.get_block(rp.x, rp.y) == Blocks.TREE_TRUNK \
+				and _chunk_manager.get_block(rp.x, rp.y - 1) != Blocks.TREE_TRUNK:
+			_chunk_manager.set_block_silent(rp.x, rp.y, Blocks.AIR)
+			trunk_count += 1
 	# 2) Flood the connected canopy LEAVES only (never step onto a neighbour's trunk).
 	var seen := {}
 	var stack: Array[Vector2i] = []

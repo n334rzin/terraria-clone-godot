@@ -377,6 +377,12 @@ func grow_tree_at(base: Vector2i) -> void:
 	var trunk_h := randi_range(tmin, tmax)
 	for dy in range(0, trunk_h):                       # sapling cell becomes the base trunk
 		set_block_silent(base.x, base.y - dy, Blocks.TREE_TRUNK)
+	# Flared roots at the base for broadleaf trees (firs keep a narrow bole).
+	if not is_pine:
+		if randf() < 0.7 and get_block(base.x - 1, base.y) == Blocks.AIR:
+			set_block_silent(base.x - 1, base.y, Blocks.TREE_TRUNK)
+		if randf() < 0.7 and get_block(base.x + 1, base.y) == Blocks.AIR:
+			set_block_silent(base.x + 1, base.y, Blocks.TREE_TRUNK)
 	var top := base.y - trunk_h
 	if is_pine:
 		var tiers := randi_range(5, 7)
