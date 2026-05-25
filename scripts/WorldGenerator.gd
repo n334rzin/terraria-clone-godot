@@ -301,28 +301,35 @@ func find_spawn() -> Vector2i:
 	return Vector2i(cx, SURFACE_ROW - 1)
 
 
+## Max canopy half-extent (round crown reaches rad+1 ≤ 5) plus a margin; a tree rooted
+## within this many columns of a chunk edge can still spill its canopy into the chunk.
+const TREE_REACH := 6
+
 ## Places trees in a chunk after terrain generation (mutates data array).
+## Trees are decided PER COLUMN deterministically (not by a per-chunk sequential RNG), so
+## a canopy from a tree rooted in a neighbouring column/chunk still draws the part that
+## overlaps THIS chunk — fixing the bare-trunk "poles" left when a crown crossed a chunk
+## boundary. Mirrors the deterministic lattice used by liquids/structures.
 func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 	var base_bx := chunk_pos.x * CHUNK_SIZE
 	var base_by := chunk_pos.y * CHUNK_SIZE
 
-	# Use deterministic pseudo-random based on chunk position
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(chunk_pos) ^ _seed
-
-	for local_x in range(1, CHUNK_SIZE - 1):
-		var bx    := base_bx + local_x
-		var surf  := _surface_row_at(bx)
-		var local_surf := surf - base_by
-
-		# Surface must be inside this chunk
-		if local_surf < 0 or local_surf >= CHUNK_SIZE:
+	# Scan a column band WIDER than the chunk so neighbour-rooted canopies overlap inward.
+	for bx in range(base_bx - TREE_REACH, base_bx + CHUNK_SIZE + TREE_REACH):
+		if bx <= 0 or bx >= WORLD_WIDTH - 1:
+			continue
+		var surf := _surface_row_at(bx)
+		# Surface block == what generate_chunk wrote at depth 0 (recomputed so columns in
+		# neighbouring chunks can be evaluated without their data array; depth-0 is never
+		# cave-carved and trees run before liquids/structures, so this is exact).
+		var surf_block := _get_block(bx, surf)
+		if surf_block != Blocks.GRASS and surf_block != Blocks.CORRUPT_GRASS \
+				and surf_block != Blocks.JUNGLE_GRASS and surf_block != Blocks.SNOW:
 			continue
 
-		# Only vegetated topsoils grow trees (sand/snow stay bare here).
-		var surf_block: int = data[local_surf * CHUNK_SIZE + local_x]
-		if surf_block != Blocks.GRASS and surf_block != Blocks.CORRUPT_GRASS and surf_block != Blocks.JUNGLE_GRASS:
-			continue
+		# Per-COLUMN deterministic RNG: every chunk that touches this tree agrees on it.
+		var rng := RandomNumberGenerator.new()
+		rng.seed = (hash(bx) * 2654435761) ^ (_seed * 40503)
 
 		# Per-biome tree style: density, canopy material, trunk height, crown size, vines.
 		var biome := biome_at(bx)
@@ -333,6 +340,7 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 		var rad_min := 2
 		var rad_max := 3
 		var vines := false
+		var is_pine := false
 		match biome:
 			BIOME_FOREST:
 				tree_chance = 0.42
@@ -349,52 +357,72 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 				rad_min = 3
 				rad_max = 4
 				vines = true
+			BIOME_SNOW:
+				tree_chance = 0.18                  # scattered snowy conifers (let snow show)
+				trunk_min = 4
+				trunk_max = 6
+				is_pine = true
 		if rng.randf() > tree_chance:
 			continue
 
 		var trunk_h := rng.randi_range(trunk_min, trunk_max)
 		for dy in range(1, trunk_h + 1):
-			var wy := local_surf - dy
-			if wy >= 0:
-				data[wy * CHUNK_SIZE + local_x] = Blocks.TREE_TRUNK
+			_tree_set(data, base_bx, base_by, bx, surf - dy, Blocks.TREE_TRUNK, true)
 
-		# Rounded leafy crown (a soft blob, much fuller than the old 3×3 tuft) sitting
-		# atop the trunk, so trees read as proper full canopies. Corners are rounded
-		# off so the crown is oval, not a square; it may clip at a chunk edge (same
-		# limitation as before) but reads as a real tree.
-		var canopy_cy := local_surf - trunk_h - 1
+		var canopy_cy := surf - trunk_h - 1
 		var rad := rng.randi_range(rad_min, rad_max)
-		for ldy in range(-rad - 1, rad + 1):
-			for ldx in range(-rad - 1, rad + 2):
-				var lx := local_x + ldx
-				var ly := canopy_cy + ldy
-				if lx < 0 or lx >= CHUNK_SIZE or ly < 0 or ly >= CHUNK_SIZE:
-					continue
-				var nx := float(ldx) / float(rad + 1)
-				var ny := float(ldy) / float(rad + 1)
-				if nx * nx + ny * ny > 1.15:
-					continue                       # round the crown's corners off
-				var cell: int = data[ly * CHUNK_SIZE + lx]
-				if cell == Blocks.AIR or cell == Blocks.TREE_TRUNK:
-					data[ly * CHUNK_SIZE + lx] = leaf_block
+		if is_pine:
+			# Conifer: stacked triangular tiers of dark needles narrowing to a point, so
+			# tundra trees read as snowy firs rather than round broadleaf crowns. The base
+			# tiers wrap the upper trunk; the lower trunk stays bare.
+			var tiers := rng.randi_range(5, 7)
+			for t in range(tiers):
+				var wy := canopy_cy + 2 - t            # base overlaps upper trunk, apex above
+				var half := maxi(2 - t / 2, 0)         # 2,2,1,1,0.. stepped fir silhouette
+				for ddx in range(-half, half + 1):
+					_tree_set(data, base_bx, base_by, bx + ddx, wy, leaf_block, false)
+		else:
+			# Rounded leafy crown: a soft oval blob atop the trunk (corners rounded off).
+			for ldy in range(-rad - 1, rad + 1):
+				for ldx in range(-rad - 1, rad + 2):
+					var nx := float(ldx) / float(rad + 1)
+					var ny := float(ldy) / float(rad + 1)
+					if nx * nx + ny * ny > 1.15:
+						continue                       # round the crown's corners off
+					_tree_set(data, base_bx, base_by, bx + ldx, canopy_cy + ldy, leaf_block, false)
 
-		# Jungle: vines dangling from the canopy underside into the open air below it.
+		# Jungle: vines dangling beside the trunk from the canopy down toward the ground.
 		if vines:
-			for vdx: int in [-rad, 0, rad]:
-				var vx := local_x + vdx
-				if vx < 0 or vx >= CHUNK_SIZE:
-					continue
+			for vdx: int in [-rad, rad]:
+				var vcol := bx + vdx
+				var ground := _surface_row_at(vcol)       # don't dangle into the ground
 				var vlen := rng.randi_range(3, 6)
-				var hung := 0
-				var vy := canopy_cy + 1
-				while hung < vlen and vy >= 0 and vy < CHUNK_SIZE:
-					var vcell: int = data[vy * CHUNK_SIZE + vx]
-					if vcell == Blocks.AIR:
-						data[vy * CHUNK_SIZE + vx] = leaf_block
-						hung += 1
-					elif vcell != leaf_block and vcell != Blocks.TREE_TRUNK:
-						break                       # hit solid ground → stop the vine
-					vy += 1
+				for vd in range(vlen):
+					var vy := canopy_cy + 1 + vd
+					if vy >= ground:
+						break
+					var lx := vcol - base_bx
+					var ly := vy - base_by
+					if lx < 0 or lx >= CHUNK_SIZE or ly < 0 or ly >= CHUNK_SIZE:
+						continue
+					if data[ly * CHUNK_SIZE + lx] == Blocks.AIR:
+						data[ly * CHUNK_SIZE + lx] = leaf_block
+
+
+## Writes a tree cell into (wx,wy) only if it lies in THIS chunk. Leaves (force=false)
+## fall only on air or trunk so terrain/structures aren't disturbed; trunk writes
+## (force=true) overwrite unconditionally. Cells outside the chunk are left to whichever
+## chunk owns them — it runs the same deterministic pass and stamps its overlapping share.
+func _tree_set(data: PackedByteArray, base_bx: int, base_by: int, wx: int, wy: int, block: int, force: bool) -> void:
+	var lx := wx - base_bx
+	var ly := wy - base_by
+	if lx < 0 or lx >= CHUNK_SIZE or ly < 0 or ly >= CHUNK_SIZE:
+		return
+	if not force:
+		var cell: int = data[ly * CHUNK_SIZE + lx]
+		if cell != Blocks.AIR and cell != Blocks.TREE_TRUNK:
+			return
+	data[ly * CHUNK_SIZE + lx] = block
 
 
 # --- ADDED: World & Exploration wave ────────────────────────────────────────
