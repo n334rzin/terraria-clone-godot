@@ -243,6 +243,8 @@ func set_block(bx: int, by: int, block_id: int) -> void:
 	var old_id: int = _data[cp][ly * CHUNK_SIZE + lx]
 	_data[cp][ly * CHUNK_SIZE + lx] = block_id
 	changes[Vector2i(bx, by)] = block_id
+	if block_id != Blocks.WATER and block_id != Blocks.LAVA:
+		_liquid_level.erase(Vector2i(bx, by))   # a cell that's no longer liquid has no level
 	_set_tile(bx, by, block_id)
 	_refresh_overlay_around(bx, by)
 	# On break, report the OLD id so listeners know what was destroyed (debris
@@ -269,6 +271,8 @@ func set_block_silent(bx: int, by: int, block_id: int) -> bool:
 		return false
 	_data[cp][ly * CHUNK_SIZE + lx] = block_id
 	changes[Vector2i(bx, by)] = block_id
+	if block_id != Blocks.WATER and block_id != Blocks.LAVA:
+		_liquid_level.erase(Vector2i(bx, by))   # a cell that's no longer liquid has no level
 	_set_tile(bx, by, block_id)
 	_refresh_overlay_around(bx, by)
 	return true
@@ -285,6 +289,43 @@ var _liquid_t : float = 0.0
 const LIQUID_TICK := 0.06
 const LIQUID_BUDGET := 192
 const SPREAD_RANGE := 8     # how far a liquid "sees" sideways for a drop to flow toward
+
+# ── Liquid fill levels (Minecraft-style) ──────────────────────────────────────
+# Each liquid cell holds a fill level 1..LIQUID_MAX. A WATER/LAVA cell with NO entry
+# is FULL (LIQUID_MAX) — so untouched worldgen pools cost no memory. The flow sim
+# falls then EQUALISES levels with neighbours, so spills taper and shallow pools sit
+# below the rim instead of reading as solid block rectangles.
+const LIQUID_MAX := 8
+var _liquid_level : Dictionary = {}   # Vector2i → 1..LIQUID_MAX-1 (full cells omitted)
+
+
+## Fill level of a liquid cell: 0 if it isn't liquid, else 1..LIQUID_MAX (default full).
+func _liq_level(bx: int, by: int) -> int:
+	var id := get_block(bx, by)
+	if id != Blocks.WATER and id != Blocks.LAVA:
+		return 0
+	return int(_liquid_level.get(Vector2i(bx, by), LIQUID_MAX))
+
+
+## Writes a liquid cell at a given fill level (<=0 clears it to AIR). Keeps the level
+## dict in sync with the block and paints the matching fill-height tile. Returns true
+## if the write landed (the target chunk is loaded).
+func _set_liquid(bx: int, by: int, id: int, level: int) -> bool:
+	var cell := Vector2i(bx, by)
+	if level <= 0:
+		_liquid_level.erase(cell)
+		return set_block_silent(bx, by, Blocks.AIR)
+	level = mini(level, LIQUID_MAX)
+	# Set the level BEFORE the block so _set_tile paints the right fill height.
+	if level >= LIQUID_MAX:
+		_liquid_level.erase(cell)   # full → default (no entry)
+	else:
+		_liquid_level[cell] = level
+	var landed := set_block_silent(bx, by, id)
+	if not landed:
+		_liquid_level.erase(cell)   # roll back if the target chunk isn't loaded
+	return landed
+
 
 func queue_liquid(bx: int, by: int) -> void:
 	_liquid_dirty[Vector2i(bx, by)] = true
@@ -320,46 +361,52 @@ func _flow_cell(bx: int, by: int) -> void:
 	if id == Blocks.LAVA:
 		for d: Vector2i in [Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 0), Vector2i(-1, 0)]:
 			if get_block(bx + d.x, by + d.y) == Blocks.WATER:
+				_liquid_level.erase(Vector2i(bx, by))
 				set_block_silent(bx, by, Blocks.OBSIDIAN)
 				queue_liquid(bx + d.x, by + d.y)
 				return
-	# 1. Fall straight down into air.
-	if get_block(bx, by + 1) == Blocks.AIR:
-		if set_block_silent(bx, by + 1, id):       # only clear the source if it landed
-			set_block_silent(bx, by, Blocks.AIR)
-			queue_liquid(bx, by + 1)   # may keep falling
-			queue_liquid(bx, by - 1)   # liquid above can follow
+	var L := _liq_level(bx, by)
+	if L <= 0:
 		return
-	# 2. Can't fall → spread sideways. Flow one step toward the nearest reachable DROP so
-	# water seeks lower ground and pours into openings. If there's no drop within reach,
-	# only a PRESSURED cell (liquid stacked on top) spreads one step to flatten the column
-	# — so a fallen stack fans out to a thin sheet and then SETTLES (a 1-deep puddle with
-	# nothing above it won't keep crawling across flat ground).
-	var ld := _flow_scan(bx, by, -1, id)
-	var rd := _flow_scan(bx, by, 1, id)
-	var dir := 0
-	if ld > 0 and rd > 0:
-		dir = -1 if ld <= rd else 1
-	elif ld > 0:
-		dir = -1
-	elif rd > 0:
-		dir = 1
-	elif get_block(bx, by - 1) == id:
-		var lo := get_block(bx - 1, by) == Blocks.AIR
-		var ro := get_block(bx + 1, by) == Blocks.AIR
-		if lo and ro:
-			dir = -1 if (bx & 1) == 0 else 1   # parity bias avoids a lone-cell oscillation
-		elif lo:
-			dir = -1
-		elif ro:
-			dir = 1
-	if dir != 0 and get_block(bx + dir, by) == Blocks.AIR and set_block_silent(bx + dir, by, id):
-		set_block_silent(bx, by, Blocks.AIR)
-		queue_liquid(bx + dir, by)
-		queue_liquid(bx + dir, by + 1)
-		queue_liquid(bx, by - 1)               # liquid above the vacated cell can fall
-		queue_liquid(bx - 1, by)
-		queue_liquid(bx + 1, by)
+	# 1. FALL — pour as much as fits into the cell below (gravity first). Levels mean a
+	# falling column is a thin stream that fills the floor bottom-up, not a solid block.
+	var below_id := get_block(bx, by + 1)
+	if below_id == Blocks.AIR or below_id == id:
+		var below_L := _liq_level(bx, by + 1)   # 0 when the cell below is air
+		if below_L < LIQUID_MAX:
+			var down := mini(L, LIQUID_MAX - below_L)
+			# Only commit if the destination write LANDED (so water is never lost or
+			# duplicated at the edge of the loaded area).
+			if down > 0 and _set_liquid(bx, by + 1, id, below_L + down):
+				L -= down
+				_set_liquid(bx, by, id, L)
+				queue_liquid(bx, by + 1)
+				queue_liquid(bx, by + 2)
+				queue_liquid(bx, by - 1)
+				queue_liquid(bx - 1, by)
+				queue_liquid(bx + 1, by)
+				if L <= 0:
+					return
+	# 2. EQUALISE sideways — give to a meaningfully-lower neighbour so spills TAPER and
+	# pools level off flat. The >=2 gap + halve-the-difference transfer can never
+	# oscillate (a 1-deep sheet won't crawl), so it settles instead of churning forever.
+	if L >= 2:
+		for dir: int in [-1, 1]:
+			var n_id := get_block(bx + dir, by)
+			if n_id != Blocks.AIR and n_id != id:
+				continue
+			var n_L := _liq_level(bx + dir, by)
+			if n_L <= L - 2:
+				var give := (L - n_L) / 2
+				if give >= 1 and _set_liquid(bx + dir, by, id, n_L + give):
+					L -= give
+					_set_liquid(bx, by, id, L)
+					queue_liquid(bx + dir, by)
+					queue_liquid(bx + dir, by + 1)
+					queue_liquid(bx - 1, by)
+					queue_liquid(bx + 1, by)
+					if L < 2:
+						break
 
 
 ## Scans horizontally from (bx,by) in `step` (-1/+1) for the nearest cell this liquid could
@@ -518,6 +565,10 @@ func _build_tileset() -> void:
 const VARIANTS := 4
 
 func _make_source_for_block(block_id: int) -> TileSetAtlasSource:
+	# Liquids use a fill-height atlas (one tile per level 1..LIQUID_MAX) instead of
+	# the 4 texture variants, so partial cells render at their water level.
+	if block_id == Blocks.WATER or block_id == Blocks.LAVA:
+		return _make_liquid_source(block_id)
 	# CanvasTexture bundles a diffuse + normal map so the TileMap is lit with
 	# real per-pixel relief by Light2D / DirectionalLight2D. The atlas lays the
 	# variants out in a horizontal strip.
@@ -550,6 +601,62 @@ func _make_source_for_block(block_id: int) -> TileSetAtlasSource:
 ## The old per-tile edge bevel made directional light redraw a grid between
 ## every block; we want same-material tiles to read as one continuous surface,
 ## so relief comes only from subtle internal texture, not tile borders.
+## Liquid fill-height atlas: LIQUID_MAX tiles, tile (level-1) filled from the bottom to
+## level/LIQUID_MAX of the cell. Driven by the wave shader on _liquid_tilemap.
+func _make_liquid_source(block_id: int) -> TileSetAtlasSource:
+	var S := Blocks.BLOCK_SIZE
+	var strip := Image.create(S * LIQUID_MAX, S, false, Image.FORMAT_RGBA8)
+	var region := Rect2i(0, 0, S, S)
+	for lvl in range(1, LIQUID_MAX + 1):
+		strip.blit_rect(_make_liquid_image(block_id, lvl), region, Vector2i((lvl - 1) * S, 0))
+	var ct := CanvasTexture.new()
+	ct.diffuse_texture = ImageTexture.create_from_image(strip)
+	ct.texture_filter  = CanvasItem.TEXTURE_FILTER_NEAREST
+	var src := TileSetAtlasSource.new()
+	src.texture             = ct
+	src.texture_region_size = Vector2i(S, S)
+	for lvl in range(LIQUID_MAX):
+		src.create_tile(Vector2i(lvl, 0))
+	return src
+
+
+## One liquid cell filled from the bottom to `level`/LIQUID_MAX height (transparent above),
+## with a brighter surface line on top. Water is translucent + rippled; lava near-opaque molten.
+func _make_liquid_image(block_id: int, level: int) -> Image:
+	var S := Blocks.BLOCK_SIZE
+	var img := Image.create(S, S, false, Image.FORMAT_RGBA8)
+	var base := Blocks.get_color(block_id)
+	var fill_h := clampi(int(round(float(level) / float(LIQUID_MAX) * float(S))), 1, S)
+	var top_y := S - fill_h
+	var rng := RandomNumberGenerator.new()
+	rng.seed = block_id * 911 + level * 277 + 7
+	if block_id == Blocks.WATER:
+		for y in range(top_y, S):
+			var t := float(y - top_y) / float(maxi(fill_h - 1, 1))
+			var c := base.lerp(_shade(base, -0.16), t)   # deepen toward the bottom
+			c.a = base.a                                  # translucent (~0.55)
+			for x in range(S):
+				img.set_pixel(x, y, c)
+		for x in range(S):                                # bright surface line
+			img.set_pixel(x, top_y, Color(0.72, 0.86, 1.0, base.a))
+		for _i in range(rng.randi_range(2, 4)):           # caustic streaks
+			var ry := rng.randi_range(top_y, S - 1)
+			for x in range(S):
+				if (x + ry) % 3 == 0:
+					img.set_pixel(x, ry, _shade(img.get_pixel(x, ry), 0.14))
+		return img
+	# Lava: near-opaque molten rock with a hot crust line + bright flecks.
+	var lop := Color(base.r, base.g, base.b, 0.96)
+	for y in range(top_y, S):
+		for x in range(S):
+			img.set_pixel(x, y, _shade(lop, rng.randf_range(-0.10, 0.06)))
+	for x in range(S):
+		img.set_pixel(x, top_y, Color(1.0, 0.82, 0.32, 0.96))
+	for _i in range(rng.randi_range(2, 4)):
+		img.set_pixel(rng.randi_range(0, S - 1), rng.randi_range(top_y, S - 1), Color(1.0, 0.85, 0.34, 0.96))
+	return img
+
+
 func _make_normal_image(block_id: int, variant: int = 0) -> Image:
 	var S := Blocks.BLOCK_SIZE
 	var h := PackedFloat32Array()
@@ -1797,6 +1904,7 @@ func reload_with_changes(new_changes: Dictionary) -> void:
 	_liquid_tilemap.clear()
 	_foliage_tilemap.clear()
 	_wall_tilemap.clear()
+	_liquid_level.clear()
 
 
 func _unpaint_chunk(cp: Vector2i) -> void:
@@ -1852,8 +1960,12 @@ func _set_tile(bx: int, by: int, block_id: int) -> void:
 	if block_id == Blocks.WATER or block_id == Blocks.LAVA:
 		_tilemap.erase_cell(0, cell)
 		_foliage_tilemap.erase_cell(0, cell)
-		var vl: int = (absi(bx * 73856093) ^ absi(by * 19349663)) % VARIANTS
-		_liquid_tilemap.set_cell(0, cell, _source_ids[block_id], Vector2i(vl, 0))
+		var lvl: int = int(_liquid_level.get(cell, LIQUID_MAX))
+		# A FULL surface cell (air above) renders one notch below the rim so the water
+		# sits in the basin like real water, not flush to the cell's top edge.
+		if lvl >= LIQUID_MAX and get_block(bx, by - 1) != block_id:
+			lvl = LIQUID_MAX - 1
+		_liquid_tilemap.set_cell(0, cell, _source_ids[block_id], Vector2i(lvl - 1, 0))
 		return
 	if block_id == Blocks.LEAVES or block_id == Blocks.CORRUPT_LEAVES:
 		_tilemap.erase_cell(0, cell)
