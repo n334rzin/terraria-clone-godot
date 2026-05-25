@@ -115,40 +115,78 @@ func _draw_cart_front() -> void:
 		draw_circle(Vector2(float(i) * 4.0, -10.6), 0.85, _CART_STEEL_L)
 
 
-## Bouncy slime the player rides on top of (blob bulges below the feet).
+## Bouncy translucent slime the player rides on top of: a squash-and-stretch gel blob
+## (below the feet) with an inner core, a glossy shine, rising bubbles + a cute face.
 func _draw_slime() -> void:
-	var bob := sin(_t * 7.0) * 1.6
-	var c := Color(0.38, 0.86, 0.42, 0.85)
-	draw_circle(Vector2(-4, 5), 8.0 + bob, c)
-	draw_circle(Vector2(4, 5), 8.0 + bob, c)
-	draw_circle(Vector2(0, 6), 9.5 + bob, c)
-	draw_circle(Vector2(-4, 3), 1.5, Color(0.05, 0.12, 0.05))   # eyes
-	draw_circle(Vector2(4, 3), 1.5, Color(0.05, 0.12, 0.05))
-	draw_circle(Vector2(-5, 1), 2.0, Color(0.75, 1.0, 0.8, 0.5))# shine
+	var sq := sin(_t * 7.0)                       # bounce (squash ↔ stretch)
+	var rx := 13.0 + sq * 1.6
+	var ry := 8.5 - sq * 1.3
+	var cy := 6.0
+	var body := Color(0.40, 0.88, 0.46, 0.82)
+	Art.ellipse(self, Vector2(0, cy + ry * 0.7), rx * 0.9, ry * 0.4, Color(0, 0, 0, 0.18))    # ground shadow
+	Art.ellipse(self, Vector2(0, cy), rx, ry, Color(0.24, 0.60, 0.30, 0.85))                  # gel rim
+	Art.ellipse(self, Vector2(0, cy - 0.5), rx * 0.9, ry * 0.86, body)                        # gel body
+	Art.ellipse(self, Vector2(rx * 0.18, cy + ry * 0.26), rx * 0.5, ry * 0.42, Color(0.20, 0.48, 0.26, 0.4))  # inner core
+	Art.ellipse(self, Vector2(-rx * 0.34, cy - ry * 0.44), rx * 0.26, ry * 0.3, Color(0.74, 1.0, 0.76, 0.55)) # glossy shine
+	for i in range(3):                            # rising bubbles
+		var bx := (float(i) - 1.0) * rx * 0.42
+		var by := cy + sin(_t * 3.0 + float(i) * 1.7) * 2.0
+		Art.ellipse(self, Vector2(bx, by), 1.1, 1.1, Color(0.74, 1.0, 0.78, 0.4))
+	Art.eye(self, Vector2(-3.6, cy - 1.4), 1.5, Vector2(_face, 0.2))                           # cute eyes
+	Art.eye(self, Vector2(3.6, cy - 1.4), 1.5, Vector2(_face, 0.2))
+	draw_line(Vector2(-2.6, cy + 2.2), Vector2(2.6, cy + 2.2), Color(0.10, 0.26, 0.13, 0.6), 1.0)  # mouth
 
 
-## Flapping membrane wings on the player's back, up at torso/shoulder height.
+## A small bat clinging to the player's upper back with two scalloped membrane wings on
+## finger-bones that flap. Little ears + glowing eyes sell the creature.
 func _draw_bat() -> void:
-	var flap := sin(_t * 16.0) * 5.0
-	var w := Color("#4a2f5e")
-	var wd := Color("#321f44")
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(-2, -16), Vector2(-16, -21 - flap), Vector2(-18, -8), Vector2(-3, -9)]), w)
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(2, -16), Vector2(16, -21 - flap), Vector2(18, -8), Vector2(3, -9)]), w)
-	draw_line(Vector2(-3, -13), Vector2(-16, -20 - flap), wd, 1.0)
-	draw_line(Vector2(3, -13), Vector2(16, -20 - flap), wd, 1.0)
+	var flap := sin(_t * 15.0)
+	var memb   := Color("#5a3a72")
+	var memb_d := Color("#3c2452")
+	var bone   := Color("#2a1838")
+	var fur    := Color("#46305c")
+	Art.ellipse(self, Vector2(0, -12.5), 3.0, 4.4, fur)        # body
+	Art.ellipse(self, Vector2(0, -16.2), 2.3, 2.1, fur)        # head
+	draw_colored_polygon(PackedVector2Array([Vector2(-2.2, -17.4), Vector2(-1.0, -20.6), Vector2(0.2, -17.6)]), fur)  # ear
+	draw_colored_polygon(PackedVector2Array([Vector2(2.2, -17.4), Vector2(1.0, -20.6), Vector2(-0.2, -17.6)]), fur)
+	Art.eye(self, Vector2(-1.0, -16.4), 0.7, Vector2(0, 0), Color(1.0, 0.85, 0.25))
+	Art.eye(self, Vector2(1.0, -16.4), 0.7, Vector2(0, 0), Color(1.0, 0.85, 0.25))
+	for sx: float in [-1.0, 1.0]:
+		var sho := Vector2(sx * 2.4, -13.5)
+		var wrist := Vector2(sx * 16.0, -19.0 - flap * 5.0)
+		var f1 := Vector2(sx * 13.0, -13.0 - flap * 3.0)
+		var f2 := Vector2(sx * 11.0, -8.5 + flap * 1.5)
+		var low := Vector2(sx * 6.0, -9.0)
+		draw_colored_polygon(PackedVector2Array([sho, wrist, f1, f2, low]), memb)
+		draw_colored_polygon(PackedVector2Array([sho, wrist, f1]), memb_d)   # upper-panel shade
+		draw_line(sho, wrist, bone, 1.4)        # arm bone
+		draw_line(sho, f1, bone, 1.0)           # finger
+		draw_line(sho, f2, bone, 1.0)
 
 
-## Stout stone golem the player rides on the shoulders of (body below the feet).
+## A stout faceted stone golem the player rides on the shoulders of (body below the feet):
+## blocky torso with lit/shadow facets, cracks, glowing runes, moss, heavy fists + eyes.
 func _draw_golem() -> void:
-	var st := Color("#6b6e76")
-	var sd := Color("#3f4248")
-	draw_rect(Rect2(-13, 0, 26, 16), st)                  # torso below the feet
-	draw_rect(Rect2(-13, 0, 26, 3), st.lightened(0.18))   # shoulders (player stands here)
-	draw_rect(Rect2(-16, 4, 5, 12), sd)                   # arms
-	draw_rect(Rect2(11, 4, 5, 12), sd)
-	draw_rect(Rect2(-11, 15, 7, 4), sd)                   # feet
-	draw_rect(Rect2(4, 15, 7, 4), sd)
-	draw_circle(Vector2(-4, 4), 1.7, Color(0.4, 1.6, 1.4))# glowing eyes
-	draw_circle(Vector2(4, 4), 1.7, Color(0.4, 1.6, 1.4))
+	var st   := Color("#73757e")
+	var st_d := Color("#43454c")
+	var st_l := Color("#9a9da7")
+	var moss := Color("#5a7a3a")
+	var rune := Color(0.4, 1.5, 1.4)
+	for sx: float in [-1.0, 1.0]:                 # heavy arms + fists (behind the torso)
+		Art.limb(self, Vector2(sx * 11.5, 2.0), Vector2(sx * 14.5, 13.0), 4.0, st_d)
+		Art.ellipse(self, Vector2(sx * 15.0, 14.5), 3.8, 3.4, st)
+	draw_colored_polygon(PackedVector2Array([Vector2(-12, 1), Vector2(12, 1), Vector2(10, 16), Vector2(-10, 16)]), st)       # torso
+	draw_colored_polygon(PackedVector2Array([Vector2(-12, 1), Vector2(12, 1), Vector2(11, 4), Vector2(-11, 4)]), st_l)       # lit shoulder slab
+	draw_colored_polygon(PackedVector2Array([Vector2(3, 2), Vector2(10, 1.5), Vector2(9, 16), Vector2(3, 16)]), st_d)        # shadow facet
+	draw_line(Vector2(-6, 4), Vector2(-3, 11), st_d, 1.0)    # cracks
+	draw_line(Vector2(-3, 11), Vector2(-5, 15), st_d, 1.0)
+	draw_line(Vector2(5, 5), Vector2(3, 12), st_d, 1.0)
+	Art.ellipse(self, Vector2(-9, 2.5), 2.0, 1.2, moss)      # moss tufts
+	Art.ellipse(self, Vector2(7, 2.5), 2.4, 1.3, moss)
+	draw_line(Vector2(-2, 8), Vector2(2, 10), rune, 1.0)     # glowing rune
+	Art.ellipse(self, Vector2(-2, 8), 1.0, 1.0, rune)
+	Art.ellipse(self, Vector2(2, 10), 1.0, 1.0, rune)
+	draw_colored_polygon(PackedVector2Array([Vector2(-9, 15), Vector2(-3, 15), Vector2(-3, 19), Vector2(-10, 19)]), st_d)    # legs
+	draw_colored_polygon(PackedVector2Array([Vector2(3, 15), Vector2(9, 15), Vector2(10, 19), Vector2(3, 19)]), st_d)
+	Art.ellipse(self, Vector2(-4, 0.5), 1.4, 1.4, rune)      # glowing eyes peering up
+	Art.ellipse(self, Vector2(4, 0.5), 1.4, 1.4, rune)
