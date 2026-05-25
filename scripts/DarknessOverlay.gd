@@ -16,9 +16,9 @@ extends Node2D
 const TILE  := 16
 const W     := 96            # region width in tiles (wider than the screen at zoom 2)
 const H     := 64            # region height in tiles
-const RAMP  := 9.0           # tiles below a column's surface to reach full dark
-const MAX_DARK := 0.8        # darkest unlit underground (faint rock shapes still readable)
-const PLAYER_R := 7.5        # the carry-glow reveal radius (tiles)
+const RAMP  := 7.0           # tiles below a column's surface to reach full dark
+const MAX_DARK := 0.94       # near-black unlit underground → you MUST place torches to see
+const PLAYER_R := 5.0        # the carry-glow reveal radius (tiles) — small, so torches matter
 const RECOMPUTE_DT := 0.08
 
 var _player

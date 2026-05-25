@@ -171,8 +171,9 @@ func _process(dt: float) -> void:
 	var heat_t := clampf((1.0 if near_lava else 0.0) + (0.6 if underworld else 0.0), 0.0, 1.0)
 	var water_t := 1.0 if submerged else 0.0
 	var rays_t := clampf(day_light - 0.2, 0.0, 1.0) * (1.0 - cave) * (1.0 - _rain * 0.85)
-	# No surface night fog (it read as an ugly grey haze); fog is cave-only now.
-	var fog_t := clampf(cave * 1.1, 0.0, 1.0)
+	# Fog fully disabled: the underground haze read as an ugly grey murk and added nothing
+	# (the user asked to remove it). Darkness is carried by DarknessOverlay, not fog.
+	var fog_t := 0.0
 
 	_heat  = move_toward(_heat, heat_t, dt * 2.0)
 	_water = move_toward(_water, water_t, dt * 3.0)
