@@ -15,6 +15,16 @@ const GRAVITY := 700.0
 const FLY_HOVER_RADIUS := 24.0
 const FLY_SEP_WEIGHT    := 0.4
 
+# --- ADDED: line-of-sight aggro ---
+# An enemy only chases when the player is within DETECT_RANGE *and* it has a clear
+# line of sight (no solid block between the two centres). LOS_GRACE keeps the chase
+# alive briefly after sight is lost (so it doesn't stutter when LOS flickers behind a
+# pillar / the player ducks a corner — it pursues the last-known direction for a beat,
+# then gives up). LOS_STEP is the raycast sample stride (~half a block).
+const DETECT_RANGE := 320.0   # ~20 blocks; beyond this it never notices the player
+const LOS_GRACE    := 0.8     # seconds of pursuit after sight is lost
+const LOS_STEP     := 8.0     # Blocks.BLOCK_SIZE * 0.5 — raycast sampling stride
+
 var kind     : String = "slime"
 var hp       : int = 30
 var max_hp   : int = 30
@@ -27,6 +37,12 @@ var h        : int = 12
 
 var _player
 var _mgr               # EnemyManager
+var _cm                # cached chunk manager (from _mgr) for line-of-sight block reads
+# --- ADDED: line-of-sight aggro state ---
+var _aggro      : bool  = false      # actively chasing (in range + has/recently-had LOS)
+var _has_los    : bool  = false      # clear sight to the player THIS frame (vs. grace pursuit)
+var _seen_timer : float = 0.0        # counts down from LOS_GRACE; >0 means "seen recently"
+var _last_seen_dir : float = 1.0     # last-known horizontal direction to the player
 var _flash   : float = 0.0
 var _hit_cd  : float = 0.0   # contact-damage cooldown
 var _hitstun : float = 0.0   # staggered after a hit — AI doesn't steer, so knockback carries
@@ -180,16 +196,23 @@ func _physics_process(dt: float) -> void:
 
 	if _player == null and _mgr:
 		_player = _mgr.player
+	if _cm == null and _mgr:
+		_cm = _mgr.chunk_manager   # cache the world-block source for line-of-sight checks
 	# is_instance_valid (not just == null) so a FREED player reference (e.g. the world
 	# subtree torn down on "back to menu") can't slip through to _player.is_dead and error.
 	var player_ok: bool = is_instance_valid(_player) and not _player.is_dead
+
+	# Line-of-sight aggro: decide whether we're actively chasing this frame. When the
+	# player is out of range / behind a wall (past the grace window) _aggro is false and
+	# the movement branches below idle/slow instead of homing through the terrain.
+	_update_aggro(dt, player_ok)
 
 	if _hitstun > 0.0:
 		# Staggered: don't steer — let the hit's knockback actually fling it back
 		# (gravity still pulls grounded enemies down). This is what makes a hit land.
 		if not flies:
 			velocity.y += GRAVITY * dt
-	elif player_ok:
+	elif player_ok and _aggro:
 		if ranged:
 			velocity.y += GRAVITY * dt
 			var dxp: float = _player.global_position.x - global_position.x
@@ -206,17 +229,24 @@ func _physics_process(dt: float) -> void:
 				velocity.y = -240.0
 			_handle_shoot(dt)
 		elif flies:
-			# Home toward the player, but EASE the speed down inside a small hover
-			# radius so we settle next to them instead of flying at full speed THROUGH
-			# the target and snapping back every frame (that overshoot, fighting with the
-			# separation nudge, was the jitter/seizure). Outside the radius: full speed.
-			var dir: Vector2 = _player.global_position - global_position
-			var fdist: float = dir.length()
-			if fdist > 0.001:
-				var ramp: float = clampf(fdist / FLY_HOVER_RADIUS, 0.0, 1.0)
-				velocity = (dir / fdist) * speed * ramp
+			if not _has_los:
+				# Grace pursuit (just lost sight): coast in the last-seen direction and
+				# ease the vertical drift out, instead of re-homing on the hidden target
+				# and flying into the wall it slipped behind.
+				velocity.x = _last_seen_dir * speed
+				velocity.y = move_toward(velocity.y, 0.0, speed * dt)
 			else:
-				velocity = Vector2.ZERO
+				# Home toward the player, but EASE the speed down inside a small hover
+				# radius so we settle next to them instead of flying at full speed THROUGH
+				# the target and snapping back every frame (that overshoot, fighting with the
+				# separation nudge, was the jitter/seizure). Outside the radius: full speed.
+				var dir: Vector2 = _player.global_position - global_position
+				var fdist: float = dir.length()
+				if fdist > 0.001:
+					var ramp: float = clampf(fdist / FLY_HOVER_RADIUS, 0.0, 1.0)
+					velocity = (dir / fdist) * speed * ramp
+				else:
+					velocity = Vector2.ZERO
 		else:
 			velocity.y += GRAVITY * dt
 			var dxp2: float = _player.global_position.x - global_position.x
@@ -230,6 +260,11 @@ func _physics_process(dt: float) -> void:
 			# parks us on the edge above and we never come down to attack).
 			if charges and _charge_handle(dxp2, dyp2, dt):
 				pass
+			elif not _has_los:
+				# Grace pursuit (just lost sight): keep walking toward the LAST-KNOWN
+				# direction rather than steering by the now-hidden live position, so it
+				# doesn't curve through the wall — it presses on the way it last saw them.
+				velocity.x = _last_seen_dir * speed
 			elif absf(dxp2) > 13.0 or dyp2 > 20.0:
 				velocity.x = signf(dxp2) * speed
 			else:
@@ -238,8 +273,13 @@ func _physics_process(dt: float) -> void:
 			if is_on_floor() and (is_on_wall() or _player.global_position.y < global_position.y - 10):
 				velocity.y = -260.0
 	else:
+		# Idle: not chasing (no target, or the player is out of range / behind a wall past
+		# the grace window). Grounded enemies fall and ease to a halt; flyers ease BOTH axes
+		# to a gentle hover instead of homing through terrain or drifting off on stale velocity.
 		if not flies:
 			velocity.y += GRAVITY * dt
+		else:
+			velocity.y = move_toward(velocity.y, 0.0, speed * dt)
 		velocity.x = move_toward(velocity.x, 0.0, speed * dt)
 
 	# Spread out: nudge away from enemies crowding the same spot so they fan out around
@@ -262,6 +302,61 @@ func _physics_process(dt: float) -> void:
 	if _use_sprite:
 		_update_enemy_sprite()
 	queue_redraw()
+
+
+## True if no solid block sits between this enemy's centre and the player's centre.
+## Steps along the line in ~half-block increments and samples the chunk manager; the
+## first solid cell blocks sight. With no chunk manager (shouldn't happen post-setup)
+## we fall back to "can see" so behaviour is never WORSE than the old wallhack. Unloaded
+## chunks read as AIR (get_block returns Blocks.AIR), which is fine — there's no wall there.
+func _has_los_to_player() -> bool:
+	if not is_instance_valid(_player):
+		return false
+	if _cm == null:
+		return true
+	var from: Vector2 = global_position
+	var to: Vector2 = _player.global_position
+	var seg: Vector2 = to - from
+	var dist: float = seg.length()
+	if dist <= LOS_STEP:
+		return true                              # essentially on top of us — trivially visible
+	var steps: int = int(ceil(dist / LOS_STEP))
+	var inv: float = 1.0 / float(steps)
+	# Sample interior points only (skip endpoints): the enemy's own cell and the player's
+	# cell don't count as occluders, so standing on/near a solid floor never blinds it.
+	for i: int in range(1, steps):
+		var p: Vector2 = from + seg * (float(i) * inv)
+		var bx: int = floori(p.x / Blocks.BLOCK_SIZE)
+		var by: int = floori(p.y / Blocks.BLOCK_SIZE)
+		var b: int = _cm.get_block(bx, by)
+		if Blocks.is_solid(b):
+			return false
+	return true
+
+
+## Decides whether the enemy is actively chasing this frame (sets _aggro). Aggro turns ON
+## when the player is within DETECT_RANGE and currently visible; once on, a LOS_GRACE timer
+## keeps it on through brief sight losses (pursuing _last_seen_dir), then it drops. A charger
+## mid telegraph→dash stays aggroed so its lunge always finishes once committed.
+func _update_aggro(dt: float, player_ok: bool) -> void:
+	_seen_timer = maxf(0.0, _seen_timer - dt)
+	if not player_ok:
+		_aggro = false
+		_seen_timer = 0.0
+		return
+	var dist: float = global_position.distance_to(_player.global_position)
+	_has_los = dist <= DETECT_RANGE and _has_los_to_player()
+	if _has_los:
+		_seen_timer = LOS_GRACE                  # refresh the grace window every frame we see them
+		var dxp: float = _player.global_position.x - global_position.x
+		if absf(dxp) > 0.5:
+			_last_seen_dir = signf(dxp)
+	# Aggro persists while we can see them OR within the grace window after losing sight.
+	_aggro = _seen_timer > 0.0
+	# A charger that has already committed (winding up or dashing) must keep aggro so the
+	# state machine isn't cut off mid-lunge if LOS flickers behind a wall during the dash.
+	if charges and (_windup_t > 0.0 or _dash_t > 0.0):
+		_aggro = true
 
 
 ## A small horizontal steer away from enemies crowding the same spot (so a pack fans out

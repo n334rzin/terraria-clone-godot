@@ -11,8 +11,8 @@ extends Node
 # local value here made night events fire on a different cycle than the visible
 # day/night (it could be visually noon while a night horde triggered).
 const DAY_DURATION := Lighting.DAY_DURATION
-const METEOR_MIN := 100.0
-const METEOR_MAX := 170.0
+const METEOR_MIN := 600.0
+const METEOR_MAX := 1200.0
 
 var chunk_manager
 var player
@@ -73,7 +73,7 @@ func setup(cm, plyr, gen: WorldGenerator, em, dm) -> void:
 
 
 func _ready() -> void:
-	_meteor_t = randf_range(60.0, 120.0)
+	_meteor_t = randf_range(480.0, 720.0)
 	_weather_t = randf_range(WEATHER_CLEAR_MIN, WEATHER_CLEAR_MAX)   # start clear; first rain later
 	_biome_wx_check = randf_range(BIOME_WX_CHECK, BIOME_WX_CHECK * 2.0)   # first biome-weather roll later
 

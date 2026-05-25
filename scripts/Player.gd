@@ -58,6 +58,8 @@ var _mana_accum : float = 0.0   # fractional mana regen accumulator
 const MAX_OXYGEN     := 9.0     # seconds of air
 const OXY_REFILL     := 3.0     # refills ~3x faster than it drains
 const DROWN_INTERVAL := 1.0     # seconds between drowning ticks
+# --- ADDED: survival --- standing/swimming in water slowly rehydrates you.
+const DRINK_RATE     := 12.0    # thirst restored per second while submerged
 var oxygen   : float = MAX_OXYGEN
 var _drown_t : float = 0.0
 # --- ADDED: Combat & Classes wave ---
@@ -398,6 +400,7 @@ func _physics_process(delta: float) -> void:
 	_update_oxygen(delta)
 	_check_lava(delta)
 	_check_suffocate(delta)
+	_check_survival(delta)   # --- ADDED: survival --- starve/dehydrate DoT
 	# While the grappling hook is reeling/hanging it owns velocity; skip the
 	# normal gravity + ground movement so the rope can pull the player freely.
 	if grappling:
@@ -503,6 +506,8 @@ func _update_oxygen(delta: float) -> void:
 	var hy := floori(global_position.y / Blocks.BLOCK_SIZE)   # head cell (origin = top-left)
 	if _chunk_manager.get_block(hx, hy) == Blocks.WATER:
 		oxygen = maxf(0.0, oxygen - delta)
+		# --- ADDED: survival --- being in the water rehydrates you (drink while submerged).
+		Survival.drink(delta * DRINK_RATE)
 		if oxygen <= 0.0:
 			_drown_t -= delta
 			if _drown_t <= 0.0:
@@ -563,6 +568,27 @@ func _check_suffocate(delta: float) -> void:
 			take_damage_raw(maxi(4, int(round(float(effective_max_hp()) * 0.05))))
 	else:
 		_suffocate_t = 0.0
+
+
+# --- ADDED: survival ──────────────────────────────────────────────────────────
+# An empty stomach or empty water meter slowly chips at your HP — gentle (≈1 HP
+# every ~3s, never below 1 HP so it can't directly kill you), enough to make food
+# and water matter without being punishing. Reuses the raw-damage plumbing.
+var _starve_t : float = 0.0
+const STARVE_TICK := 3.0
+
+func _check_survival(delta: float) -> void:
+	if is_dead:
+		return
+	if not (Survival.is_starving() or Survival.is_dehydrated()):
+		_starve_t = 0.0
+		return
+	_starve_t -= delta
+	if _starve_t <= 0.0:
+		_starve_t = STARVE_TICK
+		# Never instakill: only tick while we have HP to spare.
+		if hp > 1:
+			take_damage_raw(1)
 
 
 # --- ADDED: gamefeel (water) ──────────────────────────────────────────────────
@@ -806,13 +832,29 @@ func _use_selected_consumable() -> void:
 
 	if d.get("type", "") != Items.TYPE_CONSUMABLE:
 		return
+	# --- ADDED: survival --- foods feed hunger/thirst (and still heal). They may be
+	# eaten even at full HP as long as a survival meter has room, so you can top up
+	# food/water without being hurt. Pure heal items (potions) keep the old rule.
+	var is_food: bool = Survival.FOOD.has(id)
 	if d.has("heal"):
-		if hp >= effective_max_hp():
-			Events.toast.emit("Vida já está cheia", Color("#cccccc"))
-			return
-		heal(int(d["heal"]))
-		inventory.consume_slot(inventory.selected)
-		Events.toast.emit("+%d HP" % int(d["heal"]), Color("#66ff88"))
+		var hp_full: bool = hp >= effective_max_hp()
+		if is_food:
+			var meters_full: bool = Survival.hunger >= Survival.MAXV and Survival.thirst >= Survival.MAXV
+			if hp_full and meters_full:
+				Events.toast.emit("Você está saciado", Color("#cccccc"))
+				return
+			if not hp_full:
+				heal(int(d["heal"]))
+			Survival.eat(id)
+			inventory.consume_slot(inventory.selected)
+			Events.toast.emit(Items.item_name(id), Color("#ffb066"))
+		else:
+			if hp_full:
+				Events.toast.emit("Vida já está cheia", Color("#cccccc"))
+				return
+			heal(int(d["heal"]))
+			inventory.consume_slot(inventory.selected)
+			Events.toast.emit("+%d HP" % int(d["heal"]), Color("#66ff88"))
 	elif d.has("buff_id") and buffs:
 		buffs.apply(d["buff_id"])
 		inventory.consume_slot(inventory.selected)
@@ -907,6 +949,10 @@ func _update_cozy_fire(delta: float) -> void:
 ## fractionally so small per-frame amounts aren't lost to integer rounding.
 func _passive_regen(delta: float) -> void:
 	if is_dead or equipment == null:
+		return
+	# --- ADDED: survival --- no passive healing on an empty stomach.
+	if Survival.is_starving():
+		_regen_accum = 0.0
 		return
 	var rate := equipment.regen_bonus()
 	if rate <= 0.0 or hp >= effective_max_hp():

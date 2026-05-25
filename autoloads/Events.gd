@@ -14,6 +14,9 @@ signal player_hp_changed(current: int, maximum: int)
 # --- ADDED: progression --- mana resource changes (current, max)
 signal mana_changed(current: int, maximum: int)
 signal oxygen_changed(current: float, maximum: float)   # breath underwater
+# --- ADDED: survival --- hunger + thirst meters (current, max); driven by Survival.
+signal hunger_changed(current: float, maximum: float)
+signal thirst_changed(current: float, maximum: float)
 signal player_died
 signal player_depth_changed(depth_blocks: int)
 signal player_jumped

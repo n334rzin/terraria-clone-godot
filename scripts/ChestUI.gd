@@ -19,6 +19,11 @@ var _inv_grid   : GridContainer
 var _open_pos   : Vector2i = Vector2i(-99999, -99999)
 var _is_open    : bool = false
 
+# Hover tooltip that follows the mouse and shows the item's name (in rarity color)
+# + count. Mirrors InventoryUI's tooltip so the two panels feel consistent.
+var _tip_panel  : PanelContainer
+var _tip_box    : VBoxContainer
+
 
 func setup(player, cm, inv: Inventory, storage: ChestStorage) -> void:
 	_player = player
@@ -92,6 +97,7 @@ func _open(pos: Vector2i) -> void:
 func _close() -> void:
 	_is_open = false
 	_root.visible = false
+	_hide_tooltip()
 	Events.set_modal(self, false)
 
 
@@ -152,6 +158,79 @@ func _build() -> void:
 	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.45))
 	vb.add_child(hint)
 
+	_build_tooltip()
+
+
+# ── Hover tooltip ───────────────────────────────────────────────────────────
+# A small panel that follows the cursor and names the hovered item. Built once;
+# MOUSE_FILTER_IGNORE everywhere so it never eats slot clicks. Added to _root
+# last so it draws above the grids. Visual style mirrors InventoryUI's tooltip.
+
+func _build_tooltip() -> void:
+	_tip_panel = PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.05, 0.05, 0.04, 0.97)
+	st.set_corner_radius_all(8)
+	st.set_border_width_all(2)
+	st.border_color = Color(0.8, 0.6, 0.3, 0.7)
+	st.set_content_margin_all(10)
+	st.shadow_color = Color(0, 0, 0, 0.6)
+	st.shadow_size = 8
+	_tip_panel.add_theme_stylebox_override("panel", st)
+	_tip_panel.custom_minimum_size = Vector2(150, 0)
+	_tip_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tip_panel.visible = false
+	_tip_panel.z_index = 100
+	_root.add_child(_tip_panel)
+
+	_tip_box = VBoxContainer.new()
+	_tip_box.add_theme_constant_override("separation", 2)
+	_tip_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tip_panel.add_child(_tip_box)
+
+
+func _tip_line(text: String, size: int, color: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(140, 0)
+	return l
+
+
+func _show_tooltip(item_id: String, at: Vector2, count: int = 0) -> void:
+	if item_id == "" or _tip_panel == null:
+		_hide_tooltip()
+		return
+	for c in _tip_box.get_children():
+		c.queue_free()
+	# Name in rarity color (matches InventoryUI), plus a count line when stacked.
+	_tip_box.add_child(_tip_line(Items.item_name(item_id), 15, Items.rarity_color(item_id)))
+	if count > 1:
+		_tip_box.add_child(_tip_line("x%d" % count, 12, Color(1, 1, 1, 0.65)))
+	_tip_panel.visible = true
+	_position_tooltip(at)
+
+
+## Place the tooltip near the cursor, clamped to stay on-screen.
+func _position_tooltip(at: Vector2) -> void:
+	if _tip_panel == null or not _tip_panel.visible:
+		return
+	_tip_panel.reset_size()
+	var vp := _root.size
+	var sz := _tip_panel.get_combined_minimum_size()
+	var pos := at + Vector2(18, 12)
+	pos.x = clampf(pos.x, 0.0, maxf(0.0, vp.x - sz.x - 4.0))
+	pos.y = clampf(pos.y, 0.0, maxf(0.0, vp.y - sz.y - 4.0))
+	_tip_panel.position = pos
+
+
+func _hide_tooltip() -> void:
+	if _tip_panel:
+		_tip_panel.visible = false
+
 
 func _heading(text: String) -> Label:
 	var l := Label.new()
@@ -162,6 +241,9 @@ func _heading(text: String) -> Label:
 
 
 func _refresh() -> void:
+	# Slots are freed & rebuilt below; drop any lingering hover tooltip so it can't
+	# point at a button that no longer exists.
+	_hide_tooltip()
 	for c in _chest_grid.get_children():
 		c.queue_free()
 	for c in _inv_grid.get_children():
@@ -202,6 +284,13 @@ func _slot_button(slot: Dictionary, cb: Callable) -> Button:
 			c.position = Vector2(-14, -16)
 			c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			b.add_child(c)
+		# Hover → name tooltip following the cursor. The handlers only READ the
+		# motion event (never set_input_as_handled), so clicks still reach pressed.
+		b.mouse_entered.connect(func(): _show_tooltip(id, b.get_global_mouse_position(), cnt))
+		b.mouse_exited.connect(_hide_tooltip)
+		b.gui_input.connect(func(e: InputEvent):
+			if e is InputEventMouseMotion:
+				_position_tooltip(b.get_global_mouse_position()))
 	b.pressed.connect(cb)
 	return b
 

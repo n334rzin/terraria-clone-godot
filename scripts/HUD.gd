@@ -22,6 +22,11 @@ const C_MANA_HI := Color("#5aa6ff")
 const C_MANA_LO := Color("#2452b8")
 const C_XP_HI   := Color("#ffe566")
 const C_XP_LO   := Color("#c79a18")
+# --- ADDED: survival --- hunger = warm orange/brown, thirst = blue.
+const C_FOOD_HI := Color("#ffae52")
+const C_FOOD_LO := Color("#9a531a")
+const C_WATER_HI := Color("#52b4ff")
+const C_WATER_LO := Color("#1f5aa8")
 const C_PANEL   := Color(0.05, 0.07, 0.11, 0.72)
 const C_GOLD    := Color("#ffe566")
 # Core-9 cyan accent — the signature color threaded through the whole HUD.
@@ -53,6 +58,11 @@ var _hp_label    : Label
 var _mana_bar    : ProgressBar   # --- ADDED: progression ---
 var _mana_label  : Label
 var _oxygen_bar  : ProgressBar   # breath underwater (hidden when full)
+# --- ADDED: survival --- hunger + thirst meters
+var _hunger_bar   : ProgressBar
+var _hunger_label : Label
+var _thirst_bar   : ProgressBar
+var _thirst_label : Label
 var _zone_label : Label
 var _depth_label : Label
 var _fps_label   : Label
@@ -208,6 +218,47 @@ func _build_stat_panel() -> void:
 	_style_bar(_oxygen_bar, Color("#7fe0ff"), Color("#1f5a78"))
 	_oxygen_bar.visible = false
 	container.add_child(_oxygen_bar)
+
+	# --- ADDED: survival --- hunger + thirst sit side-by-side under the vitals so the
+	# two needs read as a paired "survival" cluster (warm food / cool water). Each is a
+	# compact labelled bar matching the framed HP/MP language above.
+	var sep := HSeparator.new()
+	var sep_st := StyleBoxFlat.new()
+	sep_st.bg_color = Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.16)
+	sep_st.content_margin_top = 2
+	sep_st.content_margin_bottom = 2
+	sep.add_theme_stylebox_override("separator", sep_st)
+	container.add_child(sep)
+
+	var needs := HBoxContainer.new()
+	needs.add_theme_constant_override("separation", 10)
+	container.add_child(needs)
+
+	var food_col := VBoxContainer.new()
+	food_col.add_theme_constant_override("separation", 2)
+	needs.add_child(food_col)
+	_hunger_label = _stat_label("Fome  100%", 15, Color("#ffd9ad"))
+	food_col.add_child(_hunger_label)
+	_hunger_bar = ProgressBar.new()
+	_hunger_bar.custom_minimum_size = Vector2((BAR_WIDTH - 10) * 0.5, 12)
+	_hunger_bar.min_value = 0.0
+	_hunger_bar.max_value = 100.0
+	_hunger_bar.value     = 100.0
+	_style_bar(_hunger_bar, C_FOOD_HI, C_FOOD_LO)
+	food_col.add_child(_hunger_bar)
+
+	var water_col := VBoxContainer.new()
+	water_col.add_theme_constant_override("separation", 2)
+	needs.add_child(water_col)
+	_thirst_label = _stat_label("Sede  100%", 15, Color("#b9defb"))
+	water_col.add_child(_thirst_label)
+	_thirst_bar = ProgressBar.new()
+	_thirst_bar.custom_minimum_size = Vector2((BAR_WIDTH - 10) * 0.5, 12)
+	_thirst_bar.min_value = 0.0
+	_thirst_bar.max_value = 100.0
+	_thirst_bar.value     = 100.0
+	_style_bar(_thirst_bar, C_WATER_HI, C_WATER_LO)
+	water_col.add_child(_thirst_bar)
 
 	_buffs_box = HBoxContainer.new()
 	_buffs_box.add_theme_constant_override("separation", 4)
@@ -420,6 +471,8 @@ func _connect_events() -> void:
 	Events.player_hp_changed.connect(_on_hp_changed)
 	Events.mana_changed.connect(_on_mana_changed)   # --- ADDED: progression ---
 	Events.oxygen_changed.connect(_on_oxygen_changed)
+	Events.hunger_changed.connect(_on_hunger_changed)   # --- ADDED: survival ---
+	Events.thirst_changed.connect(_on_thirst_changed)   # --- ADDED: survival ---
 	Events.player_depth_changed.connect(_on_depth_changed)
 	Events.inventory_changed.connect(_refresh_hotbar)
 	Events.selected_slot_changed.connect(func(_i): _refresh_hotbar(); _pop_item_name())
@@ -535,6 +588,32 @@ func _on_oxygen_changed(current: float, maximum: float) -> void:
 	_oxygen_bar.max_value = maximum
 	_oxygen_bar.value = current
 	_oxygen_bar.visible = current < maximum - 0.05
+
+
+# --- ADDED: survival ─────────────────────────────────────────────────────────
+## Hunger meter: smooth fill + percentage readout. The label flashes a warning tint
+## when the stomach is nearly empty (so the looming starvation DoT is legible).
+func _on_hunger_changed(current: float, maximum: float) -> void:
+	if _hunger_bar == null:
+		return
+	_hunger_bar.max_value = maximum
+	create_tween().tween_property(_hunger_bar, "value", current, 0.25)
+	var pct: int = 0 if maximum <= 0.0 else int(round(current / maximum * 100.0))
+	_hunger_label.text = "Fome  %d%%" % pct
+	_hunger_label.add_theme_color_override("font_color",
+		Color("#ff7a52") if current <= maximum * 0.20 else Color("#ffd9ad"))
+
+
+## Thirst meter: mirror of hunger, in the cool water palette.
+func _on_thirst_changed(current: float, maximum: float) -> void:
+	if _thirst_bar == null:
+		return
+	_thirst_bar.max_value = maximum
+	create_tween().tween_property(_thirst_bar, "value", current, 0.25)
+	var pct: int = 0 if maximum <= 0.0 else int(round(current / maximum * 100.0))
+	_thirst_label.text = "Sede  %d%%" % pct
+	_thirst_label.add_theme_color_override("font_color",
+		Color("#ff7a52") if current <= maximum * 0.20 else Color("#b9defb"))
 
 
 func _on_depth_changed(depth_blocks: int) -> void:

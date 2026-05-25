@@ -246,9 +246,45 @@ func _update_combat_state() -> void:
 	limit_sq *= limit_sq
 	var danger := false
 	for e in get_tree().get_nodes_in_group("enemies"):
-		if is_instance_valid(e) and e.global_position.distance_squared_to(player.global_position) <= limit_sq:
-			danger = true
-			break
+		if not is_instance_valid(e):
+			continue
+		# In range AND actually visible: a hostile lurking behind a wall shouldn't trip the
+		# combat soundtrack. The range check runs first (cheap) so the LOS raycast only fires
+		# for the few enemies already close. Passive critters share the group but never count.
+		if e.is_in_group("animals"):
+			continue
+		if e.global_position.distance_squared_to(player.global_position) > limit_sq:
+			continue
+		if not _has_los_to(e.global_position):
+			continue
+		danger = true
+		break
 	if danger != _combat_active:
 		_combat_active = danger
 		Events.combat_state_changed.emit(danger)
+
+
+## True if no solid block sits between the player's centre and `target` (a world-pixel
+## position). Mirrors Enemy._has_los_to_player: steps the segment in ~half-block strides and
+## samples the chunk manager; the first solid interior cell blocks sight. No chunk manager →
+## treat as visible (never worse than the old proximity-only check). Used so the combat-music
+## proximity (and any future LOS need here) ignores hostiles hiding behind terrain.
+func _has_los_to(target: Vector2) -> bool:
+	if chunk_manager == null or not is_instance_valid(player):
+		return true
+	var from: Vector2 = player.global_position
+	var seg: Vector2 = target - from
+	var dist: float = seg.length()
+	var step: float = Blocks.BLOCK_SIZE * 0.5
+	if dist <= step:
+		return true
+	var steps: int = int(ceil(dist / step))
+	var inv: float = 1.0 / float(steps)
+	for i: int in range(1, steps):
+		var p: Vector2 = from + seg * (float(i) * inv)
+		var b: int = chunk_manager.get_block(
+			floori(p.x / Blocks.BLOCK_SIZE),
+			floori(p.y / Blocks.BLOCK_SIZE))
+		if Blocks.is_solid(b):
+			return false
+	return true
