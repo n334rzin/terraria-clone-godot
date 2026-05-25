@@ -3069,7 +3069,8 @@ func _run_swing(args: Array) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	var progs := [0.0, 0.35, 0.7, 1.0]
 	for i in range(progs.size()):
-		p._attack_t = 0.3 * (1.0 - float(progs[i]))
+		p._attack_t = 0.3                 # keep the swing "active" (gates the weapon)
+		p._swing_phase = float(progs[i])  # the anim now reads this free-running phase
 		p._update_sprite()
 		await get_tree().process_frame
 		await get_tree().process_frame

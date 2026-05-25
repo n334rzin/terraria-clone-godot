@@ -93,11 +93,17 @@ var _dash_cd     : float = 0.0
 var _anim_t      : float = 0.0
 var _walk        : float = 0.0   # 0 = idle, 1 = walking (smoothed)
 var _attack_t    : float = 0.0   # >0 while mining/attacking (drives attack anim)
+# Free-running 0→1 swing progress that ADVANCES every frame while attacking and
+# wraps, so a continuous action (holding to mine) keeps chopping instead of freezing
+# on one frame. _attack_t is pinned at 0.3 each frame while mining, so it can't drive
+# the animation by itself — this can.
+var _swing_phase : float = 0.0
 # --- ADDED: audio extras --- footstep cadence timer + cached roof-shelter state.
 var _step_t        : float = 0.0
 var _audio_sheltered : bool = false
 const INVULN_TIME := 0.5
 const ATTACK_REACH := 30.0
+const SWING_DUR := 0.3   # seconds for one full wind-up→strike→chop cycle
 
 # ── Visual constants ──────────────────────────────────────────────────────────
 const W := 12
@@ -400,6 +406,7 @@ func _physics_process(delta: float) -> void:
 		_update_depth()
 		_anim_t += delta
 		_attack_t = max(0.0, _attack_t - delta)
+		_advance_swing(delta)
 		_walk = move_toward(_walk, 0.0, delta * 8.0)
 		_update_sprite()
 		queue_redraw()
@@ -448,6 +455,7 @@ func _physics_process(delta: float) -> void:
 
 	_anim_t += delta
 	_attack_t = max(0.0, _attack_t - delta)
+	_advance_swing(delta)
 	var moving := absf(velocity.x) > 8.0 and is_on_floor()
 	_walk = move_toward(_walk, 1.0 if moving else 0.0, delta * 8.0)
 	_tick_audio_env(delta, moving)
@@ -585,6 +593,16 @@ func _apply_water(delta: float) -> void:
 		velocity.y = move_toward(velocity.y, -WATER_SWIM_UP, 700.0 * delta)
 
 
+## Advances the free-running swing phase while an attack/mine is active so the chop
+## keeps cycling (holding to mine = repeated chops) instead of freezing on one frame;
+## resets to neutral when idle.
+func _advance_swing(delta: float) -> void:
+	if _attack_t > 0.0:
+		_swing_phase = fmod(_swing_phase + delta / SWING_DUR, 1.0)
+	else:
+		_swing_phase = 0.0
+
+
 func _update_sprite() -> void:
 	if not _use_sprite:
 		return
@@ -601,8 +619,7 @@ func _update_sprite() -> void:
 	# Sync the body's chop to the same swing progress that drives the held weapon, so
 	# arm and weapon move as one (no looping/flickering). 3 frames: wind-up→strike→chop.
 	if anim == "attack":
-		var prog := clampf(1.0 - _attack_t / 0.3, 0.0, 1.0)
-		_sprite.frame = clampi(int(prog * 3.0), 0, 2)
+		_sprite.frame = clampi(int(_swing_phase * 3.0), 0, 2)
 
 	_sprite.flip_h = _facing < 0
 	var bob := sin(_anim_t * 3.0) * (1.0 - _walk) * 0.4   # gentle idle breathing
@@ -659,7 +676,7 @@ func _update_held() -> void:
 	var is_tool: bool = d.get("tool_kind", "") != "" or d.get("type", "") == Items.TYPE_WEAPON
 	var ang_r: float
 	if is_tool and _attack_t > 0.0:
-		var prog := clampf(1.0 - _attack_t / 0.3, 0.0, 1.0)
+		var prog := _swing_phase
 		prog = prog * prog * (3.0 - 2.0 * prog)      # smoothstep → smoother arc
 		ang_r = lerpf(-1.35, 1.1, prog)              # over-the-shoulder → forward chop
 		# Glue the grip to HeroRonin's ACTUAL hand as it moves through wind-up →
