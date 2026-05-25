@@ -92,6 +92,10 @@ signal corrupt_moon_changed(active: bool)
 signal biome_weather_changed(kind: String)
 # --- ADDED: fishing --- the player USEd a fishing rod; the Fishing node casts or reels.
 signal fishing_cast()
+# --- ADDED: audio extras --- a footstep on the given block id (material-flavoured SFX);
+# and whether the player is sheltered under a roof (switches rain to a muffled on-roof patter).
+signal player_footstep(block_id: int)
+signal player_sheltered_changed(sheltered: bool)
 
 # ── Story choice ──────────────────────────────────────────────────────────────
 # --- ADDED: endgame binary-choice flow ---

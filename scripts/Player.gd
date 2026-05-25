@@ -92,6 +92,9 @@ var _dash_cd     : float = 0.0
 var _anim_t      : float = 0.0
 var _walk        : float = 0.0   # 0 = idle, 1 = walking (smoothed)
 var _attack_t    : float = 0.0   # >0 while mining/attacking (drives attack anim)
+# --- ADDED: audio extras --- footstep cadence timer + cached roof-shelter state.
+var _step_t        : float = 0.0
+var _audio_sheltered : bool = false
 const INVULN_TIME := 0.5
 const ATTACK_REACH := 30.0
 
@@ -414,8 +417,39 @@ func _physics_process(delta: float) -> void:
 	_attack_t = max(0.0, _attack_t - delta)
 	var moving := absf(velocity.x) > 8.0 and is_on_floor()
 	_walk = move_toward(_walk, 1.0 if moving else 0.0, delta * 8.0)
+	_tick_audio_env(delta, moving)
 	_update_sprite()
 	queue_redraw()
+
+
+## Drives the audio environment hooks: a material footstep on a steady cadence while
+## walking on the ground, and the roof-shelter state (a solid cell overhead) that
+## switches the rain ambient to its muffled on-roof patter. Emits only on change/beat.
+func _tick_audio_env(delta: float, moving: bool) -> void:
+	if _chunk_manager == null:
+		return
+	var pb := _player_block()
+	if moving:
+		_step_t -= delta
+		if _step_t <= 0.0:
+			_step_t = 0.32
+			var ground := Blocks.AIR
+			for dy in range(0, 4):
+				var b: int = _chunk_manager.get_block(pb.x, pb.y + dy)
+				if Blocks.is_solid(b):
+					ground = b
+					break
+			Events.player_footstep.emit(ground)
+	else:
+		_step_t = 0.0   # so the first step fires promptly when you start moving again
+	var shel := false
+	for dy in range(2, 9):
+		if Blocks.is_solid(_chunk_manager.get_block(pb.x, pb.y - dy)):
+			shel = true
+			break
+	if shel != _audio_sheltered:
+		_audio_sheltered = shel
+		Events.player_sheltered_changed.emit(shel)
 
 
 ## Breath: while the head cell is water, oxygen drains; once empty the player takes

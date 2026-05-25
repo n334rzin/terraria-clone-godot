@@ -57,6 +57,17 @@ var _cave_wet : float = 0.0
 var _wind_player : AudioStreamPlayer
 var _wind_vol : float = 0.0
 
+# --- ADDED: Fila 3 extras --- a held-breath silence before boss music (tension), a rain
+# bed that switches to a muffled on-roof patter when sheltered, and material footsteps.
+var _silence_t : float = 0.0           # >0 = force music silence (set on boss spawn)
+var _raining   : bool  = false
+var _sheltered : bool  = false         # player under a roof (rain muffles)
+var _rain_player : AudioStreamPlayer
+var _rain_vol  : float = 0.0
+var _rain_open : AudioStreamWAV        # crisp open-sky rain
+var _rain_roof : AudioStreamWAV        # muffled rain-on-roof patter
+var _rain_is_roof : bool = false       # which variant is currently loaded
+
 # Low-HP warning heartbeat (a soft pulsing sting while critically wounded).
 var _low_hp := false
 var _low_hp_t := 0.0
@@ -103,6 +114,15 @@ func _ready() -> void:
 	add_child(_wind_player)
 	_wind_player.play()
 
+	# --- ADDED: Fila 3 extras --- rain bed (open + muffled on-roof variants), driven by
+	# the weather + shelter state in _update_atmosphere.
+	_rain_open = _build_rain(false)
+	_rain_roof = _build_rain(true)
+	_rain_player = AudioStreamPlayer.new()
+	_rain_player.bus = "Music"
+	_rain_player.volume_db = -80.0
+	add_child(_rain_player)
+
 	set_process(true)
 
 
@@ -131,6 +151,20 @@ func _update_atmosphere(dt: float) -> void:
 	if _wind_player:
 		_wind_vol = move_toward(_wind_vol, 1.0 if (_in_game and not _underground) else 0.0, dt * 0.5)
 		_wind_player.volume_db = lerpf(-80.0, -25.0, _wind_vol)
+	# Tension silence countdown (set on a boss spawn → music holds its breath, then swells).
+	_silence_t = maxf(0.0, _silence_t - dt)
+	# Rain bed: audible while raining on the surface; swaps to a muffled on-roof patter
+	# when sheltered, fades out when it stops or you head underground.
+	if _rain_player:
+		var rain_on := _in_game and _raining and not _underground
+		if rain_on and (not _rain_player.playing or _sheltered != _rain_is_roof):
+			_rain_is_roof = _sheltered
+			_rain_player.stream = _rain_roof if _sheltered else _rain_open
+			_rain_player.play()
+		_rain_vol = move_toward(_rain_vol, 1.0 if rain_on else 0.0, dt * 0.8)
+		_rain_player.volume_db = lerpf(-80.0, (-27.0 if _rain_is_roof else -20.0), _rain_vol)
+		if not rain_on and _rain_vol <= 0.01 and _rain_player.playing:
+			_rain_player.stop()
 
 
 # ── Event wiring ──────────────────────────────────────────────────────────────
@@ -162,9 +196,14 @@ func _connect_events() -> void:
 	Events.player_hp_changed.connect(_on_hp)
 	Events.player_died.connect(func(): _play("death"); _low_hp = false; _stop_music())
 
-	# Bosses
-	Events.boss_spawned.connect(func(_n, _h): _play("boss"); _boss_active = true)
+	# Bosses — a deep roar + a held-breath SILENCE before the boss theme swells in (tension).
+	Events.boss_spawned.connect(func(_n, _h):
+		_play("boss"); _play("roar"); _boss_active = true; _silence_t = 2.2)
 	Events.boss_defeated.connect(func(_b): _play("win"); _boss_active = false)
+	# --- ADDED: Fila 3 extras --- material footsteps, rain weather + roof shelter.
+	Events.player_footstep.connect(func(id: int): _play(_step_sound_for(id)))
+	Events.weather_changed.connect(func(r: bool): _raining = r)
+	Events.player_sheltered_changed.connect(func(s: bool): _sheltered = s)
 	# Hardmode awakening — the big turn deserves the dramatic boss sting, not just the
 	# generic toast ding it shared before.
 	if Events.has_signal("hardmode_started"):
@@ -195,6 +234,19 @@ func _on_block_placed(_pos: Vector2i, _block_id: int) -> void:
 
 func _on_enemy_killed(_kind: String) -> void:
 	_play("enemy_die")
+
+
+## Pick a soft material-flavoured FOOTSTEP tap from the block underfoot.
+func _step_sound_for(block_id: int) -> String:
+	match block_id:
+		Blocks.WOOD, Blocks.TREE_TRUNK, Blocks.PLANK, Blocks.WORKBENCH, Blocks.CHEST, Blocks.DOOR_CLOSED:
+			return "step_wood"
+		Blocks.STONE, Blocks.DEEPSTONE, Blocks.OBSIDIAN, Blocks.COPPER_ORE, Blocks.IRON_ORE, \
+		Blocks.GOLD_ORE, Blocks.SILVER_ORE, Blocks.COAL, Blocks.HELLSTONE, Blocks.METAL_HULL, Blocks.FURNACE:
+			return "step_hard"
+		_:
+			# dirt/grass/sand/snow/ash + everything soft.
+			return "step_soft"
 
 
 ## Pick a material-flavoured mining sound from the broken block's id.
@@ -275,6 +327,10 @@ func _is_night() -> bool:
 ## Resolve the four inputs (in-game, boss, depth, day/night) into one track name.
 func _resolve_music() -> String:
 	if not _in_game:
+		return ""
+	# Tension: a held-breath silence (set on a boss spawn) overrides everything, so the
+	# music drops out for a beat before the boss theme swells back in.
+	if _silence_t > 0.0:
 		return ""
 	if _boss_active:
 		return "boss"
@@ -386,6 +442,12 @@ func _build_sfx() -> void:
 	_sfx["projectile"] = _tone(1400, 500, 0.10, 0.32, 0.15, 14.0, "saw")
 	# Low-HP heartbeat — a soft, low double-thud feel via a quick pitch dip.
 	_sfx["lowhp"]  = _tone(140, 80, 0.22, 0.45, 0.2, 7.0, "sine")
+	# --- ADDED: Fila 3 extras --- a deep, long monster ROAR (lower + longer than the boss
+	# sting) layered on a boss spawn, and soft material FOOTSTEP taps (quiet, varied).
+	_sfx["roar"]      = _tone(70, 38, 1.0, 0.70, 0.5, 2.2, "saw")
+	_sfx["step_soft"] = _variants(3, func(): return _tone(95, 72, 0.05, 0.20, 0.7, 30.0, "sine"))
+	_sfx["step_hard"] = _variants(3, func(): return _tone(150, 115, 0.045, 0.22, 0.35, 34.0, "sine"))
+	_sfx["step_wood"] = _variants(3, func(): return _tone(210, 150, 0.05, 0.20, 0.3, 30.0, "tri"))
 
 
 ## Build an array of N independently-synthesised variants from a generator callable.
@@ -454,6 +516,36 @@ func _build_wind() -> AudioStreamWAV:
 	var w := _wav(bytes, true, MSR)
 	w.loop_end = n - fade                                # loop over the crossfaded region
 	return w
+
+
+## A looping rain bed. `roof` = muffled on-roof patter (more low-pass, softer, sparser
+## droplet ticks); otherwise crisp open-sky rain. Tail crossfaded for a seamless loop.
+func _build_rain(roof: bool) -> AudioStreamWAV:
+	var dur := 5.0
+	var n := int(MSR * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var lp := 0.0
+	var lp_amt : float = 0.55 if roof else 0.22         # roof → heavier low-pass (muffled)
+	var amp : float = 0.5 if roof else 0.7
+	for i in range(n):
+		var white := randf() * 2.0 - 1.0
+		lp = lp * lp_amt + white * (1.0 - lp_amt)
+		var s : float = lp if roof else (white * 0.4 + lp * 0.6)   # open keeps some hiss
+		if randf() < (0.004 if roof else 0.010):                   # brighter droplet ticks
+			s += (randf() * 2.0 - 1.0) * (0.5 if roof else 0.9)
+		buf[i] = clampf(s * amp, -1.0, 1.0)
+	var fade := int(MSR * 0.4)
+	for i in range(fade):
+		var a := float(i) / float(fade)
+		buf[i] = buf[i] * a + buf[n - fade + i] * (1.0 - a)
+	var bytes := PackedByteArray()
+	bytes.resize(n * 2)
+	for i in range(n):
+		bytes.encode_s16(i * 2, int(clampf(buf[i], -1.0, 1.0) * 32767.0))
+	var rw := _wav(bytes, true, MSR)
+	rw.loop_end = n - fade
+	return rw
 
 
 ## A quick rising arpeggio (level-up / victory / coin stings).
