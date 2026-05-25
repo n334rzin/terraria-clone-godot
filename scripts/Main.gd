@@ -60,6 +60,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "heroes":
 		_run_heroes(args)
 		return
+	if args.size() > 0 and args[0] == "heroes2":
+		_run_heroes2(args)
+		return
 	if args.size() > 0 and args[0] == "recall":
 		_run_recall(args)
 		return
@@ -3015,6 +3018,61 @@ func _run_icons(args: Array) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	get_viewport().get_texture().get_image().save_png(dir + "/icons.png")
 	print("ICONS done abs=%s" % ProjectSettings.globalize_path(dir + "/icons.png"))
+	get_tree().quit()
+
+
+## HD-protagonist gallery — renders the refined higher-fidelity hero (HeroHD) in a
+## few flavours, with one NPC (HeroSprite) beside them so the distinct "finish" is
+## obvious. Run WITHOUT --headless: -- heroes2
+func _run_heroes2(args: Array) -> void:
+	var HHD = load("res://scripts/HeroHD.gd")
+	var HS = load("res://scripts/HeroSprite.gd")
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var bg := ColorRect.new()
+	bg.color = Color(0.11, 0.13, 0.17)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(bg)
+	var title := Label.new()
+	title.text = "HEROI (estilo proprio) vs NPC"
+	title.position = Vector2(40, 22)
+	title.add_theme_font_size_override("font_size", 24)
+	layer.add_child(title)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 26)
+	grid.position = Vector2(40, 70)
+	layer.add_child(grid)
+	# helper to add a labelled card
+	var add_card := func(tex: Texture2D, label_text: String, tall: int) -> void:
+		var cell := VBoxContainer.new()
+		cell.alignment = BoxContainer.ALIGNMENT_END
+		var tr := TextureRect.new()
+		tr.texture = tex
+		tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		tr.custom_minimum_size = Vector2(192, tall)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		cell.add_child(tr)
+		var lbl := Label.new()
+		lbl.text = label_text
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 16)
+		cell.add_child(lbl)
+		grid.add_child(cell)
+	var i := 1
+	for kit in HHD.kits():
+		add_card.call(HHD.texture(kit), "%d. %s" % [i, String(kit.get("label", kit.get("id", "")))], 300)
+		i += 1
+	# An NPC for contrast (bare-faced townsfolk look).
+	var npc_kit := { "face": true, "pack": false, "suit": Color(0.5, 0.32, 0.22), "scarf": Color(0.3, 0.5, 0.6) }
+	var npc_parts: Dictionary = HS.compose(npc_kit)
+	add_card.call(npc_parts["idle"], "NPC (comparacao)", 300)
+	await _settle(10)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/heroes2.png")
+	print("HEROES2 done abs=%s" % ProjectSettings.globalize_path(dir + "/heroes2.png"))
 	get_tree().quit()
 
 
