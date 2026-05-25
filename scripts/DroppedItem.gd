@@ -9,6 +9,8 @@ class_name DroppedItem
 extends Node2D
 
 const GRAVITY        := 600.0
+const WATER_RISE     := 70.0     # --- gamefeel --- buoyant rise speed toward the surface
+const WATER_ACCEL    := 500.0    # how fast the item eases to its in-water target velocity
 const FRICTION       := 0.86
 const MAGNET_RADIUS  := 56.0
 const MAGNET_FORCE   := 900.0
@@ -115,8 +117,23 @@ func _process(dt: float) -> void:
 			if _count_label: _count_label.text = str(count)
 
 	# ── Gravity + integration ──────────────────────────────────────────────────
+	# In water, items are buoyant: they rise to the surface and bob there instead of
+	# sinking (move_toward keeps it frame-rate independent, unlike a per-frame multiply).
+	var in_water := false
+	if _mgr and _mgr.chunk_manager:
+		var bs := Blocks.BLOCK_SIZE
+		in_water = _mgr.chunk_manager.get_block(
+			floori(global_position.x / bs), floori(global_position.y / bs)) == Blocks.WATER
 	if not magnetized:
-		_vy += GRAVITY * dt
+		if in_water:
+			var bs2 := Blocks.BLOCK_SIZE
+			var submerged: bool = _mgr.chunk_manager.get_block(
+				floori(global_position.x / bs2), floori((global_position.y - HALF - 2.0) / bs2)) == Blocks.WATER
+			var target_vy := (-WATER_RISE if submerged else 0.0)   # rise, then settle at surface
+			_vy = move_toward(_vy, target_vy, WATER_ACCEL * dt)
+			_vx = move_toward(_vx, 0.0, WATER_ACCEL * dt)
+		else:
+			_vy += GRAVITY * dt
 	var nx := global_position.x + _vx * dt
 	var ny := global_position.y + _vy * dt
 

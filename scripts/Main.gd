@@ -105,6 +105,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "grow":
 		_run_grow(args)
 		return
+	if args.size() > 0 and args[0] == "swim":
+		_run_swim(args)
+		return
 	if args.size() > 0 and args[0] == "lab":
 		_run_lab(args)
 		return
@@ -948,6 +951,100 @@ func _run_grow(args: Array) -> void:
 	print("GROW seed=%d spot=(%d,%d) planted=%s trunk=%d leaves=%d RESULT=%s abs=%s" % [
 		seed_v, col, surf - 1, str(planted), trunk, leaves, "PASS" if ok else "FAIL",
 		ProjectSettings.globalize_path(dir + "/grow_after.png")])
+	get_tree().quit()
+
+
+## Swim/buoyancy game-feel behavioural test: finds a deep water pool, drops the player in
+## (submerged) + an item at the bottom, waits real time, and asserts the buoyancy/current
+## (player drifts sideways + sinks slowly, doesn't free-fall) and that the item floats UP
+## toward the surface. Full-bright capture. Run WITHOUT --headless: -- swim [seed]
+func _run_swim(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs)
+	var surf := gen.get_surface_row(px)
+	# March downward (generating chunks) to find a column with >=4 stacked water cells.
+	var pool := Vector2i(-1, -1)   # the TOP water cell of the pool
+	var depth := 14
+	while depth < 240 and pool.x < 0:
+		player.global_position = Vector2(px * bs + 8, (surf + depth) * bs)
+		player.velocity = Vector2.ZERO
+		await _settle(18)
+		for by in range(surf + depth - 20, surf + depth + 70):
+			for dx in range(-48, 49):
+				var c := px + dx
+				if cm.get_block(c, by) == Blocks.WATER and cm.get_block(c, by - 1) != Blocks.WATER \
+						and cm.get_block(c, by + 3) == Blocks.WATER:
+					pool = Vector2i(c, by)
+					break
+			if pool.x >= 0:
+				break
+		depth += 60
+	if pool.x < 0:
+		print("WATER: no deep pool near column %d (seed %d)" % [px, seed_v])
+		get_tree().quit()
+		return
+	# Submerge the player one cell below the pool surface.
+	player.global_position = Vector2(pool.x * bs + 8, (pool.y + 1) * bs + 4)
+	player.velocity = Vector2.ZERO
+	await _settle(10)
+	var p0: Vector2 = player.global_position
+	# Phase 1 — player buoyancy/current: wait in REAL time (the uncapped harness would
+	# under-integrate a frame-count wait). No item yet, so the pickup magnet can't skew it.
+	await get_tree().create_timer(1.2).timeout
+	var p1: Vector2 = player.global_position
+	var drift := absf(p1.x - p0.x)
+	var sink := p1.y - p0.y
+	# Phase 2 — item buoyancy: park the player far above so its pickup magnet can't grab
+	# the item, then drop one at the pool bottom and watch it float up to the surface.
+	player.global_position = Vector2(pool.x * bs + 8, (pool.y - 34) * bs)
+	player.velocity = Vector2.ZERO
+	await _settle(6)
+	var drop_mgr = player._drop_manager
+	var item_y0 := 0.0
+	var item = null
+	if drop_mgr != null:
+		var bottom_y := pool.y
+		while cm.get_block(pool.x, bottom_y + 1) == Blocks.WATER:
+			bottom_y += 1
+		drop_mgr.spawn("wood", 1, Vector2(pool.x * bs + 8, bottom_y * bs + 6))
+		if drop_mgr.get_child_count() > 0:
+			item = drop_mgr.get_child(drop_mgr.get_child_count() - 1)
+			item_y0 = item.global_position.y
+	await get_tree().create_timer(1.5).timeout
+	var item_rise := 0.0
+	if item != null and is_instance_valid(item):
+		item_rise = item_y0 - item.global_position.y   # +ve = rose toward the surface
+	# Bring the player back beside the pool so the capture frames it (instant shot → the
+	# magnet won't have time to pull the floating item).
+	player.global_position = Vector2(pool.x * bs + 8, (pool.y - 2) * bs)
+	player.velocity = Vector2.ZERO
+	# Full-bright capture so the pool + floating item are visible.
+	if _world._lighting:
+		_world._lighting.set_process(false)
+		for ch in _world._lighting.get_children():
+			if ch is CanvasModulate:
+				ch.color = Color(1, 1, 1)
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.6, 2.6)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	await _settle(16)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/water.png")
+	# Gate on the two reliable signals (item floats up + player doesn't free-fall); drift
+	# depends on the pool's width/wall so it's reported, not asserted.
+	var ok := sink < 220.0 and item_rise > 6.0
+	print("WATER seed=%d pool=(%d,%d) drift=%.1f sink=%.1f item_rise=%.1f RESULT=%s abs=%s" % [
+		seed_v, pool.x, pool.y, drift, sink, item_rise, "PASS" if ok else "FAIL",
+		ProjectSettings.globalize_path(dir + "/water.png")])
 	get_tree().quit()
 
 

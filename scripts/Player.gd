@@ -367,6 +367,7 @@ func _physics_process(delta: float) -> void:
 	# Variable jump height: releasing jump early cuts the rise short (tap = small hop).
 	if Input.is_action_just_released("jump") and velocity.y < 0.0:
 		velocity.y *= 0.45
+	_apply_water(delta)                # buoyancy + current + swim while submerged
 	var fall_vy := velocity.y          # downward speed before the floor zeroes it
 	move_and_slide()
 	_step_assist()                     # auto-climb 1-block ledges so terrain feels fluid
@@ -412,6 +413,33 @@ func _update_oxygen(delta: float) -> void:
 		_drown_t = 0.0
 		oxygen = minf(MAX_OXYGEN, oxygen + delta * OXY_REFILL)
 	Events.oxygen_changed.emit(oxygen, MAX_OXYGEN)
+
+
+# --- ADDED: gamefeel (water) ──────────────────────────────────────────────────
+# Water physics while the body cell is submerged: buoyant resistance (you sink slowly
+# and move sluggishly), a gentle sideways CURRENT whose direction drifts smoothly by
+# world-x (so different stretches flow different ways without a flow field), and swim-up
+# while holding jump so deep water is traversable rather than a drowning trap.
+const WATER_SINK_CAP := 70.0       # max downward speed in water (air terminal is ~10×)
+const WATER_DRAG     := 0.85       # horizontal damping per physics frame
+const WATER_CURRENT  := 9.0        # sideways push per physics frame (terminal ~60 px/s)
+const WATER_SWIM_UP  := 95.0       # upward speed while holding jump under water
+
+func _apply_water(delta: float) -> void:
+	if _chunk_manager == null:
+		return
+	var c := _player_block()
+	if _chunk_manager.get_block(c.x, c.y) != Blocks.WATER:
+		return
+	# Buoyant resistance: cap + ease down the sink speed instead of free-falling.
+	if velocity.y > WATER_SINK_CAP:
+		velocity.y = move_toward(velocity.y, WATER_SINK_CAP, 900.0 * delta)
+	velocity.x *= WATER_DRAG
+	# Smooth left/right current bands (~300 px wide) so it reads as flowing water.
+	velocity.x += signf(sin(global_position.x * 0.01)) * WATER_CURRENT
+	# Hold jump to swim upward.
+	if Input.is_action_pressed("jump"):
+		velocity.y = move_toward(velocity.y, -WATER_SWIM_UP, 700.0 * delta)
 
 
 func _update_sprite() -> void:

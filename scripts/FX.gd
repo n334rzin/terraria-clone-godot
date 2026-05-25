@@ -76,10 +76,26 @@ func _on_block_broken(world_pos: Vector2i, _id: int) -> void:
 	var center := Vector2(
 		world_pos.x * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
 		world_pos.y * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5)
-	# Chunkier blocks throw a little more debris, so breaking stone/ore feels heftier
-	# than snipping leaves — per-material weight without new art.
+	# Per-material debris feel: chunkier blocks throw more/heavier debris; foliage drifts
+	# down softly; sand/snow/ash puff into fine powder. Default = heavy mineral debris.
 	var amount := clampi(8 + Blocks.get_hardness(_id), 8, 20)
-	_burst(center, col, amount, 90.0, true)
+	var speed := 90.0
+	var grav_scale := 1.0
+	match _id:
+		Blocks.LEAVES, Blocks.CORRUPT_LEAVES, Blocks.SAPLING:
+			amount = 10
+			speed = 55.0
+			grav_scale = 0.28                      # leafy flecks float down slowly
+		Blocks.SAND, Blocks.SNOW, Blocks.ASH:
+			amount = 16
+			speed = 70.0
+			grav_scale = 0.7                       # fine powdery puff
+		Blocks.WATER, Blocks.LAVA:
+			return                                 # liquids don't shatter into debris
+	_burst(center, col, amount, speed, true, grav_scale)
+	# A smaller, darker second burst gives the debris two-tone texture instead of a flat
+	# single colour — cheap richness without new art.
+	_burst(center, col.darkened(0.3), maxi(amount / 2, 3), speed * 0.8, true, grav_scale)
 	# Emissive blocks (crystals, Aetherium/mithril/adamantite veins, hellstone, lava)
 	# throw a bright HDR spark that blooms — breaking something glowing reads as a
 	# satisfying little "pop" (reuses the proven impact-flash burst).
@@ -92,7 +108,7 @@ func _on_hit(world_pos: Vector2, color: Color) -> void:
 	_burst(world_pos, Color(2.6, 2.6, 2.8), 6, 95.0, false)     # bright HDR impact flash (blooms)
 
 
-func _burst(pos: Vector2, color: Color, amount: int, speed: float, gravity: bool) -> void:
+func _burst(pos: Vector2, color: Color, amount: int, speed: float, gravity: bool, grav_scale: float = 1.0) -> void:
 	var p := CPUParticles2D.new()
 	p.global_position    = pos
 	p.emitting           = true
@@ -104,7 +120,7 @@ func _burst(pos: Vector2, color: Color, amount: int, speed: float, gravity: bool
 	p.spread             = 180.0
 	p.initial_velocity_min = speed * 0.5
 	p.initial_velocity_max = speed
-	p.gravity            = Vector2(0, 320.0) if gravity else Vector2.ZERO
+	p.gravity            = Vector2(0, 320.0 * grav_scale) if gravity else Vector2.ZERO
 	p.scale_amount_min   = 1.5
 	p.scale_amount_max   = 2.5
 	p.color              = color
