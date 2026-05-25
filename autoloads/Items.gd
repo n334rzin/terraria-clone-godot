@@ -91,6 +91,7 @@ func _build_drops() -> void:
 		# Optional legendary boss: always drops the unique Lâmina do Eco + rich mats.
 		"echo_prime": [ {"id": "coin", "min": 200, "max": 320, "chance": 1.0},
 						{"id": "echo_blade", "min": 1, "max": 1, "chance": 1.0},
+						{"id": "echo_staff", "min": 1, "max": 1, "chance": 1.0},
 						{"id": "aetherium_pure", "min": 3, "max": 6, "chance": 1.0},
 						{"id": "world_essence", "min": 1, "max": 2, "chance": 1.0},
 						{"id": "crystal_fragment", "min": 5, "max": 10, "chance": 1.0} ],
@@ -829,8 +830,9 @@ func _build_items() -> void:
 	# --- ADDED: Bosses & Hardmode wave --- hardmode swords (above gold/silver).
 	_add({ "id": "mithril_sword",    "name": "Espada de Mithril",    "type": TYPE_WEAPON, "stack": 1, "damage": 48, "knockback": 10, "attack_speed": 0.26, "color": Color("#3fe0c0"), "bg": Color("#1f8f7a") })
 	_add({ "id": "adamantite_sword", "name": "Espada de Adamantita", "type": TYPE_WEAPON, "stack": 1, "damage": 62, "knockback": 13, "attack_speed": 0.22, "color": Color("#ff5a8a"), "bg": Color("#aa2a55") })
-	# Legendary drop from the optional Eco Primordial boss — the strongest blade in the game.
+	# Legendary drops from the optional Eco Primordial boss — one per playstyle.
 	_add({ "id": "echo_blade", "name": "Lâmina do Eco", "type": TYPE_WEAPON, "stack": 1, "damage": 82, "knockback": 15, "attack_speed": 0.17, "color": Color("#8af0ff"), "bg": Color("#2a8aa0"), "lore": "Forjada do primeiro eco senciente de Core-9. Vibra com a memória do mundo." })
+	_add({ "id": "echo_staff", "name": "Cajado do Eco", "type": TYPE_WEAPON, "stack": 1, "damage": 66, "attack_speed": 0.20, "ranged": true, "magic": true, "mana_cost": 11, "proj_speed": 540.0, "proj_color": Color(0.55, 1.0, 1.0), "color": Color("#8af0ff"), "bg": Color("#2a8aa0"), "lore": "Canaliza o eco do núcleo vivo em lanças de luz." })
 
 	# ---- Ranged weapons (now consume ammo) ----
 	# --- ADDED: Combat & Classes wave --- ammo_type names the ammo_kind a weapon needs.
