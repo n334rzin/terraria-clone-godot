@@ -439,8 +439,9 @@ func _apply_water(delta: float) -> void:
 	if velocity.y > WATER_SINK_CAP:
 		velocity.y = move_toward(velocity.y, WATER_SINK_CAP, 900.0 * delta)
 	velocity.x *= WATER_DRAG
-	# Smooth left/right current bands (~300 px wide) so it reads as flowing water.
-	velocity.x += signf(sin(global_position.x * 0.01)) * WATER_CURRENT
+	# Smooth left/right current bands (~300 px wide) so it reads as flowing water — raw
+	# sine eases the push through zero at band edges instead of snapping direction.
+	velocity.x += sin(global_position.x * 0.01) * WATER_CURRENT
 	# Hold jump to swim upward.
 	if Input.is_action_pressed("jump"):
 		velocity.y = move_toward(velocity.y, -WATER_SWIM_UP, 700.0 * delta)

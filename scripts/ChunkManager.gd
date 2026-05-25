@@ -423,15 +423,23 @@ func grow_tree_at(base: Vector2i) -> void:
 		WorldGenerator.BIOME_SNOW:
 			is_pine = true
 	var trunk_h := randi_range(tmin, tmax)
-	for dy in range(0, trunk_h):                       # sapling cell becomes the base trunk
-		set_block_silent(base.x, base.y - dy, Blocks.TREE_TRUNK)
+	# Grow the trunk upward but STOP at the first non-air cell (the sapling cell itself,
+	# base.y, is replaced regardless) — so a sapling under a ledge/overhang grows only as
+	# tall as the headroom allows instead of punching its trunk straight through rock.
+	var grown := 0
+	for dy in range(0, trunk_h):
+		var ty := base.y - dy
+		if dy > 0 and get_block(base.x, ty) != Blocks.AIR:
+			break
+		set_block_silent(base.x, ty, Blocks.TREE_TRUNK)
+		grown += 1
 	# Flared roots at the base for broadleaf trees (firs keep a narrow bole).
 	if not is_pine:
 		if randf() < 0.7 and get_block(base.x - 1, base.y) == Blocks.AIR:
 			set_block_silent(base.x - 1, base.y, Blocks.TREE_TRUNK)
 		if randf() < 0.7 and get_block(base.x + 1, base.y) == Blocks.AIR:
 			set_block_silent(base.x + 1, base.y, Blocks.TREE_TRUNK)
-	var top := base.y - trunk_h
+	var top := base.y - grown
 	if is_pine:
 		var tiers := randi_range(5, 7)
 		for t in range(tiers):
