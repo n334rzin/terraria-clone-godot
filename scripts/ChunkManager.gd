@@ -601,6 +601,46 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 				var sdx := rng.randi_range(1, S - 2)
 				var sdy := rng.randi_range(4, S - 2)
 				img.set_pixel(sdx, sdy, _shade(base, -0.12))
+		Blocks.CORRUPT_GRASS:
+			# Diseased violet topsoil over a dark corrupted under-layer (ties the surface
+			# scar to the deep flesh-corruption visually).
+			var csoil := Color("#3a2535")
+			for y in range(4, S):
+				for x in range(S):
+					var cd := -0.04 * (float(y - 4) / float(S - 4))
+					img.set_pixel(x, y, _shade(csoil, rng.randf_range(-0.06, 0.06) + cd))
+			for x in range(S):
+				img.set_pixel(x, 0, _shade(base, 0.22))   # bright sickly rim-light
+				img.set_pixel(x, 1, _shade(base, 0.10))
+				var cbl := rng.randi_range(2, 5)
+				for y in range(2, cbl):
+					img.set_pixel(x, y, _shade(base, rng.randf_range(-0.05, 0.06)))
+			for _i in range(rng.randi_range(3, 5)):       # darker infection blotches
+				img.set_pixel(rng.randi_range(0, S - 1), rng.randi_range(1, 4), _shade(base, -0.18))
+		Blocks.CORRUPT_LEAVES:
+			# Twisted dark-violet canopy: gappy like leaves, with sickly highlights.
+			for y in range(S):
+				for x in range(S):
+					var rr := rng.randf()
+					if rr < 0.14:
+						img.set_pixel(x, y, Color(0, 0, 0, 0))   # gaps
+					elif rr < 0.30:
+						img.set_pixel(x, y, _shade(base, 0.14))
+					elif rr < 0.40:
+						img.set_pixel(x, y, _shade(base, -0.14))
+		Blocks.JUNGLE_GRASS:
+			# Lush deep-green topsoil over rich dark jungle earth, with taller blades.
+			var jsoil := Color("#4a3318")
+			for y in range(4, S):
+				for x in range(S):
+					var jd := -0.04 * (float(y - 4) / float(S - 4))
+					img.set_pixel(x, y, _shade(jsoil, rng.randf_range(-0.06, 0.06) + jd))
+			for x in range(S):
+				img.set_pixel(x, 0, _shade(base, 0.18))
+				img.set_pixel(x, 1, _shade(base, 0.08))
+				var jbl := rng.randi_range(3, 6)          # taller, denser blades
+				for y in range(2, jbl):
+					img.set_pixel(x, y, _shade(base, rng.randf_range(-0.05, 0.08)))
 		Blocks.DOOR_CLOSED:
 			# A real framed wooden door, not a plain plank block.
 			var dframe := _shade(base, -0.30)

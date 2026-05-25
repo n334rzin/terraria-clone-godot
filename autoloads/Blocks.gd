@@ -89,6 +89,14 @@ const ROOF               = 44   # solid décor shingle for hut roofs
 const FOSSIL             = 45   # pale petrified bone in dark matrix; sturdy
 # --- ADDED: surface biomes wave --- snow surface/subsurface for the Tundra biome.
 const SNOW               = 46   # soft white snow; the Tundra surface + a few rows below
+# --- ADDED: surface biomes wave (Zona Corrompida) --- a Core-9 surface-infection biome.
+# CORRUPT_GRASS is the diseased violet topsoil; CORRUPT_LEAVES is the dark canopy of the
+# twisted infected trees. The subsurface reuses FLESH_STONE so the surface scar reads as
+# the same flesh-corruption that pervades the deep Abismo.
+const CORRUPT_GRASS      = 47   # diseased violet topsoil of the corruption scar
+const CORRUPT_LEAVES     = 48   # dark violet canopy of twisted corrupted trees
+# --- ADDED: surface biomes wave (Selva) --- lush jungle topsoil; denser/taller trees.
+const JUNGLE_GRASS       = 49   # deep saturated jungle topsoil
 
 const BLOCK_SIZE := 16  # pixels per block tile
 
@@ -178,10 +186,15 @@ const DATA: Dictionary = {
 	FOSSIL:             { "name": "Fóssil",                   "color": Color("#d8cba0"), "hardness": 13, "solid": true,  "light": 0, "min_tier": 1, "tool": "pickaxe", "drop": "bone_fragment",  "emissive": false },
 	# --- ADDED: surface biomes wave --- soft snow (Tundra). Stable (NOT a falling block).
 	SNOW:               { "name": "Neve",                     "color": Color("#e9f1fb"), "hardness": 2,  "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "snow",           "emissive": false },
+	# --- ADDED: surface biomes wave (Zona Corrompida) ---
+	CORRUPT_GRASS:      { "name": "Solo Corrompido",          "color": Color("#5e3a73"), "hardness": 3,  "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "dirt",           "emissive": false },
+	CORRUPT_LEAVES:     { "name": "Folhagem Corrompida",      "color": Color("#3a2150"), "hardness": 1,  "solid": false, "light": 0, "min_tier": 0, "tool": "axe",     "drop": "leaves",         "emissive": false },
+	# --- ADDED: surface biomes wave (Selva) ---
+	JUNGLE_GRASS:       { "name": "Grama da Selva",           "color": Color("#3f7a2a"), "hardness": 3,  "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "dirt",           "emissive": false },
 }
 
 # Blocks that don't block light
-const TRANSPARENT := [AIR, WATER, LEAVES, TORCH_BLOCK, LAVA, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART, TREE_TRUNK]
+const TRANSPARENT := [AIR, WATER, LEAVES, CORRUPT_LEAVES, TORCH_BLOCK, LAVA, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART, TREE_TRUNK]
 
 
 func _field(id: int, key: String, fallback):

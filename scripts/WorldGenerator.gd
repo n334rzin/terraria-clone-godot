@@ -31,10 +31,12 @@ const CHUNK_SIZE   := 16     # blocks per chunk side
 const SURFACE_ROW  := 80     # average surface row (0 = top)
 
 # ── Biomes ────────────────────────────────────────────────────────────────────
-const BIOME_PLAINS := 0
-const BIOME_DESERT := 1
-const BIOME_FOREST := 2
-const BIOME_SNOW   := 3   # --- ADDED: surface biomes wave --- cold Tundra (snow surface)
+const BIOME_PLAINS  := 0
+const BIOME_DESERT  := 1
+const BIOME_FOREST  := 2
+const BIOME_SNOW    := 3   # --- ADDED: surface biomes wave --- cold Tundra (snow surface)
+const BIOME_JUNGLE  := 4   # --- ADDED: surface biomes wave --- lush dense jungle
+const BIOME_CORRUPT := 5   # --- ADDED: surface biomes wave --- Core-9 surface-corruption scar
 
 # ── Noise objects ─────────────────────────────────────────────────────────────
 var _terrain_noise  : FastNoiseLite
@@ -102,15 +104,26 @@ func _setup_noise() -> void:
 	_liquid_noise.frequency  = 0.06
 
 
-## Biome at a column, as a cold→hot climate gradient: SNOW / PLAINS / FOREST / DESERT.
+## Biome at a column. A cold→hot climate gradient (SNOW / PLAINS / FOREST / JUNGLE /
+## DESERT) with an overlaid CORRUPT scar — a decorrelated sample of the biome field
+## carves occasional infected zones anywhere on the gradient, so the Core-9 corruption
+## reads as a spreading infection (Terraria-style) rather than a temperature band.
 func biome_at(bx: int) -> int:
-	var n := _biome_noise.get_noise_1d(float(bx))   # –1 (cold) .. +1 (hot)
-	if n < -0.42:
+	# NOTE: FastNoiseLite.get_noise_1d samples Perlin on the y=0 lattice line, so its
+	# practical range is a compressed, slightly asymmetric ~[-0.50, +0.43] (measured via
+	# `-- biomescan`), NOT [-1, 1]. All thresholds below are fitted to that real range.
+	var c := _biome_noise.get_noise_1d(float(bx) + 9000.0)
+	if c > 0.32:
+		return BIOME_CORRUPT
+	var n := _biome_noise.get_noise_1d(float(bx))   # cold (–0.50) .. hot (+0.43)
+	if n < -0.30:
 		return BIOME_SNOW
-	if n < -0.02:
+	if n < -0.12:
 		return BIOME_PLAINS
-	if n < 0.42:
+	if n < 0.06:
 		return BIOME_FOREST
+	if n < 0.24:
+		return BIOME_JUNGLE
 	return BIOME_DESERT
 
 
@@ -178,6 +191,10 @@ func _get_block(bx: int, by: int) -> int:
 			return Blocks.SAND
 		if biome == BIOME_SNOW:
 			return Blocks.SNOW
+		if biome == BIOME_CORRUPT:
+			return Blocks.CORRUPT_GRASS
+		if biome == BIOME_JUNGLE:
+			return Blocks.JUNGLE_GRASS
 		return Blocks.GRASS
 
 	if depth <= 4:
@@ -188,7 +205,9 @@ func _get_block(bx: int, by: int) -> int:
 			return Blocks.SAND if depth <= 3 else Blocks.STONE
 		if biome == BIOME_SNOW:
 			return Blocks.SNOW if depth <= 2 else Blocks.DIRT   # snow crust over frozen dirt
-		return Blocks.DIRT
+		if biome == BIOME_CORRUPT:
+			return Blocks.FLESH_STONE if depth <= 3 else Blocks.STONE   # flesh-infected crust
+		return Blocks.DIRT   # plains/forest/jungle share earthy subsurface
 
 	# ── Stone layer ───────────────────────────────────────────────────────────
 	# Deep stone / hellstone near bottom
@@ -300,20 +319,40 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 		if local_surf < 0 or local_surf >= CHUNK_SIZE:
 			continue
 
-		# Grass block below?
-		if data[local_surf * CHUNK_SIZE + local_x] != Blocks.GRASS:
+		# Only vegetated topsoils grow trees (sand/snow stay bare here).
+		var surf_block: int = data[local_surf * CHUNK_SIZE + local_x]
+		if surf_block != Blocks.GRASS and surf_block != Blocks.CORRUPT_GRASS and surf_block != Blocks.JUNGLE_GRASS:
 			continue
 
-		# Tree density depends on biome (desert has none)
+		# Per-biome tree style: density, canopy material, trunk height, crown size, vines.
+		var biome := biome_at(bx)
 		var tree_chance := 0.12
-		match biome_at(bx):
-			BIOME_FOREST: tree_chance = 0.42
-			BIOME_DESERT: tree_chance = 0.0
+		var leaf_block := Blocks.LEAVES
+		var trunk_min := 4
+		var trunk_max := 7
+		var rad_min := 2
+		var rad_max := 3
+		var vines := false
+		match biome:
+			BIOME_FOREST:
+				tree_chance = 0.42
+			BIOME_DESERT:
+				tree_chance = 0.0
+			BIOME_CORRUPT:
+				tree_chance = 0.30                  # sparse twisted infected trees
+				leaf_block = Blocks.CORRUPT_LEAVES
+			BIOME_JUNGLE:
+				tree_chance = 0.62                  # dense, towering canopy
+				leaf_block = Blocks.LEAVES
+				trunk_min = 6
+				trunk_max = 10
+				rad_min = 3
+				rad_max = 4
+				vines = true
 		if rng.randf() > tree_chance:
 			continue
 
-		# Tree trunk height 4-7
-		var trunk_h := rng.randi_range(4, 7)
+		var trunk_h := rng.randi_range(trunk_min, trunk_max)
 		for dy in range(1, trunk_h + 1):
 			var wy := local_surf - dy
 			if wy >= 0:
@@ -324,7 +363,7 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 		# off so the crown is oval, not a square; it may clip at a chunk edge (same
 		# limitation as before) but reads as a real tree.
 		var canopy_cy := local_surf - trunk_h - 1
-		var rad := rng.randi_range(2, 3)
+		var rad := rng.randi_range(rad_min, rad_max)
 		for ldy in range(-rad - 1, rad + 1):
 			for ldx in range(-rad - 1, rad + 2):
 				var lx := local_x + ldx
@@ -337,7 +376,25 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 					continue                       # round the crown's corners off
 				var cell: int = data[ly * CHUNK_SIZE + lx]
 				if cell == Blocks.AIR or cell == Blocks.TREE_TRUNK:
-					data[ly * CHUNK_SIZE + lx] = Blocks.LEAVES
+					data[ly * CHUNK_SIZE + lx] = leaf_block
+
+		# Jungle: vines dangling from the canopy underside into the open air below it.
+		if vines:
+			for vdx: int in [-rad, 0, rad]:
+				var vx := local_x + vdx
+				if vx < 0 or vx >= CHUNK_SIZE:
+					continue
+				var vlen := rng.randi_range(3, 6)
+				var hung := 0
+				var vy := canopy_cy + 1
+				while hung < vlen and vy >= 0 and vy < CHUNK_SIZE:
+					var vcell: int = data[vy * CHUNK_SIZE + vx]
+					if vcell == Blocks.AIR:
+						data[vy * CHUNK_SIZE + vx] = leaf_block
+						hung += 1
+					elif vcell != leaf_block and vcell != Blocks.TREE_TRUNK:
+						break                       # hit solid ground → stop the vine
+					vy += 1
 
 
 # --- ADDED: World & Exploration wave ────────────────────────────────────────

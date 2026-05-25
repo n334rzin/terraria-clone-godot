@@ -96,6 +96,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "biome":
 		_run_biome(args)
 		return
+	if args.size() > 0 and args[0] == "biomescan":
+		_run_biomescan(args)
+		return
 	if args.size() > 0 and args[0] == "lab":
 		_run_lab(args)
 		return
@@ -725,10 +728,12 @@ func _run_biome(args: Array) -> void:
 	var bs := Blocks.BLOCK_SIZE
 	var target := WorldGenerator.BIOME_SNOW
 	match which:
-		"desert": target = WorldGenerator.BIOME_DESERT
-		"forest": target = WorldGenerator.BIOME_FOREST
-		"plains": target = WorldGenerator.BIOME_PLAINS
-		_:        target = WorldGenerator.BIOME_SNOW
+		"desert":  target = WorldGenerator.BIOME_DESERT
+		"forest":  target = WorldGenerator.BIOME_FOREST
+		"plains":  target = WorldGenerator.BIOME_PLAINS
+		"jungle":  target = WorldGenerator.BIOME_JUNGLE
+		"corrupt": target = WorldGenerator.BIOME_CORRUPT
+		_:         target = WorldGenerator.BIOME_SNOW
 	var spawn_bx := int(player.global_position.x / bs)
 	var found := -1
 	for r: int in range(0, 9000):
@@ -742,7 +747,15 @@ func _run_biome(args: Array) -> void:
 		print("BIOME: no '%s' biome found (seed %d)" % [which, seed_v])
 		get_tree().quit()
 		return
-	var col := found + 16
+	# Centre on the MIDDLE of the contiguous run of this biome — narrow scars (corruption)
+	# would otherwise be missed if we just offset a fixed amount past the first match.
+	var run_lo := found
+	var run_hi := found
+	while run_lo > 21 and int(gen.biome_at(run_lo - 1)) == target:
+		run_lo -= 1
+	while run_hi < WorldGenerator.WORLD_WIDTH - 21 and int(gen.biome_at(run_hi + 1)) == target:
+		run_hi += 1
+	var col := (run_lo + run_hi) / 2
 	var sy: int = gen.get_surface_row(col)
 	player.global_position = Vector2(col * bs + 8, (sy - 4) * bs)
 	player.velocity = Vector2.ZERO
@@ -760,6 +773,26 @@ func _run_biome(args: Array) -> void:
 	var path := dir + "/biome_%s.png" % which
 	get_viewport().get_texture().get_image().save_png(path)
 	print("BIOME seed=%d which=%s at bx=%d -> %s" % [seed_v, which, found, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Headless biome-distribution diagnostic: tallies biome_at across the whole world and
+## prints the practical min/max of the corruption-overlay noise sample so thresholds can
+## be tuned without guessing.  -- biomescan [seed]
+func _run_biomescan(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	var gen := WorldGenerator.new(seed_v)
+	var counts := {0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0}
+	var cmin := 1.0
+	var cmax := -1.0
+	for bx: int in range(0, WorldGenerator.WORLD_WIDTH, 4):
+		var b: int = gen.biome_at(bx)
+		counts[b] = int(counts[b]) + 1
+		var c: float = gen._biome_noise.get_noise_1d(float(bx) + 9000.0)
+		cmin = minf(cmin, c)
+		cmax = maxf(cmax, c)
+	print("BIOMESCAN seed=%d corrupt_noise_range=[%.3f, %.3f] counts(plains/desert/forest/snow/jungle/corrupt)=%s"
+		% [seed_v, cmin, cmax, str([counts[0], counts[1], counts[2], counts[3], counts[4], counts[5]])])
 	get_tree().quit()
 
 
