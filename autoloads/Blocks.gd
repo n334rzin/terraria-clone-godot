@@ -104,6 +104,11 @@ const SAPLING            = 50   # non-solid young sprout; matures into a tree
 # sits on grass; mined instantly by hand and drops an edible "berry" (renewable-feeling
 # surface food source). Placed sparsely by WorldGenerator in temperate biomes.
 const BERRY_BUSH         = 51   # non-solid leafy bush with red berries; drops "berry"
+# --- ADDED: surface flora wave --- common, purely-decorative ground cover that makes the
+# surface feel alive: tufts of tall grass and clusters of wildflowers on temperate grass.
+# Non-solid, instantly cleared, drops nothing (ambience, not a resource).
+const TALL_GRASS         = 52   # non-solid grass tuft
+const FLOWER             = 53   # non-solid mixed-colour wildflower cluster
 
 const BLOCK_SIZE := 16  # pixels per block tile
 
@@ -204,10 +209,14 @@ const DATA: Dictionary = {
 	# it pops instantly by hand (any tool); drops one edible "berry". Green foliage tint
 	# with red fruit drawn on top in ChunkManager._make_block_image.
 	BERRY_BUSH:         { "name": "Arbusto de Frutas",        "color": Color("#3f7a32"), "hardness": 0,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "berry",          "emissive": false },
+	# --- ADDED: surface flora wave --- purely-decorative ground cover (no drop), hardness 0
+	# so it clears instantly and never blocks movement. Art drawn in ChunkManager.
+	TALL_GRASS:         { "name": "Capim Alto",              "color": Color("#4f9438"), "hardness": 0,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "",               "emissive": false },
+	FLOWER:             { "name": "Flores Silvestres",       "color": Color("#5fae3c"), "hardness": 0,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "",               "emissive": false },
 }
 
 # Blocks that don't block light
-const TRANSPARENT := [AIR, WATER, LEAVES, CORRUPT_LEAVES, TORCH_BLOCK, LAVA, POT, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART, TREE_TRUNK, SAPLING, BERRY_BUSH]
+const TRANSPARENT := [AIR, WATER, LEAVES, CORRUPT_LEAVES, TORCH_BLOCK, LAVA, POT, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART, TREE_TRUNK, SAPLING, BERRY_BUSH, TALL_GRASS, FLOWER]
 
 
 func _field(id: int, key: String, fallback):

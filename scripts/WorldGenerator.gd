@@ -545,6 +545,60 @@ func place_berry_bushes(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 		data[ly * CHUNK_SIZE + local_x] = Blocks.BERRY_BUSH
 
 
+# --- ADDED: surface flora wave ──────────────────────────────────────────────
+## Scatters decorative ground cover — tufts of tall grass and clusters of wildflowers —
+## across temperate grass so the surface reads alive instead of bare. Mirrors
+## place_berry_bushes (per-column deterministic, skips occupied cells) but is far denser
+## (it's common ground cover) and runs AFTER bushes/trees so it never overwrites them.
+func place_surface_flora(chunk_pos: Vector2i, data: PackedByteArray) -> void:
+	var base_bx := chunk_pos.x * CHUNK_SIZE
+	var base_by := chunk_pos.y * CHUNK_SIZE
+
+	for local_x in range(CHUNK_SIZE):
+		var bx := base_bx + local_x
+		if bx <= 0 or bx >= WORLD_WIDTH - 1:
+			continue
+
+		# Temperate biomes only (same as bushes); flowers favour open plains.
+		var biome := biome_at(bx)
+		var grass_chance := 0.0
+		var flower_chance := 0.0
+		match biome:
+			BIOME_FOREST:
+				grass_chance = 0.40
+				flower_chance = 0.12
+			BIOME_PLAINS:
+				grass_chance = 0.34
+				flower_chance = 0.16
+			BIOME_JUNGLE:
+				grass_chance = 0.48
+				flower_chance = 0.06
+			_:
+				continue
+
+		var surf := _surface_row_at(bx)
+		var surf_block := _get_block(bx, surf)
+		if surf_block != Blocks.GRASS and surf_block != Blocks.JUNGLE_GRASS:
+			continue
+
+		var above := surf - 1
+		var ly := above - base_by
+		if ly < 0 or ly >= CHUNK_SIZE:
+			continue
+		# Empty air only: skips tree-trunk columns + berry bushes (both placed earlier).
+		if data[ly * CHUNK_SIZE + local_x] != Blocks.AIR:
+			continue
+
+		# Per-COLUMN deterministic RNG, salted so it doesn't correlate with the bush roll.
+		var rng := RandomNumberGenerator.new()
+		rng.seed = ((hash(bx) * 2654435761) ^ (_seed * 374761393)) ^ 0x5f3759df
+		var roll := rng.randf()
+		if roll < flower_chance:
+			data[ly * CHUNK_SIZE + local_x] = Blocks.FLOWER
+		elif roll < flower_chance + grass_chance:
+			data[ly * CHUNK_SIZE + local_x] = Blocks.TALL_GRASS
+
+
 # --- ADDED: World & Exploration wave ────────────────────────────────────────
 ## Places water pools and lava lakes as STATIC tiles, then runs the classic
 ## Terraria obsidian post-pass where the two touch.  Rather than relying on rare

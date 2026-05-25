@@ -999,6 +999,46 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 				if brx + 1 < S:
 					img.set_pixel(brx + 1, bry, _shade(berry, -0.18))
 				img.set_pixel(brx, bry, _shade(berry, 0.10))   # tiny top highlight
+		Blocks.TALL_GRASS:
+			# --- ADDED: surface flora wave --- a transparent tuft of grass blades rising
+			# from the ground at varied heights, with a little colour + lean jitter.
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			for gx in range(2, S - 1, 2):
+				var gh := rng.randi_range(4, 9)
+				var glean := rng.randi_range(-1, 1)
+				for gk in range(gh):
+					var gyy := S - 1 - gk
+					var gxx := gx + int(round(float(glean) * float(gk) / float(gh)))
+					if gxx < 0 or gxx >= S:
+						continue
+					var gsh := 0.12 if gk > gh - 3 else rng.randf_range(-0.12, 0.05)
+					img.set_pixel(gxx, gyy, _shade(base, gsh))
+		Blocks.FLOWER:
+			# --- ADDED: surface flora wave --- a small cluster of wildflowers: short green
+			# stems topped with mixed-colour blooms (a patch of variety in one tile).
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			var stem2 := Color("#4f9438")
+			var blooms := [Color("#e85a6a"), Color("#ffd24a"), Color("#f2f2f5"), Color("#c071e0")]
+			for fi in range(rng.randi_range(3, 4)):
+				var fx := 3 + fi * 3 + rng.randi_range(-1, 1)
+				if fx < 1 or fx >= S - 1:
+					continue
+				var fh := rng.randi_range(4, 8)
+				for fk in range(fh):
+					img.set_pixel(fx, S - 1 - fk, _shade(stem2, rng.randf_range(-0.08, 0.06)))
+				var fby := S - 1 - fh
+				var bcol: Color = blooms[rng.randi_range(0, blooms.size() - 1)]
+				if fby - 1 >= 0:
+					img.set_pixel(fx, fby - 1, _shade(bcol, -0.06))
+				if fx - 1 >= 0:
+					img.set_pixel(fx - 1, fby, _shade(bcol, -0.12))
+				if fx + 1 < S:
+					img.set_pixel(fx + 1, fby, _shade(bcol, -0.12))
+				img.set_pixel(fx, fby, _shade(bcol, 0.20))   # bright bloom centre
 		Blocks.DOOR_CLOSED:
 			# A real framed wooden door, not a plain plank block.
 			var dframe := _shade(base, -0.30)
@@ -1812,6 +1852,7 @@ func _generate_chunk(cp: Vector2i) -> void:
 	var chunk_data := _generator.generate_chunk(cp)
 	_generator.place_trees(cp, chunk_data)
 	_generator.place_berry_bushes(cp, chunk_data)   # --- ADDED: foraging wave (after trees: skips trunk columns) ---
+	_generator.place_surface_flora(cp, chunk_data)  # --- ADDED: surface flora wave (after bushes: fills the rest) ---
 	_generator.place_liquids(cp, chunk_data)   # --- ADDED: World & Exploration wave ---
 	_generator.place_pots(cp, chunk_data)       # --- ADDED: World & Exploration wave ---
 	_generator.place_data_terminals(cp, chunk_data)   # --- ADDED: O Eco de Core-9 wave ---
