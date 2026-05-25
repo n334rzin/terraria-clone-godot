@@ -669,8 +669,9 @@ func _make_recipe_row(recipe_id: String, recipe: Dictionary, near: bool = true) 
 	btn.custom_minimum_size = Vector2(0, 46)
 	btn.icon = Items.get_icon(recipe_id)
 	btn.add_theme_font_size_override("font_size", 12)
-	btn.disabled = not can
-	# Result name in its rarity color when craftable; greyed-red when unaffordable.
+	# NOT disabled even when uncraftable — a disabled Button emits no mouse_entered, so the
+	# player could never inspect a locked recipe's tooltip. The click is gated in _on_craft
+	# instead (with a reason toast); the greyed-red text signals it's not yet craftable.
 	btn.add_theme_color_override("font_color", Items.rarity_color(recipe_id) if can else Color("#aa6f6f"))
 	btn.pressed.connect(_on_craft.bind(recipe_id))
 	# Rich tooltip describing the crafted result.
@@ -683,12 +684,14 @@ func _make_recipe_row(recipe_id: String, recipe: Dictionary, near: bool = true) 
 func _on_craft(recipe_id: String) -> void:
 	var recipe: Dictionary = Items.RECIPES.get(recipe_id, {})
 	var materials: Dictionary = recipe.get("materials", {})
-	if not _inventory.has_materials(materials):
-		return
-	# Re-check station: must be near it OR have unlocked it (discovered it once).
+	# Station gate first (most useful reason for a locked recipe), then materials — both
+	# now give the player a toast instead of failing silently (rows are no longer disabled).
 	var station: String = recipe.get("station", "")
 	if station != "" and not _player.nearby_stations().has(station) and not Progression.station_unlocked(station):
 		Events.toast.emit("Descubra a estação primeiro: " + station, Color("#ffaa44"))
+		return
+	if not _inventory.has_materials(materials):
+		Events.toast.emit("Faltam materiais.", Color("#ffaa44"))
 		return
 
 	_inventory.consume_materials(materials)

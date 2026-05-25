@@ -174,7 +174,8 @@ func _build() -> void:
 	opts.add_theme_constant_override("separation", 6)
 	vbox.add_child(opts)
 	opts.add_child(_option_btn("Conversar", _on_conversar))
-	opts.add_child(_option_btn("Negociar", _on_negociar))
+	# Label reflects state so the toggle is clear (it rebuilds via _refresh on press).
+	opts.add_child(_option_btn("Fechar Loja" if _shop_open else "Negociar", _on_negociar))
 	opts.add_child(_option_btn("Sair", _close))
 
 	_rep_label = Label.new()

@@ -208,8 +208,11 @@ func _withdraw(i: int) -> void:
 	var s = chest[i]
 	if s["id"] == "" or int(s["count"]) <= 0:
 		return
-	var leftover := _inventory.add_item(s["id"], int(s["count"]))
-	var taken := int(s["count"]) - leftover
+	var want := int(s["count"])
+	if Input.is_key_pressed(KEY_SHIFT) and want > 1:
+		want = (want + 1) / 2          # Shift-click = move HALF the stack (rounded up)
+	var leftover := _inventory.add_item(s["id"], want)
+	var taken := want - leftover
 	if taken > 0:
 		s["count"] -= taken
 		if int(s["count"]) <= 0:
@@ -222,8 +225,11 @@ func _deposit(i: int) -> void:
 	var s := _inventory.get_slot(i)
 	if s["id"] == "" or int(s["count"]) <= 0:
 		return
-	var leftover := _storage.add(_open_pos, s["id"], int(s["count"]))
-	var deposited := int(s["count"]) - leftover
+	var want := int(s["count"])
+	if Input.is_key_pressed(KEY_SHIFT) and want > 1:
+		want = (want + 1) / 2          # Shift-click = move HALF the stack (rounded up)
+	var leftover := _storage.add(_open_pos, s["id"], want)
+	var deposited := want - leftover
 	if deposited > 0:
 		_inventory.consume_slot(i, deposited)   # emits inventory_changed → _refresh
 	else:
