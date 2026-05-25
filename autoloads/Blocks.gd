@@ -114,6 +114,9 @@ const FLOWER             = 53   # non-solid mixed-colour wildflower cluster
 # (mined) for "tuberculo" food. Renewable surface activity; seeds come from wildflowers.
 const CROP_SEEDLING      = 54   # young planted crop (drops the seed back if cleared)
 const CROP_RIPE          = 55   # mature crop, harvest for food
+# --- ADDED: beehive wave --- a wild beehive hanging under forest/jungle canopies; mine it
+# for "honey" (food). Non-solid décor; bees buzz nearby (ambient Animal "bee").
+const BEEHIVE            = 56   # non-solid hive; drops "honey"
 
 const BLOCK_SIZE := 16  # pixels per block tile
 
@@ -222,10 +225,12 @@ const DATA: Dictionary = {
 	# --- ADDED: farming wave --- crop stages. Non-solid, hardness 0 (clear/harvest instantly).
 	CROP_SEEDLING:      { "name": "Muda de Cultivo",         "color": Color("#6fae4a"), "hardness": 0,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "semente",        "emissive": false },
 	CROP_RIPE:          { "name": "Cultivo Maduro",          "color": Color("#8fbf4a"), "hardness": 0,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "tuberculo",      "emissive": false },
+	# --- ADDED: beehive wave --- wild hive; hardness 1 so it takes a couple hits, drops honey.
+	BEEHIVE:            { "name": "Colmeia",                 "color": Color("#d2a23a"), "hardness": 1,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "honey",          "emissive": false },
 }
 
 # Blocks that don't block light
-const TRANSPARENT := [AIR, WATER, LEAVES, CORRUPT_LEAVES, TORCH_BLOCK, LAVA, POT, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART, TREE_TRUNK, SAPLING, BERRY_BUSH, TALL_GRASS, FLOWER, CROP_SEEDLING, CROP_RIPE]
+const TRANSPARENT := [AIR, WATER, LEAVES, CORRUPT_LEAVES, TORCH_BLOCK, LAVA, POT, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART, TREE_TRUNK, SAPLING, BERRY_BUSH, TALL_GRASS, FLOWER, CROP_SEEDLING, CROP_RIPE, BEEHIVE]
 
 
 func _field(id: int, key: String, fallback):

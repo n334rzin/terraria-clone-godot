@@ -2922,7 +2922,7 @@ func _run_gallery(args: Array) -> void:
 		em._spawn(kinds[i], bx, fy - 2)
 	# Passive fauna on a second row above the foes (frozen immediately so they float in
 	# place instead of dropping onto the enemy row).
-	var fauna := ["sheep", "bird", "critter", "butterfly", "frog"]
+	var fauna := ["sheep", "bird", "critter", "butterfly", "frog", "bee"]
 	for i in range(fauna.size()):
 		var abx := px - 10 + i * 5
 		var a = (load("res://scripts/Animal.gd") as GDScript).new()

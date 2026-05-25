@@ -1116,6 +1116,27 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 					var tdy := float(y - (S - 3)) / 2.6
 					if tdx * tdx + tdy * tdy <= 1.0:
 						img.set_pixel(x, y, _shade(tub, 0.10 if y <= S - 3 else -0.06))
+		Blocks.BEEHIVE:
+			# --- ADDED: beehive wave --- a teardrop papery hive on a thin stalk: golden
+			# banded body, a dark entrance hole, a honey drip at the bottom.
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			var hcx := S >> 1
+			var hcy := S - 7
+			for y in range(0, 3):                          # attachment stalk
+				img.set_pixel(hcx, y, _shade(base, -0.30))
+			for y in range(2, S):                          # teardrop body w/ paper bands
+				var ry := float(y - hcy) / 7.0
+				var halfw := int(round(6.0 * sqrt(maxf(0.0, 1.0 - ry * ry * 0.7))))
+				var band := 0.12 if (int(y / 2) % 2 == 0) else -0.08
+				for x in range(hcx - halfw, hcx + halfw + 1):
+					img.set_pixel(x, y, _shade(base, band))
+			for ey in range(hcy, hcy + 3):                 # dark entrance hole
+				for ex in range(hcx - 1, hcx + 2):
+					if ex >= 0 and ex < S and ey >= 0 and ey < S:
+						img.set_pixel(ex, ey, _shade(base, -0.5))
+			img.set_pixel(hcx, S - 1, _shade(base, 0.22))  # honey drip
 		Blocks.DOOR_CLOSED:
 			# A real framed wooden door, not a plain plank block.
 			var dframe := _shade(base, -0.30)
@@ -1928,6 +1949,7 @@ func _refresh_loaded_neighbor_borders(cp: Vector2i) -> void:
 func _generate_chunk(cp: Vector2i) -> void:
 	var chunk_data := _generator.generate_chunk(cp)
 	_generator.place_trees(cp, chunk_data)
+	_generator.place_beehives(cp, chunk_data)       # --- ADDED: beehive wave (after trees: hangs under canopy) ---
 	_generator.place_berry_bushes(cp, chunk_data)   # --- ADDED: foraging wave (after trees: skips trunk columns) ---
 	_generator.place_surface_flora(cp, chunk_data)  # --- ADDED: surface flora wave (after bushes: fills the rest) ---
 	_generator.place_liquids(cp, chunk_data)   # --- ADDED: World & Exploration wave ---

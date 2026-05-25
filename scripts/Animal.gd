@@ -60,6 +60,9 @@ func _configure() -> void:
 		"frog":
 			hp = 8; speed = 30.0; flies = false         # squat water's-edge hopper — ambiance
 			_color = Color("#5aa84a"); w = 12; h = 8
+		"bee":
+			hp = 4; speed = 52.0; flies = true          # tiny buzzing flyer — ambiance near hives/flowers
+			_color = Color("#f2c12a"); w = 8; h = 7
 		_: # sheep
 			hp = 18; speed = 34.0; flies = false
 			_color = Color("#ece8de"); w = 18; h = 13
@@ -196,6 +199,7 @@ func _draw() -> void:
 		"butterfly": _draw_butterfly(c, dark, lite)
 		"critter":   _draw_critter(c, dark, lite)
 		"frog":      _draw_frog(c, dark, lite)
+		"bee":       _draw_bee(c, dark, lite)
 		_:           _draw_sheep(c, dark, lite)
 
 	_draw_hp_bar()
@@ -324,6 +328,20 @@ func _draw_frog(c: Color, dark: Color, lite: Color) -> void:
 		Art.eye(self, Vector2(sx * w * 0.18, -h * 0.36), 1.0, Vector2(hd, -0.3))
 
 
+## A tiny buzzing bee: a fuzzy yellow body with black stripes, fast-flicking translucent
+## wings, and a little head toward its travel direction. Pure ambiance.
+func _draw_bee(c: Color, dark: Color, lite: Color) -> void:
+	var flap := absf(sin(_anim * 40.0))                 # fast wingbeat
+	var stripe := Color("#2a2218")
+	for sx: float in [-1.0, 1.0]:                        # translucent wings flicking up
+		Art.ellipse(self, Vector2(sx * w * 0.28, -h * 0.34 - flap * 1.6), w * 0.26, h * 0.18, Color(0.9, 0.95, 1.0, 0.5))
+	Art.ellipse(self, Vector2(0, 0), w * 0.44, h * 0.42, c)          # fuzzy body
+	for sxx: float in [-1.6, 0.6]:                       # black stripes
+		draw_line(Vector2(sxx, -h * 0.36), Vector2(sxx, h * 0.36), stripe, 1.2)
+	Art.ellipse(self, Vector2(_face * w * 0.42, -h * 0.04), w * 0.2, h * 0.26, stripe)   # head
+	Art.eye(self, Vector2(_face * w * 0.44, -h * 0.06), 0.7, Vector2(_face, 0.0))
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # AnimalManager — spawns a sparse, capped surface population near the player
 # ══════════════════════════════════════════════════════════════════════════════
@@ -396,12 +414,13 @@ class AnimalManager extends Node2D:
 			animal_kind = "frog"
 		else:
 			var r := randf()
-			if r < 0.32:    animal_kind = "critter"
-			elif r < 0.56:  animal_kind = "butterfly"
-			elif r < 0.82:  animal_kind = "sheep"
+			if r < 0.26:    animal_kind = "critter"
+			elif r < 0.46:  animal_kind = "butterfly"
+			elif r < 0.62:  animal_kind = "bee"
+			elif r < 0.84:  animal_kind = "sheep"
 			else:           animal_kind = "bird"
 		var by := surf - 1
-		if animal_kind == "bird" or animal_kind == "butterfly":
+		if animal_kind == "bird" or animal_kind == "butterfly" or animal_kind == "bee":
 			by = surf - randi_range(3, 6)   # flyers spawn a little above the ground
 			if chunk_manager.get_block(bx, by) != Blocks.AIR:
 				by = surf - 1

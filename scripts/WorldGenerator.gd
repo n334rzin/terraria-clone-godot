@@ -599,6 +599,38 @@ func place_surface_flora(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 			data[ly * CHUNK_SIZE + local_x] = Blocks.TALL_GRASS
 
 
+# --- ADDED: beehive wave ────────────────────────────────────────────────────
+## Hangs the occasional wild beehive under a forest/jungle canopy: rare + deterministic
+## per column, it finds the lowest LEAVES cell in the column and drops a BEEHIVE in the
+## open cell just below it. Runs AFTER place_trees (needs the canopy already stamped).
+func place_beehives(chunk_pos: Vector2i, data: PackedByteArray) -> void:
+	for local_x in range(CHUNK_SIZE):
+		var bx := chunk_pos.x * CHUNK_SIZE + local_x
+		if bx <= 0 or bx >= WORLD_WIDTH - 1:
+			continue
+		var biome := biome_at(bx)
+		if biome != BIOME_FOREST and biome != BIOME_JUNGLE:
+			continue
+		var rng := RandomNumberGenerator.new()
+		rng.seed = ((hash(bx) * 2654435761) ^ (_seed * 374761393)) ^ 0x6EE71
+		if rng.randf() >= 0.05:                 # ~5% of forest/jungle columns get a hive
+			continue
+		# Lowest LEAVES cell in this column (max local row that holds canopy).
+		var lowest_leaf := -1
+		for ly in range(CHUNK_SIZE):
+			var lid: int = data[ly * CHUNK_SIZE + local_x]
+			if lid == Blocks.LEAVES or lid == Blocks.CORRUPT_LEAVES:
+				lowest_leaf = ly
+		if lowest_leaf < 0:
+			continue
+		var hy := lowest_leaf + 1                # hang it in the open cell below the canopy
+		if hy >= CHUNK_SIZE:
+			continue
+		if data[hy * CHUNK_SIZE + local_x] != Blocks.AIR:
+			continue
+		data[hy * CHUNK_SIZE + local_x] = Blocks.BEEHIVE
+
+
 # --- ADDED: World & Exploration wave ────────────────────────────────────────
 ## Places water pools and lava lakes as STATIC tiles, then runs the classic
 ## Terraria obsidian post-pass where the two touch.  Rather than relying on rare

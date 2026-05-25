@@ -345,6 +345,8 @@ func _make_icon(id: String) -> Texture2D:
 		_draw_rod(img, col, bg, lite)
 	elif id == "tuberculo":
 		_draw_tuber(img, col, bg, lite)
+	elif id == "honey":
+		_draw_honey(img, col, bg, lite)
 	elif id == "bone_fragment":
 		_draw_bone(img, col, bg, lite)
 	elif id == "chest":
@@ -535,6 +537,19 @@ func _draw_tuber(img: Image, col: Color, bg: Color, lite: Color) -> void:
 	_tline(img, 16, 15, 12, 8, 2, grn)         # left leaf
 	_tline(img, 16, 15, 20, 8, 2, grn)         # right leaf
 	_tline(img, 16, 15, 16, 6, 2, grn.lightened(0.14))   # centre leaf
+
+
+## A little jar of honey: a rounded golden body with a glass shine + a lid.
+func _draw_honey(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var lid := Color("#b5801c")
+	_rect(img, 9, 12, 14, 13, col)             # jar body
+	_disc(img, 16, 24, 7, col)                 # rounded bottom
+	_rect(img, 11, 13, 3, 11, lite)            # left glass shine
+	_rect(img, 8, 8, 16, 4, lid)               # lid
+	_rect(img, 8, 8, 16, 1, lid.lightened(0.25))
+	_rect(img, 9, 11, 14, 1, lid.darkened(0.2))
+	_setp(img, 17, 12, col.lightened(0.15))    # a drizzle drip
+	_setp(img, 17, 13, col)
 
 func _draw_bone(img: Image, col: Color, bg: Color, lite: Color) -> void:
 	# A classic bone: a shaft running corner-to-corner with a twin knob at each end.
@@ -988,6 +1003,8 @@ func _build_items() -> void:
 	# harvested for an edible tuber. Seeds drop from wildflowers, so farming is renewable.
 	_add({ "id": "semente",       "name": "Semente",       "type": TYPE_BLOCK,      "stack": 99, "block_id": Blocks.CROP_SEEDLING, "color": Color("#7a6a3a"), "bg": Color("#4a3e22") })
 	_add({ "id": "tuberculo",     "name": "Tubérculo",     "type": TYPE_CONSUMABLE, "stack": 30, "heal": 25, "value": 6, "color": Color("#e0913a"), "bg": Color("#8a521c") })
+	# --- ADDED: beehive wave --- mined from wild hives; a sweet snack that heals.
+	_add({ "id": "honey",         "name": "Mel",           "type": TYPE_CONSUMABLE, "stack": 30, "heal": 18, "value": 5, "color": Color("#f0b22a"), "bg": Color("#9a6e12") })
 	_add({ "id": "coin",          "name": "Moeda",         "type": TYPE_MATERIAL,   "stack": 999, "color": Color("#ffdd44"), "bg": Color("#aa9922") })
 
 	# ---- Ammo ----
