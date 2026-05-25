@@ -489,8 +489,12 @@ class NPCManager extends Node2D:
 		_center_bx = center_bx
 		# Building plots flank the spawn, alternating sides and stepping outward so the
 		# houses never overlap (each hut is ≤ 9 tiles wide; plots sit ≥ 12 apart).
-		_house_slots = [center_bx - 13, center_bx + 15, center_bx - 27,
-						center_bx + 29, center_bx - 41]
+		# The RIGHT-side slots start at +19 (not +15) so the widest variant of the FIRST
+		# right slot clears the Guide's own cabin at +7 — a +15 right slot's interior
+		# (center+12 … +18) overlapped the Guide's lamppost/eave at +13, so the Merchant
+		# moving in there used to clear the Guide's street lamp.
+		_house_slots = [center_bx - 13, center_bx + 19, center_bx - 27,
+						center_bx + 33, center_bx - 41]
 		# The Guide greets the player from a few tiles to the SIDE (never on their head).
 		var guide_plot : int = center_bx + 7
 		_guide = _spawn_npc("guide", guide_plot)

@@ -819,7 +819,11 @@ func _stamp_mine(mine: Dictionary, base_bx: int, base_by: int, data: PackedByteA
 
 	# 10) A salvageable ore cart parked near each drift mouth (on the rails, clear of
 	#     the central cave-in/chest/pot; placed last so it sits on top of the track).
+	#     The chest/pot can clamp onto x0+2 (when the cave-in hugs the mouth), so skip
+	#     those columns or the cart would bury the registered loot chest under itself.
 	for cart_col: int in [x0 + 2, x1 - 2]:
+		if cart_col == chest_col or cart_col == pot_col:
+			continue
 		if not (cart_col >= collapse_start and cart_col < collapse_start + collapse_len):
 			_put(data, base_bx, base_by, cart_col, floor_y, Blocks.MINECART)
 
