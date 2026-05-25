@@ -141,6 +141,12 @@ func _process(_dt: float) -> void:
 	# ── Sky ─────────────────────────────────────────────────────────────────────
 	if _sky:
 		_sky.update_visual(day_light, cave, t)
+		# Aurora: shimmering polar curtains on clear snow-biome nights, surface only.
+		# Lighting owns this gate because it's the node that knows biome + depth.
+		var aur := 0.0
+		if cave < 0.25 and day_light < 0.34 and _generator.biome_at(pbx) == WorldGenerator.BIOME_SNOW:
+			aur = clampf((0.34 - day_light) / 0.34, 0.0, 1.0) * (1.0 - clampf(cave * 4.0, 0.0, 1.0))
+		_sky.set_aurora(aur)
 
 	# ── Player carry-light: bright when dark or deep ────────────────────────────
 	# Floor near 0 so the daylight surface isn't washed out by an additive glow;

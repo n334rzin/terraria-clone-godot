@@ -31,6 +31,10 @@ var _corrupt   : bool  = false   # Lua Corrompida → recolours the moon blood-r
 # dusty tan (sandstorm) or a pale whiteout (blizzard). Driven by Events.biome_weather_changed.
 var _biome_wx  : String = ""
 var _bwx       : float  = 0.0
+# --- ADDED: aurora --- shimmering polar curtains on clear snow-biome nights. Driven by
+# Lighting (which knows the player's biome/depth) via set_aurora(); eased here.
+var _aurora    : float  = 0.0
+var _aurora_t  : float  = 0.0
 
 var _stars  : Array = []   # [Vector2 uv, phase]
 var _clouds : Array = []   # [uv, scale, speed]
@@ -98,6 +102,12 @@ func _process(dt: float) -> void:
 	_cloud_x = fmod(_cloud_x + dt * 0.01, 1.0)
 	_rain = move_toward(_rain, 1.0 if _raining else 0.0, dt * 0.4)
 	_bwx = move_toward(_bwx, 1.0 if _biome_wx != "" else 0.0, dt * 0.5)
+	_aurora = move_toward(_aurora, _aurora_t, dt * 0.5)
+
+
+## Lighting drives this each frame (it knows the player's biome + depth): 1 = full aurora.
+func set_aurora(v: float) -> void:
+	_aurora_t = clampf(v, 0.0, 1.0)
 
 
 func _draw_sky() -> void:
@@ -137,6 +147,10 @@ func _draw_sky() -> void:
 			var twinkle: float = 0.6 + 0.4 * sin(_t * 40.0 + s[1])
 			_painter.draw_circle(Vector2(uv.x * size.x, uv.y * size.y),
 				1.3, Color(1, 1, 1, star_a * twinkle))
+
+	# ── Aurora (clear snow-biome nights) ──────────────────────────────────────────
+	if _aurora > 0.02 and sky_vis > 0.2:
+		_draw_aurora(size)
 
 	# ── Dawn / dusk horizon glow ──────────────────────────────────────────────────
 	# A warm band hugging the horizon when the sun is low (sunrise / sunset),
@@ -202,6 +216,39 @@ func _draw_sky() -> void:
 
 ## One rolling silhouette layer. Height is a continuous function of world-x so
 ## it scrolls seamlessly (no wrap seams) as the camera moves.
+## Shimmering polar curtains: three wavy vertical ribbons of green/teal/violet light in
+## the upper sky, built from stacked convex quads (triangulation-safe) with a vertical
+## alpha fade + a sine shimmer animated by `_t`. Strength scaled by `_aurora`.
+func _draw_aurora(size: Vector2) -> void:
+	var top_y := size.y * 0.05
+	var bot_y := size.y * 0.40
+	var palette := [Color(0.32, 1.0, 0.56), Color(0.30, 0.90, 0.96), Color(0.62, 0.50, 1.0)]
+	var steps := 10
+	for b in range(3):
+		var col: Color = palette[b]
+		var bx := size.x * (0.20 + 0.30 * float(b))
+		var bw := size.x * 0.12
+		var drift := sin(_t * 0.5 + float(b)) * bw * 0.5
+		for i in range(steps):
+			var t0 := float(i) / float(steps)
+			var t1 := float(i + 1) / float(steps)
+			var y0 := lerpf(top_y, bot_y, t0)
+			var y1 := lerpf(top_y, bot_y, t1)
+			var w0 := bx + sin(t0 * 5.0 + _t * 1.0 + float(b) * 1.7) * bw + drift
+			var w1 := bx + sin(t1 * 5.0 + _t * 1.0 + float(b) * 1.7) * bw + drift
+			var h0 := bw * (0.55 - t0 * 0.30) * (0.7 + 0.3 * sin(t0 * 12.0 + _t * 4.0 + float(b)))
+			var h1 := bw * (0.55 - t1 * 0.30) * (0.7 + 0.3 * sin(t1 * 12.0 + _t * 4.0 + float(b)))
+			var a0 := maxf(0.0, _aurora * 0.42 * (1.0 - t0) * (0.6 + 0.4 * sin(t0 * 10.0 + _t * 3.0 + float(b))))
+			var a1 := maxf(0.0, _aurora * 0.42 * (1.0 - t1) * (0.6 + 0.4 * sin(t1 * 10.0 + _t * 3.0 + float(b))))
+			var quad := PackedVector2Array([
+				Vector2(w0 - h0, y0), Vector2(w0 + h0, y0),
+				Vector2(w1 + h1, y1), Vector2(w1 - h1, y1)])
+			var cols := PackedColorArray([
+				Color(col.r, col.g, col.b, a0), Color(col.r, col.g, col.b, a0),
+				Color(col.r, col.g, col.b, a1), Color(col.r, col.g, col.b, a1)])
+			_painter.draw_polygon(quad, cols)
+
+
 func _mountain_layer(size: Vector2, cam_x: float, sky_vis: float, factor: float,
 		base_y: float, amp: float, freq: float, phase: float,
 		night_col: Color, day_col: Color) -> void:

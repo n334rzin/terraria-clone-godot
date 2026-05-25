@@ -796,7 +796,8 @@ func _run_biome(args: Array) -> void:
 	var which := String(args[1]) if args.size() > 1 else "snow"
 	var seed_v : int = int(args[2]) if args.size() > 2 else 7
 	_on_start_requested(seed_v)
-	Progression.play_time = 210.0
+	# Optional arg 3 = time-of-day (e.g. ~30 = night, to review the aurora on snow nights).
+	Progression.play_time = float(args[3]) if args.size() > 3 else 210.0
 	var player = _world.get_player()
 	var gen = _world._generator
 	var bs := Blocks.BLOCK_SIZE
@@ -841,6 +842,7 @@ func _run_biome(args: Array) -> void:
 		_world._hud.visible = false
 	if StoryManager._sam_entity:
 		StoryManager._sam_entity.visible = false
+	await get_tree().create_timer(2.2).timeout   # real time so eased FX (aurora) reach full
 	await _settle(20)
 	var dir := "user://shots"
 	DirAccess.make_dir_recursive_absolute(dir)
