@@ -65,6 +65,12 @@ const POSES := {
 	"mine1": { "legf": Vector2i(0, 0),  "legb": Vector2i(0, 0),  "arm": Vector2i(-2, -8), "bob": 0 },
 	"mine2": { "legf": Vector2i(1, 0),  "legb": Vector2i(-1, 0), "arm": Vector2i(4, -2),  "bob": 0 },
 	"mine3": { "legf": Vector2i(1, 0),  "legb": Vector2i(-1, 0), "arm": Vector2i(5, 6),   "bob": 1 },
+	# Treading water — two alternating paddle frames. The body stays upright (the pose
+	# system only offsets limbs/bob); the legs scissor front/back and the front arm
+	# sweeps up-forward then pulls down-back, with the bob rocking the opposite way so
+	# it reads as a buoyant paddle/kick.
+	"swim":  { "legf": Vector2i(3, 1),  "legb": Vector2i(-3, -1), "arm": Vector2i(3, -4), "bob": -1 },
+	"swim2": { "legf": Vector2i(-3, -1),"legb": Vector2i(3, 1),   "arm": Vector2i(4, 5),  "bob": 1 },
 }
 
 

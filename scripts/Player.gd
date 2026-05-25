@@ -17,6 +17,12 @@ const PLACE_REACH   := 5
 const BARE_HAND_SPEED := 0.4     # mine speed with no tool
 const COYOTE_TIME   := 0.10
 const HARD_LAND_VY  := 520.0      # downward speed above which a landing shakes the camera
+# --- ADDED: fall damage --- landing faster than SAFE hurts; damage scales with the excess.
+# A flat jump lands at ~|JUMP_VELOCITY| = 310 px/s; HARD_LAND_VY (camera shake) is 520. SAFE
+# is set well above BOTH so normal jumps and modest drops never hurt — only real high falls do.
+const FALL_SAFE_VY  := 580.0      # px/s; impact speed below this is harmless
+const FALL_DMG_DIV  := 45.0       # px/s of excess speed per 1 HP of fall damage
+const FALL_DMG_MAX  := 60         # cap so a long plunge can't one-shot full HP
 # Movement feel: ground accel/decel give weight without feeling sluggish; a short
 # jump buffer forgives early presses; step assist auto-climbs 1-block ledges.
 const GROUND_ACCEL    := 1800.0   # px/s² toward target speed while steering
@@ -87,6 +93,9 @@ var _last_mine_drop : String = ""  # last mined drop id, so the floating name sh
 var _coyote_timer: float = 0.0
 var _jump_buffer : float = 0.0
 var _was_on_floor: bool = true
+# --- ADDED: step-assist hysteresis --- short lockout after a step so the auto-climb
+# can't re-fire every frame against the same ledge (which made the body jitter/flicker).
+var _step_cooldown: float = 0.0
 var _facing      : int = 1
 var _invuln      : float = 0.0
 var _attack_cd   : float = 0.0
@@ -231,12 +240,22 @@ func _rebuild_frames(parts: Dictionary) -> void:
 	var frames := SpriteFrames.new()
 	frames.remove_animation("default")
 	var defs := { "idle": ["idle"], "walk": ["walk1", "walk2"], "jump": ["jump"], "attack": ["mine1", "mine2", "mine3"] }
+	# --- ADDED: swimming --- two-frame paddle, only if the body kit provides the poses
+	# (the procedural HeroSprite fallback doesn't — _update_sprite falls back to idle then).
+	if parts.has("swim") and parts.has("swim2"):
+		defs["swim"] = ["swim", "swim2"]
 	for anim in defs:
 		frames.add_animation(anim)
 		# The attack frame is driven manually from the swing progress (see _update_sprite),
 		# so it must NOT auto-advance or loop — speed 0 holds whatever frame we set.
-		frames.set_animation_loop(anim, anim == "walk")
-		frames.set_animation_speed(anim, 0.0 if anim == "attack" else 9.0)
+		# walk and swim loop on their own; swim paddles slower (~6 fps) so it reads buoyant.
+		frames.set_animation_loop(anim, anim == "walk" or anim == "swim")
+		var speed: float = 9.0
+		if anim == "attack":
+			speed = 0.0
+		elif anim == "swim":
+			speed = 6.0
+		frames.set_animation_speed(anim, speed)
 		for pose in defs[anim]:
 			frames.add_frame(anim, parts[pose])
 	_sprite.sprite_frames = frames
@@ -448,6 +467,13 @@ func _physics_process(delta: float) -> void:
 			# A hard landing from a height punches the camera (game-feel).
 			if fall_vy > HARD_LAND_VY:
 				Events.camera_shake.emit(clampf((fall_vy - HARD_LAND_VY) / 700.0, 0.12, 0.5))
+			# --- ADDED: fall damage --- a fall faster than SAFE deals HP scaling with the
+			# excess speed (capped). Water cushions the landing (buoyancy already caps the
+			# sink speed) and a ladder catch is safe, so neither hurts.
+			if fall_vy > FALL_SAFE_VY and not _is_submerged() and not _on_ladder():
+				var fall_dmg: int = mini(FALL_DMG_MAX, int((fall_vy - FALL_SAFE_VY) / FALL_DMG_DIV))
+				if fall_dmg > 0:
+					take_damage_raw(fall_dmg)
 		_coyote_timer = COYOTE_TIME
 	else:
 		_coyote_timer = max(0.0, _coyote_timer - delta)
@@ -592,31 +618,50 @@ func _check_survival(delta: float) -> void:
 
 
 # --- ADDED: gamefeel (water) ──────────────────────────────────────────────────
-# Water physics while the body cell is submerged: buoyant resistance (you sink slowly
-# and move sluggishly), a gentle sideways CURRENT whose direction drifts smoothly by
-# world-x (so different stretches flow different ways without a flow field), and swim-up
-# while holding jump so deep water is traversable rather than a drowning trap.
-const WATER_SINK_CAP := 70.0       # max downward speed in water (air terminal is ~10×)
-const WATER_DRAG     := 0.85       # horizontal damping per physics frame
-const WATER_CURRENT  := 9.0        # sideways push per physics frame (terminal ~60 px/s)
-const WATER_SWIM_UP  := 95.0       # upward speed while holding jump under water
+# Proper SWIMMING while the body cell is submerged. Gravity is suppressed (buoyant): instead
+# of free-falling, vertical speed eases toward a gentle target — neutral when treading, up
+# while holding jump/UP, down while holding DOWN. Horizontal speed is reduced and mildly
+# damped so motion glides (fluid, not floaty-bouncy). A faint sideways CURRENT (direction
+# drifting smoothly by world-x) keeps the water feeling alive.
+const WATER_SINK_CAP := 70.0       # passive sink speed when treading water (no vertical input)
+const WATER_DRAG     := 0.86       # horizontal damping per physics frame
+const WATER_CURRENT  := 7.0        # sideways push per physics frame (terminal ~50 px/s)
+const WATER_SWIM_UP  := 105.0      # upward swim speed while holding jump / UP
+const WATER_SWIM_DOWN := 95.0      # downward swim speed while holding DOWN
+const WATER_MOVE_MULT := 0.78      # horizontal speed scale while submerged (a bit sluggish)
+const WATER_VACCEL   := 620.0      # px/s² easing rate toward the vertical swim target
+
+## True while the cell the body occupies (its origin/centre cell) is water — the single
+## source of truth for "submerged", shared by swimming, fall-damage and the swim animation.
+func _is_submerged() -> bool:
+	if _chunk_manager == null:
+		return false
+	var c := _player_block()
+	return _chunk_manager.get_block(c.x, c.y) == Blocks.WATER
 
 func _apply_water(delta: float) -> void:
-	if _chunk_manager == null:
+	if not _is_submerged():
 		return
-	var c := _player_block()
-	if _chunk_manager.get_block(c.x, c.y) != Blocks.WATER:
-		return
-	# Buoyant resistance: cap + ease down the sink speed instead of free-falling.
-	if velocity.y > WATER_SINK_CAP:
-		velocity.y = move_toward(velocity.y, WATER_SINK_CAP, 900.0 * delta)
+	# Vertical: suppress gravity (which _apply_gravity already added this frame) and ease
+	# toward a steady swim target so motion is smooth, not bouncy. Up/Down swim at a fixed
+	# pace; with no vertical input the body drifts down slowly (buoyant near-float).
+	var v_target := WATER_SINK_CAP
+	if _swim_up_pressed():
+		v_target = -WATER_SWIM_UP
+	elif _climb_down_pressed():
+		v_target = WATER_SWIM_DOWN
+	velocity.y = move_toward(velocity.y, v_target, WATER_VACCEL * delta)
+	# Horizontal: a touch slower than on land, with mild drag so it glides to a stop.
 	velocity.x *= WATER_DRAG
-	# Smooth left/right current bands (~300 px wide) so it reads as flowing water — raw
+	velocity.x = clampf(velocity.x, -WALK_SPEED * WATER_MOVE_MULT * _move_mult(), WALK_SPEED * WATER_MOVE_MULT * _move_mult())
+	# Smooth left/right current bands (~600 px wide) so it reads as flowing water — raw
 	# sine eases the push through zero at band edges instead of snapping direction.
 	velocity.x += sin(global_position.x * 0.01) * WATER_CURRENT
-	# Hold jump to swim upward.
-	if Input.is_action_pressed("jump"):
-		velocity.y = move_toward(velocity.y, -WATER_SWIM_UP, 700.0 * delta)
+
+
+## Swim-up intent: hold jump / Up (mirrors the ladder climb-up binding).
+func _swim_up_pressed() -> bool:
+	return Input.is_action_pressed("jump") or Input.is_action_pressed("ui_up")
 
 
 ## Advances the free-running swing phase while an attack/mine is active so the chop
@@ -632,9 +677,13 @@ func _advance_swing(delta: float) -> void:
 func _update_sprite() -> void:
 	if not _use_sprite:
 		return
-	# Pick animation by state: jump > attack > walk > idle
+	# Pick animation by state: swim (submerged) > jump > attack > walk > idle.
+	# Swimming wins even over jump, since the body is airborne-ish in water; if the
+	# current body kit lacks the swim poses, fall back to idle so nothing crashes.
 	var anim := "idle"
-	if not is_on_floor():
+	if _is_submerged():
+		anim = "swim" if _sprite.sprite_frames != null and _sprite.sprite_frames.has_animation("swim") else "idle"
+	elif not is_on_floor():
 		anim = "jump"
 	elif _attack_t > 0.0:
 		anim = "attack"
@@ -970,6 +1019,7 @@ func _invoke_timers(delta: float) -> void:
 	_attack_cd   = max(0.0, _attack_cd - delta)
 	_knockback_t = max(0.0, _knockback_t - delta)
 	_dash_cd     = max(0.0, _dash_cd - delta)
+	_step_cooldown = max(0.0, _step_cooldown - delta)   # --- ADDED: step-assist hysteresis ---
 
 
 func _handle_movement(delta: float) -> void:
@@ -1041,18 +1091,27 @@ func _handle_dash() -> void:
 
 ## Auto-climbs a single-block ledge so walking bumpy terrain feels fluid instead
 ## of snagging on every 1-tile step (CharacterBody2D has no built-in step-up).
-## Runs right after move_and_slide: if grounded and pressed against a wall that is
-## exactly one tile tall with clear space above, lift the body one tile so its
-## momentum carries it onto the ledge.
+## Runs right after move_and_slide. The old version blindly teleported the body up a
+## full tile EVERY frame it touched a 1-block ledge — overshooting the step top, so the
+## body popped above it, fell back onto the edge, and re-triggered: a per-frame up/down
+## oscillation (the reported flicker). This version (1) only fires while actually pressing
+## INTO the ledge, (2) snaps the feet to sit exactly on the step top (no overshoot), and
+## (3) holds a short cooldown so it can't toggle again until the body has settled.
 func _step_assist() -> void:
 	if _chunk_manager == null or grappling or _knockback_t > 0.0:
 		return
+	if _step_cooldown > 0.0:
+		return   # hysteresis: just stepped — let the body settle before another climb
 	if not is_on_floor() or not is_on_wall():
 		return
+	# Only climb when steering INTO the ledge (input direction == the way we face) and the
+	# wall is actually opposing that push — not when merely brushing a wall while idle.
 	var dir := Input.get_axis("move_left", "move_right")
 	if dir == 0.0:
 		return
 	var side := signi(int(dir))
+	if signi(int(round(get_wall_normal().x))) == side:
+		return   # the wall is on the far side / not what we're pressing into
 	var bs := float(Blocks.BLOCK_SIZE)
 	# Column just past the body's leading edge; floor row directly beneath the feet.
 	var ahead_col := floori((global_position.x + W * 0.5 + side * (W * 0.5 + 2.0)) / bs)
@@ -1068,8 +1127,16 @@ func _step_assist() -> void:
 	var here_col := floori((global_position.x + W * 0.5) / bs)
 	if Blocks.is_solid(_chunk_manager.get_block(here_col, floor_row - 3)):
 		return
-	global_position.y -= bs
+	# Lift the feet to sit EXACTLY on the step's top surface (top of row floor_row-1)
+	# instead of a blind one-tile teleport. Clamped to (0, bs] so we never jump more than
+	# a single block and never nudge downward — this kills the overshoot that flickered.
+	var step_top := float(floor_row - 1) * bs
+	var lift := clampf((global_position.y + H) - step_top, 0.0, bs)
+	if lift <= 0.5:
+		return   # already level with the step — nothing to climb (avoids a 0-lift toggle)
+	global_position.y -= lift
 	velocity.y = 0.0
+	_step_cooldown = 0.10   # ~6 physics frames: long enough to settle, short enough to feel instant
 	# The wall hit just zeroed horizontal speed; restore forward momentum so climbing
 	# a staircase flows continuously instead of stuttering (re-accelerating) per step.
 	velocity.x = float(side) * maxf(absf(velocity.x), WALK_SPEED * 0.6)

@@ -72,6 +72,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "blockart":
 		_run_blockart(args)
 		return
+	if args.size() > 0 and args[0] == "town2":
+		_run_town2(args)
+		return
 	if args.size() > 0 and args[0] == "swing":
 		_run_swing(args)
 		return
@@ -517,6 +520,47 @@ func _run_village(args: Array) -> void:
 
 ## Wide surface shot of the spawn area so the assistant can see the NPC village,
 ## starter huts and townsfolk at once. Run WITHOUT --headless: -- town [seed] [zoom]
+## Capture an EXTRA village (HOME + offset). Teleports the player there so chunks
+## generate + the NPCManager populates it, then screenshots + tallies. -- town2 [seed] [offset]
+func _run_town2(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	var off    : int = int(args[2]) if args.size() > 2 else 700
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	var bs := Blocks.BLOCK_SIZE
+	var p = _world.get_player()
+	var sx := int(_world._spawn_pos.x / bs)
+	var tx := sx + off
+	var sy : int = _world._generator.get_surface_row(tx)
+	p.global_position = Vector2(float(tx) * bs, float(sy - 3) * bs)
+	await get_tree().create_timer(7.0).timeout   # let chunks gen + the village populate
+	if _world._camera:
+		_world._camera.zoom = Vector2(0.55, 0.55)
+		_world._camera.position_smoothing_enabled = false
+		_world._camera.global_position = Vector2(float(tx) * bs, float(sy - 6) * bs)
+	await _settle(20)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir + "/town2.png"
+	get_viewport().get_texture().get_image().save_png(path)
+	var cm = _world._chunk_manager
+	var near_npcs := 0
+	for n in get_tree().get_nodes_in_group("npcs"):
+		if is_instance_valid(n) and absf(n.global_position.x / bs - float(tx)) < 40.0:
+			near_npcs += 1
+	var huts := { "plank": 0, "chest": 0, "torch": 0, "wood": 0, "door": 0 }
+	for by in range(sy - 24, sy + 10):
+		for dx in range(-40, 41):
+			match cm.get_block(tx + dx, by):
+				Blocks.PLANK:       huts["plank"] += 1
+				Blocks.CHEST:       huts["chest"] += 1
+				Blocks.TORCH_BLOCK: huts["torch"] += 1
+				Blocks.WOOD:        huts["wood"] += 1
+				Blocks.DOOR_OPEN:   huts["door"] += 1
+	print("TOWN2 seed=%d offset=%d tx=%d near_npcs=%d hutblocks=%s abs=%s" % [seed_v, off, tx, near_npcs, str(huts), ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
 func _run_town(args: Array) -> void:
 	var seed_v : int   = int(args[1]) if args.size() > 1 else 7
 	var zoom   : float = float(args[2]) if args.size() > 2 else 0.55

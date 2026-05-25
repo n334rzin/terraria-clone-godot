@@ -191,6 +191,22 @@ const CAMP_MAX_HALFW := 3
 const CAMP_ROOF_H := 3             # canopy height above the highest ground
 const CAMP_MAX_SLOPE := 4
 
+# ── Extra surface villages (sister hamlets to the spawn town) ─────────────────
+# Small INHABITED hut-clusters seeded at FIXED columns either side of the home
+# village, so the player keeps stumbling on signs of life as they explore. A
+# sibling NPC pass populates these same columns with villagers, so the offsets
+# below are a hard CONTRACT shared with that agent (do NOT change them): one
+# hamlet at HOME ± EXTRA_VILLAGE_OFFSETS, where HOME = the spawn-village centre
+# column (resolved exactly like find_spawn / the existing TOWN_EXCLUSION test —
+# WorldGenerator.WORLD_WIDTH / 2). Each hamlet is a row of a few cottages built
+# in the SAME construction language as the home huts, reusing _stamp_house.
+const EXTRA_VILLAGE_OFFSETS : Array[int] = [-1400, -700, 700, 1400]
+const EXTRA_VILLAGE_HUTS := 3       # cottages per hamlet
+const EXTRA_VILLAGE_SPACING := 11   # columns between hut centres (≥ widest hut + gap)
+const EXTRA_VILLAGE_HALFW := 3      # interior half-width → 9-wide cottage (matches home huts)
+const EXTRA_VILLAGE_H := 4          # interior height in tiles
+const EXTRA_VILLAGE_MAX_SLOPE := 5  # reject a hut whose own footprint terrain varies more
+
 # Per-cell decay/detail salts (decorrelate the position hashes).
 const SALT_ROOF    := 11
 const SALT_CEIL    := 17
@@ -254,6 +270,12 @@ func stamp_chunk(cp: Vector2i, data: PackedByteArray) -> Dictionary:
 			var h := _house_at(gi)
 			if not h.is_empty():
 				_stamp_house(h, base_bx, base_by, data, walls, chests)
+
+	# Extra surface villages — fixed inhabited hamlets either side of the spawn town
+	# (HOME ± EXTRA_VILLAGE_OFFSETS). Share the houses' surface band; each is a short
+	# row of cottages stamped via the existing _stamp_house helper.
+	if base_by + CHUNK > HOUSE_BAND_MIN and base_by < HOUSE_BAND_MAX:
+		_stamp_extra_villages(base_bx, base_by, data, walls, chests)
 
 	# Underground Aethel Corp labs.
 	if base_by + CHUNK > LAB_BAND_TOP - 2 and base_by < LAB_BAND_BOT + LAB_MAX_H + 4:
@@ -655,6 +677,119 @@ func _stamp_house(h: Dictionary, base_bx: int, base_by: int, data: PackedByteArr
 	for col: int in range(left + 1, right):
 		if col != cx and _hash01(SALT_MOSS, col, ceil_y) < 0.2:
 			_put(data, base_bx, base_by, col, ceil_y - 1, Blocks.LEAVES)
+
+
+# ── Extra surface villages (sister hamlets to the spawn town) ─────────────────
+
+## The home-village centre column. Resolved EXACTLY like the spawn placement:
+## World._setup_npcs feeds spawn_village(find_spawn().x), and find_spawn() starts
+## at WORLD_WIDTH / 2 and returns the first column near it with head-room — which,
+## given the surface sits at SURFACE_ROW(~80) ≫ 3, is the centre column itself. So
+## HOME == WORLD_WIDTH / 2, the same anchor the TOWN_EXCLUSION tests already use.
+func _home_center_bx() -> int:
+	return WorldGenerator.WORLD_WIDTH / 2
+
+
+## Stamps every extra-village hut that overlaps this chunk. Cheap + bounded: four
+## fixed hamlets, EXTRA_VILLAGE_HUTS cottages each, gated to the surface band by the
+## caller. Each hut is a deterministic _stamp_house descriptor (pure in its centre
+## column + the world-seed), so a hut spanning chunk borders is written identically
+## from any side — matching the lattice structures' cross-chunk contract.
+func _stamp_extra_villages(base_bx: int, base_by: int, data: PackedByteArray,
+		walls: Array[Vector3i], chests: Array[Vector2i]) -> void:
+	var home := _home_center_bx()
+	var reach := (EXTRA_VILLAGE_HUTS - 1) * EXTRA_VILLAGE_SPACING / 2 + EXTRA_VILLAGE_HALFW + 4
+	for off: int in EXTRA_VILLAGE_OFFSETS:
+		var vcx := home + off
+		# Skip whole hamlets that can't touch this chunk's columns (cheap reject).
+		if vcx + reach < base_bx or vcx - reach >= base_bx + CHUNK:
+			continue
+		var start := vcx - (EXTRA_VILLAGE_HUTS - 1) * EXTRA_VILLAGE_SPACING / 2
+		for i: int in range(0, EXTRA_VILLAGE_HUTS):
+			var hut_cx := start + i * EXTRA_VILLAGE_SPACING
+			var h := _extra_hut_at(hut_cx, i)
+			if h.is_empty():
+				continue
+			_stamp_house(h, base_bx, base_by, data, walls, chests)
+			_furnish_extra_hut(h, i, base_bx, base_by, data)
+
+
+## Builds a _stamp_house-compatible descriptor for an inhabited hamlet cottage at
+## column `hut_cx`. Unlike _house_at there is NO spawn-chance / lattice gate (these
+## huts are deliberate), but the SAME flat-ground requirement applies so a cottage
+## never floats or buries itself; an unbuildable plot is simply dropped ({}).
+func _extra_hut_at(hut_cx: int, slot: int) -> Dictionary:
+	var half_w := EXTRA_VILLAGE_HALFW
+	var left := hut_cx - half_w - 1
+	var right := hut_cx + half_w + 1
+	if left < 6 or right >= WorldGenerator.WORLD_WIDTH - 6:
+		return {}
+
+	# Need fairly flat ground under the whole footprint (mirrors _house_at).
+	var smin := 1000000
+	var smax := -1000000
+	for bx: int in range(left, right + 1):
+		var s := _gen.get_surface_row(bx)
+		if s < smin: smin = s
+		if s > smax: smax = s
+	if smax - smin > EXTRA_VILLAGE_MAX_SLOPE:
+		return {}
+
+	var ih := EXTRA_VILLAGE_H
+	var floor_y := smin                          # floor flush with the highest ground
+	var ceil_y := floor_y - ih - 1               # solid (flat) ceiling row
+	var roof_steps := half_w                     # stepped gable rows (same as houses)
+
+	# Deterministic per-hut choices (pure in hut_cx + slot → chunk-independent). Doors
+	# alternate side by slot so neighbouring cottages "open" toward each other onto a
+	# shared street rather than all facing the same way.
+	var door_right := (slot % 2 == 1)
+	var interior_lo := left + 1
+	var interior_hi := right - 1
+	var chest_col := clampi(hut_cx - 1, interior_lo, interior_hi)
+	var wb_col := clampi(hut_cx + 1, interior_lo, interior_hi)
+
+	return {
+		"left": left, "right": right, "cx": hut_cx,
+		"floor_y": floor_y, "ceil_y": ceil_y, "roof_steps": roof_steps,
+		"door_col": right if door_right else left,
+		"chest_col": chest_col,
+		"pot_col": -1,                            # accent added in _furnish_extra_hut
+		"wb_col": wb_col if wb_col != chest_col else -1,
+	}
+
+
+## Re-asserts a few "lived-in" touches on a freshly stamped cottage so a hamlet hut
+## reads as inhabited (a settlement) rather than a weathered ruin: a warm WINDOW in a
+## wall, a TORCH on the floor for light, and one theme-accent station. Uses only _put
+## + existing blocks, and only inside the current chunk (via _put's own bounds check).
+func _furnish_extra_hut(h: Dictionary, slot: int, base_bx: int, base_by: int,
+		data: PackedByteArray) -> void:
+	var left := int(h["left"]); var right := int(h["right"]); var cx := int(h["cx"])
+	var floor_y := int(h["floor_y"]); var ceil_y := int(h["ceil_y"])
+	var door_col := int(h["door_col"])
+
+	# A warm lit WINDOW high on the wall OPPOSITE the door (counts as a wall block).
+	var win_wall := left if door_col == right else right
+	var win_row := floor_y - 2
+	if win_row > ceil_y + 1:
+		_put(data, base_bx, base_by, win_wall, win_row, Blocks.WINDOW)
+
+	# A torch on the interior floor for light (kept off the chest/workbench columns).
+	var torch_col := clampi(cx + (1 if slot % 2 == 0 else -1), left + 1, right - 1)
+	_put(data, base_bx, base_by, torch_col, floor_y - 1, Blocks.TORCH_BLOCK)
+
+	# One theme-accent crafting station per hut, cycling existing furniture so the
+	# hamlets feel light-themed (smithy / kitchen / etc.) without new block types.
+	var accent_col := clampi(cx + (-2 if slot % 2 == 0 else 2), left + 1, right - 1)
+	var accent := Blocks.FURNACE
+	match slot % 4:
+		0: accent = Blocks.FURNACE
+		1: accent = Blocks.ANVIL
+		2: accent = Blocks.CAMPFIRE
+		_: accent = Blocks.POT
+	if accent_col != torch_col:
+		_put(data, base_bx, base_by, accent_col, floor_y - 1, accent)
 
 
 # ── Aethel Corp lab (underground facility) ────────────────────────────────────

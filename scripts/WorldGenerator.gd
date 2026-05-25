@@ -47,6 +47,23 @@ const BIOME_SNOW    := 3   # --- ADDED: surface biomes wave --- cold Tundra (sno
 const BIOME_JUNGLE  := 4   # --- ADDED: surface biomes wave --- lush dense jungle
 const BIOME_CORRUPT := 5   # --- ADDED: surface biomes wave --- Core-9 surface-corruption scar
 
+# ── Underground regions ("cave biomes") ───────────────────────────────────────
+# --- ADDED: underground-variety wave --- low-frequency REGIONAL theming so different
+# stretches of the underground feel distinct. A region is picked from a smooth, very-low-
+# frequency 2-D field (reusing _biome_noise at a decorrelated offset → wide contiguous
+# zones, no per-tile noise, no extra noise object). Each region only BIASES existing
+# blocks/décor — it never introduces a new block constant:
+#   ICY     → patches of plain stone re-skinned to SNOW (frozen caverns)
+#   LUSH    → patches re-skinned to JUNGLE_GRASS (mossy overgrowth) + a little tall grass
+#   CRYSTAL → stone stays normal, but GLOW_CRYSTAL clusters are far more common here
+#   ASHEN   → patches re-skinned to ASH (a barren, scorched stretch)
+#   NORMAL  → unchanged plain stone (the common default; keeps regions special)
+const REGION_NORMAL  := 0
+const REGION_ICY     := 1
+const REGION_LUSH    := 2
+const REGION_CRYSTAL := 3
+const REGION_ASHEN   := 4
+
 # ── Noise objects ─────────────────────────────────────────────────────────────
 var _terrain_noise  : FastNoiseLite
 var _cave_noise     : FastNoiseLite
@@ -146,6 +163,29 @@ func biome_at(bx: int) -> int:
 	return BIOME_DESERT
 
 
+## --- ADDED: underground-variety wave --- Underground REGION at a cell. Sampled from a
+## smooth, very-low-frequency 2-D field (the biome noise reused at a big decorrelated
+## offset and scaled down) so regions are wide and contiguous — a given cave stretch is
+## one theme, not a per-tile speckle. Only meaningful underground; callers gate on depth.
+## NORMAL dominates (regions sit at the field's extremes) so themed zones stay special.
+func region_at(bx: int, by: int) -> int:
+	# Reuse _biome_noise (freq 0.0016) at 0.5× rate + offset → an even broader 2-D field.
+	var r := _biome_noise.get_noise_2d(float(bx) * 0.5 - 4200.0, float(by) * 0.5 + 5100.0)
+	if r < -0.34:
+		return REGION_ICY
+	if r > 0.34:
+		return REGION_ASHEN
+	# A second decorrelated sample splits the mid-band into lush / crystal pockets, so
+	# these two don't merely ring the icy/ashen extremes but form their own zones.
+	if r > -0.10 and r < 0.12:
+		var s := _biome_noise.get_noise_2d(float(bx) * 0.5 + 8800.0, float(by) * 0.5 - 2600.0)
+		if s < -0.26:
+			return REGION_LUSH
+		if s > 0.26:
+			return REGION_CRYSTAL
+	return REGION_NORMAL
+
+
 ## Public surface-row accessor (used by the lighting system).
 func get_surface_row(bx: int) -> int:
 	return _surface_row_at(bx)
@@ -217,8 +257,8 @@ func _get_block(bx: int, by: int) -> int:
 		return Blocks.GRASS
 
 	if depth <= 4:
-		# Carve caves near surface only rarely
-		if _is_cave(bx, by, 0.72):
+		# Carve caves near surface only rarely (raised 0.72→0.78: tighter near-surface pockets)
+		if _is_cave(bx, by, 0.78):
 			return Blocks.AIR
 		if biome == BIOME_DESERT:
 			return Blocks.SAND if depth <= 3 else Blocks.STONE
@@ -238,7 +278,9 @@ func _get_block(bx: int, by: int) -> int:
 
 	# Cave carving: blob pockets (Perlin threshold) OR winding worm TUNNELS that connect
 	# them into a navigable system. Tunnels start a bit below the surface crust.
-	if _is_cave(bx, by, 0.65) or (depth > 8 and from_bottom > 22 and _is_tunnel(bx, by)):
+	# Cavern threshold raised 0.65→0.72 so only stronger noise carves → smaller, less
+	# hollow caverns (still connected by the worm tunnels below).
+	if _is_cave(bx, by, 0.72) or (depth > 8 and from_bottom > 22 and _is_tunnel(bx, by)):
 		return Blocks.AIR
 
 	# Ore veins
@@ -257,6 +299,24 @@ func _get_block(bx: int, by: int) -> int:
 	if by >= 179 and by < 317 and tn > 0.64:
 		return Blocks.SILICON_STONE
 
+	# --- ADDED: underground-variety wave --- regional ("cave biome") stone re-skin.
+	# A bounded, PATCHY fraction of the remaining plain stone is recoloured to match the
+	# local underground region, so different stretches read distinct without new blocks.
+	# Runs only well below the crust (depth > 6) and ABOVE the narrative depth-bands (by <
+	# 179), so it themes the broad upper-mid underground without muddying the Jardins de
+	# Silício / Abismo bands. The patch gate reuses `tn` (no extra noise sample) →
+	# contiguous blotches, never a solid wall of one material. CRYSTAL keeps normal stone
+	# (its identity is the denser GLOW_CRYSTAL décor, handled in place_crystals).
+	if depth > 6 and by < 179:
+		var region := region_at(bx, by)
+		if tn > -0.20 and tn < 0.50:        # ~middle band of the field → a minority of cells
+			if region == REGION_ICY:
+				return Blocks.SNOW
+			if region == REGION_LUSH:
+				return Blocks.JUNGLE_GRASS
+			if region == REGION_ASHEN:
+				return Blocks.ASH
+
 	# Default stone (deepstone at depth > 160)
 	if depth > 160:
 		return Blocks.DEEPSTONE
@@ -271,7 +331,9 @@ func _is_cave(bx: int, by: int, threshold: float) -> bool:
 ## A winding tunnel: the worm field's near-zero contour forms continuous lines through the
 ## rock, so carving |noise| < width yields connected corridors (not isolated blobs).
 func _is_tunnel(bx: int, by: int) -> bool:
-	return absf(_worm_noise.get_noise_2d(float(bx), float(by))) < 0.045
+	# Half-width narrowed 0.045→0.034 so corridors are a bit tighter (still continuous,
+	# since they still straddle the worm field's zero contour — just slimmer).
+	return absf(_worm_noise.get_noise_2d(float(bx), float(by))) < 0.034
 
 
 func _hellstone_or_deepstone(bx: int, by: int) -> int:
@@ -665,6 +727,7 @@ func place_liquids(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 			_stamp_pool(gx, gy, LATTICE, base_bx, base_by, lava_band_top, deepest_open, data)
 
 	_obsidian_pass(data)
+	_drain_floating_water(base_bx, base_by, data)
 
 
 ## Carves and fills one lattice-cell pool, writing only the tiles that fall
@@ -771,6 +834,45 @@ func _obsidian_pass(data: PackedByteArray) -> void:
 		data[i] = Blocks.OBSIDIAN
 
 
+## Removes FLOATING water — tiles with nothing solid holding them up. A water bowl is
+## carved as an ellipse into whatever terrain existed, so when one lands over a cave/
+## tunnel (or its thin edges / lava water-cap overhang a void) the lower cells end up with
+## AIR beneath them and read as water hanging in mid-air. Rule (Terraria-correct): water
+## may only rest on a solid floor or on more water; any water cell with AIR directly below
+## drains. Iterated TOP-DOWN repeatedly so a whole unsupported column collapses — once the
+## bottom cell drains, the one above it now has air below and drains too — leaving only
+## water that bottoms out on solid (a real basin). Cheap: a few in-place sweeps over the
+## CHUNK_SIZE² byte array, bounded by CHUNK_SIZE passes (no recursion, no allocations).
+##
+## Bottom chunk row: the supporting cell lives in the chunk below (not in `data`), so we
+## consult the deterministic base terrain via _get_block — if that's solid the water is
+## kept (it rests on the rock/soil of the next chunk), else it's a void and drains.
+func _drain_floating_water(base_bx: int, base_by: int, data: PackedByteArray) -> void:
+	var changed := true
+	var guard := 0
+	while changed and guard < CHUNK_SIZE:
+		changed = false
+		guard += 1
+		for ly in range(CHUNK_SIZE):
+			for lx in range(CHUNK_SIZE):
+				var idx := ly * CHUNK_SIZE + lx
+				if data[idx] != Blocks.WATER:
+					continue
+				var below_solid := false
+				if ly + 1 < CHUNK_SIZE:
+					var b: int = data[(ly + 1) * CHUNK_SIZE + lx]
+					# Solid floor, or more water below (a stacked column rests on its base),
+					# or lava below (a water cap legitimately sits on the lava surface).
+					below_solid = Blocks.is_solid(b) or b == Blocks.WATER or b == Blocks.LAVA
+				else:
+					# Lowest row: support is in the chunk below — judge by base terrain.
+					var bb: int = _get_block(base_bx + lx, base_by + ly + 1)
+					below_solid = Blocks.is_solid(bb)
+				if not below_solid:
+					data[idx] = Blocks.AIR   # nothing under it → it was floating
+					changed = true
+
+
 ## Places breakable pots on underground floors.  Deterministic per chunk+seed.
 ## Instead of throwing random darts that almost never hit a cave floor, we SCAN
 ## every column for air-resting-on-solid floor positions (cave floors, the rims
@@ -834,13 +936,24 @@ func place_pots(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 ## Plants glowing Aetherium crystal clusters on deep cave floors so descending is
 ## rewarding (each casts its own cyan light). Deterministic per chunk+seed; sparse
 ## and only well below the surface, so they read as special finds.
+##
+## --- ADDED: underground-variety wave --- now region-aware: a CRYSTAL region makes the
+## clusters far more common (its defining feature), and ICY / LUSH regions get a subtle
+## FLOOR accent — the ground tile under a cave floor is re-skinned to SNOW (frosty) or
+## JUNGLE_GRASS (mossy), with the odd TALL_GRASS tuft in lush — so those stretches read
+## distinct underfoot. The region is sampled ONCE at the chunk centre (regions are wide,
+## a 16² chunk sits inside one), keeping this cheap and contiguous. No new block consts.
 func place_crystals(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 	var base_bx := chunk_pos.x * CHUNK_SIZE
 	var base_by := chunk_pos.y * CHUNK_SIZE
 	var rng := RandomNumberGenerator.new()
 	rng.seed = (hash(chunk_pos) * 911) ^ (_seed * 2246822519)
-	if rng.randf() > 0.32:
-		return                                       # most deep chunks have none
+
+	var region := region_at(base_bx + CHUNK_SIZE / 2, base_by + CHUNK_SIZE / 2)
+	# Crystal region: most chunks DO get crystals; elsewhere they stay rare specials.
+	var chunk_gate: float = 0.78 if region == REGION_CRYSTAL else 0.32
+	if rng.randf() > chunk_gate:
+		return
 
 	var slots: Array[Vector2i] = []
 	for lx in range(CHUNK_SIZE):
@@ -857,12 +970,33 @@ func place_crystals(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 				slots.append(Vector2i(lx, ly))
 	if slots.is_empty():
 		return
-	var count: int = min(rng.randi_range(1, 2), slots.size())
+
+	# CRYSTAL region grows the clusters; other regions keep the original sparse 1-2.
+	var max_count: int = 4 if region == REGION_CRYSTAL else 2
+	var count: int = min(rng.randi_range(1, max_count), slots.size())
 	for _i in range(count):
 		var pick := rng.randi_range(0, slots.size() - 1)
 		var s: Vector2i = slots[pick]
 		slots.remove_at(pick)
 		data[s.y * CHUNK_SIZE + s.x] = Blocks.GLOW_CRYSTAL
+
+	# Subtle FLOOR accents for ICY / LUSH on the REMAINING (non-crystal) floors. We
+	# re-skin the SOLID GROUND beneath the floor (keeps the cave walkable) and, in lush,
+	# sometimes stand a non-solid TALL_GRASS tuft in the open floor cell. Bounded by a
+	# per-floor roll so it's a light dusting, not a wholesale repaint.
+	if region == REGION_ICY or region == REGION_LUSH:
+		var ground_block: int = Blocks.SNOW if region == REGION_ICY else Blocks.JUNGLE_GRASS
+		for s2: Vector2i in slots:
+			if rng.randf() >= 0.5:
+				continue
+			var gi := (s2.y + 1) * CHUNK_SIZE + s2.x      # the solid tile under the floor
+			var g: int = data[gi]
+			if g == Blocks.STONE or g == Blocks.DEEPSTONE:
+				data[gi] = ground_block
+			if region == REGION_LUSH and rng.randf() < 0.35:
+				var fi := s2.y * CHUNK_SIZE + s2.x        # open floor cell above the ground
+				if data[fi] == Blocks.AIR:
+					data[fi] = Blocks.TALL_GRASS
 
 
 ## Sparsely embeds a recovered DATA_TERMINAL (quest chip) into solid stone in the

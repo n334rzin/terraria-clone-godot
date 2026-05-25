@@ -55,6 +55,24 @@ var _atk_cd       : float = 0.0
 var _help_interval: float = 14.0
 var _help_cd      : float = 6.0
 
+# ── Leash / anti-disappear tuning ──────────────────────────────────────────────
+# Villagers vanished because the soft leash only nudged the wander direction every
+# few seconds — between nudges (or when chasing a foe, or shoved by knockback) they
+# could keep drifting, walk off a ledge, or fall through unloaded terrain and never
+# come back. The leash is now HARD: past LEASH_SOFT the NPC walks straight home every
+# frame, and past LEASH_HARD (or if it falls well below its home surface, i.e. into
+# the void/a cave) it is rescued back onto its home column. home_bx is the anchor.
+const LEASH_SOFT  : float = 8.0     # blocks; beyond this, force a walk-back NOW
+const LEASH_HARD  : float = 18.0    # blocks; beyond this, snap back to home surface
+const LEASH_FALL  : int   = 14      # rows below home surface → rescue (fell off/into void)
+var _rescue_cd    : float = 0.0     # throttles surface lookups for the rescue check
+# The QA/screenshot harnesses (Main.gd `--` CLI modes) deliberately fling NPCs to a
+# far x to isolate other systems (e.g. the door test parks them at -100000). Those
+# runs pass user cmdline args; a normal game launch passes none. We skip ONLY the
+# rescue-teleport in that case so the harness can still position NPCs by hand — real
+# play (no args) keeps the full anti-disappear guarantee.
+static var _qa_run : bool = OS.get_cmdline_user_args().size() > 0
+
 
 func setup(type: String, cm, mgr = null) -> void:
 	npc_type = type
@@ -158,6 +176,95 @@ func _configure() -> void:
 				{ "id": "potion_magic", "price": 24 },
 				{ "id": "mana_crystal", "price": 200 },
 			]
+		# --- ADDED: Outlying villages wave — a DIFFERENT society of townsfolk ────────
+		# A rougher frontier folk that settle the camps away from the home spawn:
+		# nomads, hermits, farmers, fishers and smiths. Distinct names, palettes
+		# (see NPC_KITS) and their own PT-BR idle/greeting lines.
+		"nomade":
+			npc_name = "Nômade"
+			_color = Color("#c9a24a")
+			_atk_range = 210.0; _atk_damage = 11; _atk_interval = 1.1
+			_proj_color = Color(0.95, 0.8, 0.4); _help_interval = 16.0
+			dialogue = [
+				"Andei por dunas e ruínas... este acampamento é só mais uma parada.",
+				"O deserto guarda segredos que a Aethel preferia esquecer.",
+				"Viajante reconhece viajante. Sente-se, divida a fogueira.",
+				"Carrego mapas velhos. Talvez um deles aponte pro Núcleo.",
+			]
+			shop = [
+				{ "id": "torch",         "price": 2 },
+				{ "id": "berry",         "price": 2 },
+				{ "id": "health_potion", "price": 15 },
+				{ "id": "wood",          "price": 1 },
+			]
+		"eremita":
+			npc_name = "Eremita"
+			_color = Color("#6f7d6a")
+			_atk_range = 230.0; _atk_damage = 13; _atk_interval = 1.0
+			_proj_color = Color(0.7, 0.9, 0.7); _help_interval = 18.0
+			dialogue = [
+				"Vivo longe do barulho. Aqui, o Eco do Núcleo é mais claro.",
+				"Silêncio também é uma arma, colono. Aprenda a ouvi-lo.",
+				"Deixei a colônia antes da Corrupção. Sobrevivi por isso.",
+				"Beba desta erva. Acalma a mente pra descida.",
+			]
+			shop = [
+				{ "id": "herb_green",    "price": 3 },
+				{ "id": "herb_blue",     "price": 4 },
+				{ "id": "potion_regen",  "price": 20 },
+				{ "id": "mushroom",      "price": 2 },
+			]
+		"fazendeiro":
+			npc_name = "Fazendeiro"
+			_color = Color("#8fae3c")
+			_atk_range = 180.0; _atk_damage = 9; _atk_interval = 1.3
+			_proj_color = Color(0.7, 0.9, 0.4); _help_interval = 14.0
+			dialogue = [
+				"Plantei o que dava nesta terra dura. Comida não falta por aqui.",
+				"Solo bom é raro depois que a infecção passou. Cuide do seu.",
+				"Sementes pra você, colono. Toda colheita começa pequena.",
+				"À noite tranco o celeiro. Os infectados gostam do cheiro de grão.",
+			]
+			shop = [
+				{ "id": "berry",         "price": 2 },
+				{ "id": "mushroom",      "price": 2 },
+				{ "id": "herb_green",    "price": 3 },
+				{ "id": "wood",          "price": 1 },
+			]
+		"pescador":
+			npc_name = "Pescador"
+			_color = Color("#3c9aae")
+			_atk_range = 200.0; _atk_damage = 10; _atk_interval = 1.2
+			_proj_color = Color(0.4, 0.8, 0.9); _help_interval = 15.0
+			dialogue = [
+				"O rio aqui ainda dá peixe. Nem tudo a Corrupção envenenou.",
+				"Paciência, colono. Quem tem pressa não fisga nada bom.",
+				"Já puxei coisas estranhas dessas águas. Coisas que brilham.",
+				"Leve uma vara. Lá embaixo há lagos onde algo morde.",
+			]
+			shop = [
+				{ "id": "fishing_rod",   "price": 35 },
+				{ "id": "peixe",         "price": 4 },
+				{ "id": "peixe_dourado", "price": 30 },
+				{ "id": "health_potion", "price": 15 },
+			]
+		"ferreiro":
+			npc_name = "Ferreiro"
+			_color = Color("#b5552c")
+			_atk_range = 220.0; _atk_damage = 15; _atk_interval = 0.9
+			_proj_color = Color(1.0, 0.6, 0.3); _help_interval = 18.0
+			dialogue = [
+				"Minha bigorna nunca esfria. Traga minério que eu dou forma.",
+				"Aço bem temperado vale mais que ouro lá no fundo.",
+				"Sinto o calor da forja nos ossos. É o que me mantém vivo.",
+				"Reforço sua picareta, colono — vai precisar dela inteira.",
+			]
+			shop = [
+				{ "id": "iron_pickaxe",  "price": 90 },
+				{ "id": "anvil",         "price": 50 },
+				{ "id": "iron_bar",      "price": 12 },
+				{ "id": "furnace",       "price": 45 },
+			]
 		_:
 			npc_type = "guide"
 			npc_name = "Guia"
@@ -209,6 +316,14 @@ const NPC_KITS := {
 	"guide":    { "suit": Color("#36506e"), "scarf": Color("#d8c24a"), "accent": Color("#7fe0ff"), "face": true, "pack": false, "hair": Color("#3a2616") },
 	"merchant": { "suit": Color("#6a4a2a"), "scarf": Color("#cf9a3a"), "accent": Color("#ffd24a"), "face": true, "pack": true,  "hair": Color("#22160e") },
 	"nurse":    { "suit": Color("#c6ced4"), "scarf": Color("#d24a4a"), "accent": Color("#ff6a8a"), "face": true, "pack": false, "hair": Color("#5a3a22") },
+	# --- ADDED: Outlying villages wave — frontier folk read as a DIFFERENT society:
+	# earthier, sun-bleached palettes (sand, moss, wheat, river-teal, forge-iron) set
+	# them apart from the home village's brighter colonist suits. ──────────────────
+	"nomade":     { "suit": Color("#a8853f"), "scarf": Color("#5a3c8e"), "accent": Color("#e8c25a"), "face": true, "pack": true,  "hair": Color("#1f1610") },
+	"eremita":    { "suit": Color("#55604f"), "scarf": Color("#8a8a7a"), "accent": Color("#9fb88a"), "face": true, "pack": false, "hair": Color("#6a6258") },
+	"fazendeiro": { "suit": Color("#7a8f36"), "scarf": Color("#c46a2c"), "accent": Color("#d7e06a"), "face": true, "pack": false, "hair": Color("#3a2a14") },
+	"pescador":   { "suit": Color("#2f6e80"), "scarf": Color("#d6c24a"), "accent": Color("#6fd0e0"), "face": true, "pack": true,  "hair": Color("#22160e") },
+	"ferreiro":   { "suit": Color("#4a4036"), "scarf": Color("#c2521f"), "accent": Color("#ff8a3a"), "face": true, "pack": false, "hair": Color("#2a1810") },
 }
 
 
@@ -260,21 +375,36 @@ func _physics_process(dt: float) -> void:
 			_atk_cd = _atk_interval
 			_fire_at(foe)
 	else:
-		_wander_t -= dt
-		if _wander_t <= 0.0:
-			_wander_t = randf_range(1.5, 4.0)
-			# Stay near home: if we've strayed too far, head back; else amble freely —
-			# so villagers settle around their houses instead of drifting off.
-			var from_home := (global_position.x / Blocks.BLOCK_SIZE) - float(home_bx)
-			if home_bx > -99999 and absf(from_home) > 6.0:
-				_wander_dir = -signf(from_home)
-			else:
+		# HARD leash: distance from home (in blocks) is checked EVERY frame, not just
+		# at the wander tick. Past LEASH_SOFT we override the wander and march straight
+		# back home right away, so an NPC can never keep drifting between nudges.
+		var from_home : float = (global_position.x / Blocks.BLOCK_SIZE) - float(home_bx)
+		if home_bx > -99999 and absf(from_home) > LEASH_SOFT:
+			_wander_dir = -signf(from_home)
+			_wander_t = randf_range(1.5, 4.0)   # don't let a stale tick flip us outward
+			velocity.x = _wander_dir * 40.0       # a touch quicker on the way home
+		else:
+			_wander_t -= dt
+			if _wander_t <= 0.0:
+				_wander_t = randf_range(1.5, 4.0)
+				# Within the leash: amble freely so villagers feel alive around home.
 				_wander_dir = [-1.0, 0.0, 1.0][randi() % 3]
-		velocity.x = _wander_dir * 35.0
+			velocity.x = _wander_dir * 35.0
 
 	move_and_slide()
 	if is_on_wall():
 		_wander_dir = 0.0
+
+	# ── Anti-disappear rescue ───────────────────────────────────────────────────
+	# A backstop for the cases a walk-back can't fix: shoved far by knockback, walked
+	# off a cliff, or fell through terrain that wasn't loaded. If we end up past the
+	# HARD radius or well below our home surface, snap back onto the home column so a
+	# home villager is ALWAYS present near its camp. Throttled so the surface lookup
+	# isn't run every physics frame.
+	_rescue_cd -= dt
+	if home_bx > -99999 and _rescue_cd <= 0.0 and not _qa_run:
+		_rescue_cd = 0.4
+		_enforce_leash()
 
 	# ── Role-specific help to the player ────────────────────────────────────────
 	if _help_cd <= 0.0 and _player != null and not _player.is_dead \
@@ -298,6 +428,30 @@ func _physics_process(dt: float) -> void:
 			_sprite.play(anim)
 		if absf(velocity.x) > 1.0:
 			_sprite.flip_h = velocity.x < 0.0
+
+
+## Hard backstop for the soft walk-back: if the villager has been carried past the
+## HARD leash radius, or has dropped well below its home surface (fell off a ledge or
+## through unloaded terrain — the classic "they disappeared" case), set it back down
+## ON its home column at the surface. Velocity is zeroed so it doesn't keep its fall
+## speed. Uses the manager's generator for the surface row (no World.gd dependency).
+func _enforce_leash() -> void:
+	var bs : float = float(Blocks.BLOCK_SIZE)
+	var from_home : float = (global_position.x / bs) - float(home_bx)
+	var gen = _mgr.generator if _mgr != null else null
+	var fell : bool = false
+	if gen != null:
+		var surf : int = gen.get_surface_row(home_bx)
+		var rows_below : float = (global_position.y / bs) - float(surf)
+		fell = rows_below > float(LEASH_FALL)
+	if absf(from_home) > LEASH_HARD or fell:
+		var hx : float = home_bx * bs + bs * 0.5
+		var hy : float = -1000.0   # fallback well above ground if no generator
+		if gen != null:
+			hy = (gen.get_surface_row(home_bx) - 2) * bs
+		global_position = Vector2(hx, hy)
+		velocity = Vector2.ZERO
+		_wander_dir = 0.0
 
 
 # ── Combat ─────────────────────────────────────────────────────────────────────
@@ -353,6 +507,26 @@ func _do_help() -> void:
 			if _player.buffs:
 				_player.buffs.apply("magic_power")
 				say("Que a mana flua em você.")
+		# --- ADDED: Outlying villages wave — frontier folk help the player too ───────
+		"nomade":
+			if _player.inventory:
+				_player.give_item("torch", 3)   # drops overflow if pack is full
+				say("Tochas pra estrada. Não ande no escuro.")
+		"eremita":
+			if _player.buffs:
+				_player.buffs.apply("alchemy_regen")
+				say("Que o silêncio te cure.")
+		"fazendeiro":
+			_player.heal(16)
+			say("Coma algo, colono. Estômago cheio, mãos firmes.")
+		"pescador":
+			if _player.inventory:
+				_player.give_item("peixe", 1)
+				say("Peguei um a mais. É seu.")
+		"ferreiro":
+			if _player.inventory:
+				_player.give_item("iron_ore", 2)
+				say("Sobrou minério da forja. Leve.")
 
 
 func random_line() -> String:
@@ -446,6 +620,24 @@ class NPCManager extends Node2D:
 		"wizard":      { "wall": Blocks.PLANK,      "floor": Blocks.PLANK,
 						 "furniture": [Blocks.TORCH_BLOCK, Blocks.ALCHEMY_TABLE, Blocks.GLOW_CRYSTAL],
 						 "line": "Cristais e arcanos... minha torre de estudos." },
+		# --- ADDED: Outlying villages wave — homes for the frontier folk. Each still
+		# carries the guaranteed leading TORCH_BLOCK (light) + a solid FURNITURE block
+		# so is_valid_house() passes exactly like the home-village huts. ─────────────
+		"nomade":      { "wall": Blocks.WOOD,       "floor": Blocks.WOOD,
+						 "furniture": [Blocks.TORCH_BLOCK, Blocks.CHEST, Blocks.WORKBENCH],
+						 "line": "Monto acampamento aqui. Toda parada vira lar por uma noite." },
+		"eremita":     { "wall": Blocks.STONE,      "floor": Blocks.STONE,
+						 "furniture": [Blocks.TORCH_BLOCK, Blocks.ALCHEMY_TABLE, Blocks.CHEST],
+						 "line": "Uma toca de pedra, longe do ruído. É tudo que preciso." },
+		"fazendeiro":  { "wall": Blocks.WOOD,       "floor": Blocks.PLANK,
+						 "furniture": [Blocks.TORCH_BLOCK, Blocks.WORKBENCH, Blocks.CHEST],
+						 "line": "Levanto o celeiro. Terra boa merece teto firme." },
+		"pescador":    { "wall": Blocks.PLANK,      "floor": Blocks.WOOD,
+						 "furniture": [Blocks.TORCH_BLOCK, Blocks.CHEST, Blocks.WORKBENCH],
+						 "line": "Cabana à beira d'água. O peixe vem até a porta." },
+		"ferreiro":    { "wall": Blocks.STONE,      "floor": Blocks.STONE,
+						 "furniture": [Blocks.TORCH_BLOCK, Blocks.ANVIL, Blocks.FURNACE],
+						 "line": "Forja e bigorna sob pedra. Aqui o metal canta." },
 	}
 
 	# Townsfolk that can move in once their condition is met — each then BUILDS their
@@ -459,6 +651,31 @@ class NPCManager extends Node2D:
 	var _arrival_t : float = 2.5     # throttles arrival checks
 	var _guide                       # the Guide NPC (raises its cabin after a beat)
 	const GUIDE_BUILD_DELAY := 5.0   # seconds of bare ground before the Guide builds
+
+	# --- ADDED: Outlying villages wave ──────────────────────────────────────────
+	# Beyond the home village (the original spawn_village town, unchanged), four EXTRA
+	# settlements of the frontier folk sit at fixed world offsets from HOME. A SIBLING
+	# agent builds the HUTS at these SAME offsets in StructureGenerator; here we just
+	# populate them with NPCs once the player wanders near, leash each villager to that
+	# village's own centre, and persist them so they never vanish or double-spawn.
+	const VILLAGE_OFFSETS : Array = [-1400, -700, 700, 1400]   # block-x, relative to HOME
+	# Each outlying village's roster of NEW townsfolk types (from _configure / NPC_KITS).
+	# A small, distinct mix per camp so they feel like separate communities.
+	const VILLAGE_ROSTERS : Array = [
+		["nomade", "eremita", "ferreiro"],          # HOME-1400: a wandering frontier camp
+		["fazendeiro", "pescador", "nomade"],       # HOME-700:  a riverside farm hamlet
+		["pescador", "fazendeiro", "eremita"],      # HOME+700:  a fishing/farming hamlet
+		["ferreiro", "nomade", "eremita"],          # HOME+1400: a remote smithing outpost
+	]
+	const VILLAGE_HUT_SPACING : int = 14   # tiles between huts within an outlying village
+	const VILLAGE_SPAWN_DIST  : int = 90   # tiles; populate a village when player is this close
+	# Per outlying village: its centre block-x and whether it's been populated yet.
+	var _villages : Array = []             # Array of { "center": int, "roster": Array, "spawned": bool }
+	# Home-village plots that should always hold a live NPC once arrived (anti-disappear
+	# re-spawn): npc_type -> { "type": String, "plot": int, "home": int }. Outlying
+	# villagers are appended here too so the SAME watchdog re-spawns any that go missing.
+	var _resident_of : Dictionary = {}     # unique key -> resident record
+	var _pop_t : float = 1.0               # throttles the populate/watchdog tick
 
 	# The villagers narrate their own slow attempt at sealing the Core. Pure
 	# flavour — it never wins the game for the player, just adds living lore.
@@ -506,6 +723,9 @@ class NPCManager extends Node2D:
 		_guide = _spawn_npc("guide", guide_plot)
 		_arrived["guide"] = true
 		_plot_of["guide"] = guide_plot
+		# Track the Guide as a permanent resident so the anti-disappear watchdog can
+		# re-raise it if it is ever lost (kept distinct from outlying-village residents).
+		_register_resident("home:guide", "guide", guide_plot, guide_plot, _guide)
 		_guide.say("Bem-vindo a Core-9, colono.")
 		# The spawn starts as bare ground — the Guide raises its cabin a few seconds in,
 		# so the very first thing the player sees is the town being BUILT, not a prefab.
@@ -513,6 +733,8 @@ class NPCManager extends Node2D:
 		# A warm campfire marks the town square so the (still houseless) spawn reads as a
 		# deliberate settlement site rather than barren ground.
 		_add_town_center()
+		# Lay out (but DON'T yet populate) the four outlying villages relative to HOME.
+		_init_villages()
 
 	## After a short beat (the player gets to see the empty ground + meet the Guide), the
 	## Guide announces it and raises its own cabin in view.
@@ -554,6 +776,110 @@ class NPCManager extends Node2D:
 			(surf - 2) * Blocks.BLOCK_SIZE)
 		add_child(npc)
 		return npc
+
+	# ── Outlying villages + anti-disappear watchdog ─────────────────────────────────
+	## Lays out the four extra settlements at HOME ± {700, 1400} (block-x). They start
+	## UNPOPULATED — _populate_tick fills each one once the player wanders within
+	## VILLAGE_SPAWN_DIST tiles of its centre. A sibling agent raises the huts at these
+	## same centres in StructureGenerator, so the NPCs move into pre-built houses.
+	func _init_villages() -> void:
+		_villages.clear()
+		for i in range(VILLAGE_OFFSETS.size()):
+			var roster : Array = []
+			if i < VILLAGE_ROSTERS.size():
+				roster = VILLAGE_ROSTERS[i]
+			_villages.append({
+				"center": _center_bx + int(VILLAGE_OFFSETS[i]),
+				"roster": roster,
+				"spawned": false,
+			})
+
+	## Records a villager the watchdog must keep alive: if its node is ever freed/lost,
+	## _populate_tick re-spawns it at `plot` with leash anchor `home`. `key` is unique
+	## (e.g. "home:guide", "v2:nomade:1") so home + outlying residents never collide.
+	func _register_resident(key: String, type: String, plot: int, home: int, node: NPC = null) -> void:
+		_resident_of[key] = { "type": type, "plot": plot, "home": home, "node": node }
+
+	## Player column in blocks (0 if the player isn't available yet).
+	func _player_bx() -> int:
+		var p = player
+		if p == null:
+			p = get_tree().get_first_node_in_group("player")
+		if p == null or not is_instance_valid(p):
+			return 0x7fffffff   # "infinitely far" — no village spawns until we have a player
+		return int(round(p.global_position.x / Blocks.BLOCK_SIZE))
+
+	## Throttled from _process. Two jobs:
+	##   (1) populate any outlying village the player has come near (once only), and
+	##   (2) act as the anti-disappear WATCHDOG — re-spawn any tracked resident (home or
+	##       outlying) whose node has gone missing, at its own plot near its own camp.
+	## This is what guarantees village NPCs PERSIST: even if one is somehow freed or
+	## lost, it returns to its house instead of vanishing for good.
+	func _populate_tick(dt: float) -> void:
+		if generator == null:
+			return
+		_pop_t -= dt
+		if _pop_t > 0.0:
+			return
+		_pop_t = 1.0
+		var pbx : int = _player_bx()
+		# (1) Populate a nearby, not-yet-spawned outlying village.
+		for vi in range(_villages.size()):
+			var v : Dictionary = _villages[vi]
+			if v["spawned"]:
+				continue
+			if absi(pbx - int(v["center"])) <= VILLAGE_SPAWN_DIST:
+				_spawn_outlying_village(vi)
+		# (2) Watchdog: re-spawn any resident whose node was lost. Home residents are
+		# always restored; outlying residents only while their village is "spawned"
+		# (so we never resurrect a village the player has never visited).
+		for key in _resident_of:
+			var rec : Dictionary = _resident_of[key]
+			var node = rec.get("node", null)
+			if node != null and is_instance_valid(node):
+				continue
+			# Lost (or never made). Skip outlying residents until their village is live.
+			if key.begins_with("v") and not _village_is_spawned_for(key):
+				continue
+			var fresh := _spawn_npc(String(rec["type"]), int(rec["plot"]))
+			fresh.home_bx = int(rec["home"])
+			rec["node"] = fresh
+			_resident_of[key] = rec
+
+	## True if the outlying village owning resident `key` ("v<idx>:...") is populated.
+	func _village_is_spawned_for(key: String) -> bool:
+		var parts : PackedStringArray = key.split(":")
+		if parts.size() < 1 or not parts[0].begins_with("v"):
+			return false
+		var idx : int = int(parts[0].substr(1))
+		if idx < 0 or idx >= _villages.size():
+			return false
+		return bool(_villages[idx]["spawned"])
+
+	## Populates ONE outlying village: spreads its roster across hut plots stepping out
+	## from the village centre (matching the sibling-built huts' spacing), leashes each
+	## NPC to its OWN hut column, and registers each as a watchdog resident so they
+	## persist. Idempotent via the village's "spawned" flag (set here) so the proximity
+	## check can't double-spawn it.
+	func _spawn_outlying_village(vi: int) -> void:
+		if vi < 0 or vi >= _villages.size():
+			return
+		var v : Dictionary = _villages[vi]
+		if v["spawned"]:
+			return
+		v["spawned"] = true
+		var center : int = int(v["center"])
+		var roster : Array = v["roster"]
+		# Plots alternate around the centre (centre, +S, -S, +2S, ...) so huts don't pile
+		# on one column — the same outward-stepping pattern the home village uses.
+		for i in range(roster.size()):
+			var step : int = (i + 1) / 2
+			var sign_i : int = 1 if (i % 2 == 1) else -1
+			var plot : int = center + (0 if i == 0 else sign_i * step * VILLAGE_HUT_SPACING)
+			var type : String = String(roster[i])
+			var npc := _spawn_npc(type, plot)
+			_register_resident("v%d:%s:%d" % [vi, type, i], type, plot, plot, npc)
+		Events.toast.emit("Você encontrou um povoado de fronteira.", Color("#cad08a"))
 
 	## Computes a proper little side-view cottage at block-x `cx`, THEMED to the NPC
 	## `type` (HOUSE_THEMES drives the wall + floor material and the furniture loadout):
@@ -912,6 +1238,8 @@ class NPCManager extends Node2D:
 			_arrived[type] = true
 			_plot_of[type] = plot
 			var npc := _spawn_npc(type, plot)
+			# Track as a home-village resident so the watchdog re-raises it if lost.
+			_register_resident("home:" + type, type, plot, plot, npc)
 			Events.npc_arrived.emit(type, npc.npc_name)
 			Events.toast.emit(npc.npc_name + " chegou e começou a erguer sua casa!", Color("#88ffcc"))
 			npc.say(HOUSE_THEMES.get(type, {}).get("line", "Vou construir minha casa aqui!"))
@@ -931,8 +1259,15 @@ class NPCManager extends Node2D:
 	## Also carries the repeatable-bounty state: World.gd saves this block verbatim, and
 	## it's the only save hook reachable without editing World.gd, so bounties ride along.
 	func get_state() -> Dictionary:
+		# Indices of outlying villages the player has already populated, so they are
+		# restored on load (the home village + its arrivals ride in "arrived").
+		var spawned_villages : Array = []
+		for i in range(_villages.size()):
+			if _villages[i]["spawned"]:
+				spawned_villages.append(i)
 		return { "arrived": _arrived.keys(), "center": _center_bx,
-				 "bounties": Progression.bounties_state() }
+				 "bounties": Progression.bounties_state(),
+				 "villages": spawned_villages }
 
 	## Restores arrived NPCs from a save. Re-spawns any non-guide townsfolk that
 	## had moved in (the guide is always (re)spawned by spawn_village first).
@@ -955,10 +1290,21 @@ class NPCManager extends Node2D:
 			_arrived[type] = true
 			_plot_of[type] = plot
 			_build_house_now(type, plot)
-			_spawn_npc(type, plot)
+			var rnpc := _spawn_npc(type, plot)
+			_register_resident("home:" + type, type, plot, plot, rnpc)
+
+		# Restore any outlying villages the player had already discovered, so a loaded
+		# save has the same populated frontier camps it had when saved. _init_villages()
+		# already ran (spawn_village is called before apply_state).
+		var saved_villages = data.get("villages", [])
+		if saved_villages is Array:
+			for vidx in saved_villages:
+				_spawn_outlying_village(int(vidx))
 
 	func _process(dt: float) -> void:
 		_door_tick(dt)
+		# Populate nearby outlying villages + keep every tracked resident alive.
+		_populate_tick(dt)
 		_arrival_t -= dt
 		if _arrival_t <= 0.0:
 			_arrival_t = 3.5
