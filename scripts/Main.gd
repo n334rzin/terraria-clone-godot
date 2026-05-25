@@ -123,6 +123,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "feat1":
 		_run_feat1(args)
 		return
+	if args.size() > 0 and args[0] == "daycheck":
+		_run_daycheck(args)
+		return
 	if args.size() > 0 and args[0] == "lab":
 		_run_lab(args)
 		return
@@ -1438,6 +1441,58 @@ func _run_feat1(args: Array) -> void:
 	var still_unlocked: bool = Progression.station_unlocked("furnace")
 	print("FEAT1 | CRAFT_UNLOCK near=%s far=%s  %s" % [
 		str(was_unlocked), str(still_unlocked), "PASS" if (was_unlocked and still_unlocked) else "FAIL"])
+	get_tree().quit()
+
+
+## Daytime-threats test: spawns a zombie + armored_zombie + spider at the surface, runs
+## the dawn cleanup, asserts the helmeted/spider survive while the plain zombie burns.
+## Daylight capture of the survivors. Run WITHOUT --headless: -- daycheck [seed]
+func _run_daycheck(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0          # daytime
+	await _settle(20)
+	var player = _world.get_player()
+	var gen = _world._generator
+	var em = _world._enemies
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs)
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(e) and not e.is_in_group("bosses"):
+			e.queue_free()
+	await _settle(3)
+	em._spawn("zombie",         px + 5, gen.get_surface_row(px + 5) - 1)
+	em._spawn("armored_zombie", px + 8, gen.get_surface_row(px + 8) - 1)
+	em._spawn("crystal_spider", px + 11, gen.get_surface_row(px + 11) - 1)
+	await _settle(6)
+	var before := get_tree().get_nodes_in_group("enemies").size()
+	# Frame the survivors before cleanup for the capture.
+	player.global_position = Vector2((px + 8) * bs, (gen.get_surface_row(px + 8) - 3) * bs)
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.0, 2.0)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	await _settle(10)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/daycheck.png")
+	em._dawn_cleanup()
+	await _settle(3)
+	var zombie_alive := false
+	var armored_alive := false
+	var spider_alive := false
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if not is_instance_valid(e):
+			continue
+		match e.kind:
+			"zombie": zombie_alive = true
+			"armored_zombie": armored_alive = true
+			"crystal_spider": spider_alive = true
+	var ok := (not zombie_alive) and armored_alive and spider_alive
+	print("DAYCHECK before=%d zombie_burned=%s armored_survived=%s spider_survived=%s  %s" % [
+		before, str(not zombie_alive), str(armored_alive), str(spider_alive),
+		"PASS" if ok else "FAIL"])
 	get_tree().quit()
 
 

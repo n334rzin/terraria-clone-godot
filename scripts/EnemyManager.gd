@@ -76,6 +76,8 @@ func _dawn_cleanup() -> void:
 			continue
 		if e.is_in_group("bosses"):
 			continue                                   # a summoned boss must not burn away at sunrise
+		if e.get("daylight_safe"):
+			continue                                   # helmeted raiders / spiders survive the day
 		var ebx := floori(e.global_position.x / Blocks.BLOCK_SIZE)
 		var eby := floori(e.global_position.y / Blocks.BLOCK_SIZE)
 		if eby - generator.get_surface_row(ebx) < 8:
@@ -126,14 +128,22 @@ func _try_spawn(np: float = 0.0) -> void:
 	var hard := Progression.hardmode
 
 	if below < 10:
-		# Surface: night only, unless hardmode (then occasional daytime raids).
-		if not _is_night() and not (hard and randf() < 0.5):
+		if chunk_manager.get_block(bx, surf - 1) != Blocks.AIR:
 			return
-		if chunk_manager.get_block(bx, surf - 1) == Blocks.AIR:
-			var surf_pool: Array = ["slime", "zombie"]
+		var surf_pool: Array
+		if _is_night():
+			surf_pool = ["slime", "zombie"]
 			if hard:
 				surf_pool = ["zombie", "crystal_spider", "cyber_infiltrator", "caster", "fire_demon"]
-			_spawn(surf_pool[randi() % surf_pool.size()], bx, surf - 1)
+		else:
+			# Daytime is no longer fully safe: rarer than night, and only daylight-hardy
+			# threats roam — prowling spiders + helmeted (armored) raiders that don't burn.
+			if randf() > 0.4:
+				return
+			surf_pool = ["crystal_spider", "armored_zombie"]
+			if hard:
+				surf_pool.append("cyber_infiltrator")
+		_spawn(surf_pool[randi() % surf_pool.size()], bx, surf - 1)
 	else:
 		# Underground: find an air pocket near the player's depth
 		var by := pby + randi_range(-4, 4)

@@ -28,6 +28,7 @@ var _anim    : float = 0.0   # animation phase
 var ranged   : bool  = false # fires hostile projectiles instead of charging
 var _shoot_cd: float = 0.0
 var _dead    : bool  = false
+var daylight_safe : bool = false   # survives the dawn cleanup (helmeted raiders, spiders)
 
 var _use_sprite : bool = false
 var _sprite     : AnimatedSprite2D
@@ -41,6 +42,9 @@ const ENEMY_KITS := {
 	"zombie":            { "suit": Color("#3a4a30"), "scarf": Color("#33402b"), "accent": Color("#7ce0a0"), "face": true,  "pack": false, "skin": Color("#74805a"), "hair": Color("#2a2618"), "eye_glow": Color(1.5, 2.8, 1.6) },
 	"cyber_infiltrator": { "suit": Color("#2c333d"), "scarf": Color("#6a1f2c"), "accent": Color("#ff4a4a"), "face": false, "pack": false, "visor": Color(2.0, 0.45, 0.45) },
 	"caster":            { "suit": Color("#3a2450"), "scarf": Color("#5a2a6a"), "accent": Color("#e060ff"), "face": false, "pack": false, "visor": Color(1.7, 0.5, 2.3) },
+	# A steel-helmeted raider: the visor reads as a closed helm, so it doesn't burn in
+	# daylight (daylight_safe). Roams the surface by day.
+	"armored_zombie":    { "suit": Color("#3a4248"), "scarf": Color("#2a2e33"), "accent": Color("#8fb0c0"), "face": false, "pack": false, "visor": Color(1.3, 1.5, 1.7) },
 }
 
 
@@ -65,9 +69,14 @@ func _configure() -> void:
 			hp = 35; damage = 9; speed = 84.0; flies = false
 			_color = Color("#aa44ff"); w = 16; h = 12
 			_on_hit_buff = "slow"
+			daylight_safe = true                # spiders prowl by day too
 		"cyber_infiltrator":
 			hp = 50; damage = 11; speed = 78.0; flies = false
 			_color = Color("#44aaff"); w = 14; h = 24
+		"armored_zombie":
+			hp = 64; damage = 14; speed = 66.0; flies = false
+			_color = Color("#6a7a86"); w = 14; h = 26
+			daylight_safe = true                # the helmet shields it from the sun
 		"fire_demon":
 			hp = 70; damage = 16; speed = 72.0; flies = true
 			_color = Color("#ff5522"); w = 16; h = 18
