@@ -64,6 +64,12 @@ func _process(dt: float) -> void:
 		if _corrupt_moon:
 			_timer *= 0.65                            # Lua Corrompida: they come faster
 		_try_spawn(np)
+		# Daytime safety net: each tick, burn off any NON-daylight-safe monster that has
+		# leaked onto the day surface (e.g. a cave flyer that wandered up, or one that
+		# survived dawn just below the cleanup line). Dawn cleanup only runs on the edge;
+		# this keeps the day surface clear continuously. (Skips hardmode, like dawn.)
+		if not _is_night():
+			_dawn_cleanup()
 	_despawn_far()
 	_check_vaults()
 	_update_combat_state()
