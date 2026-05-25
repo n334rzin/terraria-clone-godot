@@ -348,7 +348,7 @@ func _refresh_equip() -> void:
 		c.queue_free()
 	for slot_key in Equipment.SLOTS:
 		var id: String = _equipment.worn.get(slot_key, "")
-		var btn := _make_icon_button(id, slot_key.left(3).to_upper())
+		var btn := _make_icon_button(id, EQUIP_SLOT_LABELS.get(slot_key, slot_key.capitalize()))
 		if id != "":
 			btn.pressed.connect(_equipment.unequip.bind(slot_key))
 		_equip_row.add_child(btn)
@@ -558,6 +558,17 @@ const STATION_LABELS := {
 	"furnace":  "Fornalha",
 	"anvil":    "Bigorna",
 	"alchemy":  "Mesa de Alquimia",
+}
+
+# Short PT-BR placeholder labels for empty equipment slots (the cryptic "HEA"/"CHE"/
+# three identical "ACC"s were unreadable; accessories are now numbered so they differ).
+const EQUIP_SLOT_LABELS := {
+	"head":       "Cabeça",
+	"chest":      "Peito",
+	"legs":       "Pernas",
+	"accessory1": "Acess. 1",
+	"accessory2": "Acess. 2",
+	"accessory3": "Acess. 3",
 }
 
 

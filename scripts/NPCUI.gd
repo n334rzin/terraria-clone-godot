@@ -40,6 +40,7 @@ var _current_npc : NPC
 var _tab        : String = "buy"   # "buy" | "sell"
 var _buy_btn    : Button
 var _sell_btn   : Button
+var _negociar_btn : Button   # label flips between "Negociar" / "Fechar Loja"
 
 # Terraria-style anchored dialogue: the card floats above the NPC (positioned each
 # frame), the world stays visible (no full-screen dim), and the buy/sell shop only
@@ -174,8 +175,9 @@ func _build() -> void:
 	opts.add_theme_constant_override("separation", 6)
 	vbox.add_child(opts)
 	opts.add_child(_option_btn("Conversar", _on_conversar))
-	# Label reflects state so the toggle is clear (it rebuilds via _refresh on press).
-	opts.add_child(_option_btn("Fechar Loja" if _shop_open else "Negociar", _on_negociar))
+	# Label reflects state so the toggle is clear (updated in _refresh whenever the shop opens/closes).
+	_negociar_btn = _option_btn("Negociar", _on_negociar)
+	opts.add_child(_negociar_btn)
 	opts.add_child(_option_btn("Sair", _close))
 
 	_rep_label = Label.new()
@@ -223,6 +225,10 @@ func _refresh() -> void:
 	if _portrait:
 		_portrait.color = _current_npc._color
 	_rep_label.text = "Moedas: %d     ·     Reputação: %d" % [_inventory.count_item("coin"), Progression.reputation]
+
+	# Keep the toggle's label in sync with the shop state.
+	if _negociar_btn:
+		_negociar_btn.text = "Fechar Loja" if _shop_open else "Negociar"
 
 	_shop_box.visible = _shop_open
 	if not _shop_open:

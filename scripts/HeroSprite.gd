@@ -174,6 +174,10 @@ static func _render(p: Dictionary, k: Dictionary) -> Image:
 		_rect(img, 7, 14 + bob, 9, 1, ch_l)               # collar highlight
 		_rect(img, 13, 15 + bob, 3, 3, ch_d)              # right pauldron
 		_px(img, 11, 17 + bob, ch_l)                      # centre rivet
+		# Re-stamp the glowing chest core on top: the breastplate paints over the
+		# accent light drawn earlier, which silently killed the character's signature
+		# glow whenever a chestplate was equipped. Keep it (HDR → blooms).
+		_disc(img, 13, 17 + bob, 1, k["accent"])
 
 	# Scarf / collar.
 	_rect(img, 6, 12 + bob, 10, 2, k["scarf"])

@@ -27,6 +27,23 @@ const C_GOLD    := Color("#ffe566")
 # Core-9 cyan accent — the signature color threaded through the whole HUD.
 const C_ACCENT  := Color("#7fe0ff")
 
+# PT-BR names for the active-buff chips (hover tooltip), so the colored timers
+# aren't mystery icons. Keyed by Buffs.DEFS id; unknown ids fall back gracefully.
+const BUFF_NAMES := {
+	"regen":          "Regeneração",
+	"alchemy_regen":  "Regeneração (alquimia)",
+	"burn":           "Queimadura",
+	"slow":           "Lentidão",
+	"alchemy_swift":  "Agilidade",
+	"alchemy_shield": "Escudo alquímico",
+	"mine_haste":     "Mineração acelerada",
+	"archery":        "Arquearia",
+	"magic_power":    "Poder mágico",
+	"ironskin":       "Pele de ferro",
+	"lifeforce":      "Força vital",
+	"cozy_fire":      "Fogueira aconchegante",
+}
+
 var _font : Font = null
 
 var _inventory : Inventory
@@ -451,7 +468,7 @@ func _on_quest_updated(q: Dictionary) -> void:
 		return
 	var progress := ""
 	if q.get("target", 0) > 0:
-		progress = "  (%d/%d)" % [q["progress"], q["target"]]
+		progress = "  (%d/%d)" % [int(q.get("progress", 0)), int(q.get("target", 0))]
 	_quest_label.text = "★ %s%s\n%s" % [q.get("title", ""), progress, q.get("desc", "")]
 
 
@@ -461,6 +478,9 @@ func _on_buffs_changed(active: Array) -> void:
 	for b in active:
 		var p := Panel.new()
 		p.custom_minimum_size = Vector2(38, 22)
+		# Hover tooltip names the buff + remaining time, so the colored chip is readable.
+		var bname: String = BUFF_NAMES.get(String(b.get("id", "")), String(b.get("id", "")))
+		p.tooltip_text = "%s — %ds" % [bname, int(ceil(b["time_left"]))]
 		var style := StyleBoxFlat.new()
 		style.bg_color = b["color"]
 		style.set_corner_radius_all(4)

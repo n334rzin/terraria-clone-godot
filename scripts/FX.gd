@@ -98,9 +98,12 @@ func _on_block_broken(world_pos: Vector2i, _id: int) -> void:
 	_burst(center, col.darkened(0.3), maxi(amount / 2, 3), speed * 0.8, true, grav_scale)
 	# Emissive blocks (crystals, Aetherium/mithril/adamantite veins, hellstone, lava)
 	# throw a bright HDR spark that blooms — breaking something glowing reads as a
-	# satisfying little "pop" (reuses the proven impact-flash burst).
+	# satisfying little "pop" (reuses the proven impact-flash burst). Tint the spark
+	# by the block's own colour (pushed into HDR) so a cyan crystal sparks cyan and a
+	# hellstone vein sparks orange, instead of a generic white flash for everything.
 	if Blocks.get_light_emission(_id) > 0:
-		_burst(center, Color(2.4, 2.4, 2.6), 6, 120.0, false)
+		var spark := Color(maxf(col.r, 0.4), maxf(col.g, 0.4), maxf(col.b, 0.4)) * 2.2
+		_burst(center, spark, 7, 120.0, false)
 
 
 func _on_hit(world_pos: Vector2, color: Color) -> void:

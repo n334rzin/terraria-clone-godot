@@ -45,7 +45,9 @@ func _process(dt: float) -> void:
 		# grain stacks instead of vanishing (the old code queue_free'd without settling).
 		while rest_row > 0 and Blocks.is_solid(_cm.get_block(col, rest_row)):
 			rest_row -= 1
-		if not Blocks.is_solid(_cm.get_block(col, rest_row)):
+		# Only settle into a real, free cell at row >= 1 — never write into the sky row 0
+		# (a fully-stacked column would otherwise dump the grain on the world's top edge).
+		if rest_row >= 1 and not Blocks.is_solid(_cm.get_block(col, rest_row)):
 			_cm.set_block_silent(col, rest_row, block_id)   # silent → no re-trigger / debris storm
 		queue_free()
 		return

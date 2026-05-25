@@ -115,26 +115,34 @@ func _process_flying(delta: float) -> void:
 		detach()
 		return
 
-	_head += _dir * FLY_SPEED * delta
+	# March the head forward in sub-tile steps and test each one. The head travels
+	# ~25px/frame (FLY_SPEED/60) — larger than a 16px tile — so a single end-point
+	# check could tunnel straight through a thin wall or skip a one-tile ledge and
+	# miss the grapple. Sweeping the segment makes the hit reliable.
+	var step_len := float(Blocks.BLOCK_SIZE) * 0.5
+	var travel := FLY_SPEED * delta
+	var stepped := 0.0
+	while stepped < travel:
+		var advance := minf(step_len, travel - stepped)
+		_head += _dir * advance
+		stepped += advance
 
-	# Out of range → miss, retract.
-	if _origin.distance_to(_head) >= _max_len:
-		detach()
-		return
+		# Out of range → miss, retract.
+		if _origin.distance_to(_head) >= _max_len:
+			detach()
+			return
 
-	# Solid block hit → anchor (same lookup pattern as Projectile.gd).
-	if _cm != null:
-		var b: int = _cm.get_block(
-			floori(_head.x / Blocks.BLOCK_SIZE),
-			floori(_head.y / Blocks.BLOCK_SIZE))
-		if Blocks.is_solid(b):
-			# Snap the anchor to the block center for a clean attach point.
+		# Solid block hit → anchor (same lookup pattern as Projectile.gd).
+		if _cm != null:
 			var bx := floori(_head.x / Blocks.BLOCK_SIZE)
 			var by := floori(_head.y / Blocks.BLOCK_SIZE)
-			_head = Vector2(bx * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
-							by * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5)
-			_state = ANCHORED
-			Events.camera_shake.emit(1.5)
+			if Blocks.is_solid(_cm.get_block(bx, by)):
+				# Snap the anchor to the block center for a clean attach point.
+				_head = Vector2(bx * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
+								by * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5)
+				_state = ANCHORED
+				Events.camera_shake.emit(1.5)
+				return
 
 
 func _process_anchored(delta: float) -> void:

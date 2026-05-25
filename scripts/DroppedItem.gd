@@ -105,6 +105,19 @@ func _process(dt: float) -> void:
 
 	var player = _mgr.player if _mgr else null
 
+	# ── Name tag fade ─────────────────────────────────────────────────────────
+	# Reveal the rarity-tinted name only while the player is close (it was created
+	# at alpha 0 and nothing was driving it, so the tag never showed). Ease in/out
+	# so it doesn't pop, and skip it during the end-of-life fade so it doesn't
+	# linger brighter than the item itself.
+	if _name_label:
+		var label_target := 0.0
+		if player != null and _age <= LIFETIME - 8.0:
+			var label_dist: float = player.global_position.distance_to(global_position)
+			if label_dist < MAGNET_RADIUS + 28.0:
+				label_target = 1.0
+		_name_label.modulate.a = move_toward(_name_label.modulate.a, label_target, dt * 6.0)
+
 	# ── Magnetism ────────────────────────────────────────────────────────────
 	var magnetized := false
 	if player != null and _age >= PICKUP_DELAY:

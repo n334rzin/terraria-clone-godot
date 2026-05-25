@@ -26,6 +26,11 @@ func _draw() -> void:
 	var bs := float(Blocks.BLOCK_SIZE)
 	var x := _pos.x * bs
 	var y := _pos.y * bs - 6.0
-	draw_rect(Rect2(x - 1, y - 1, bs + 2, 5), Color(0, 0, 0, 0.7))
-	draw_rect(Rect2(x, y, bs, 3), Color(0.25, 0.18, 0.05))
-	draw_rect(Rect2(x, y, bs * _frac, 3), Color(1.0, 0.85, 0.3))
+	# Fill shifts amber → bright green as the block nears breaking, so "almost done"
+	# reads at a glance instead of staying one flat colour the whole way.
+	var fill := Color(1.0, 0.85, 0.3).lerp(Color(0.45, 1.0, 0.4), _frac)
+	var fill_w := bs * _frac
+	draw_rect(Rect2(x - 1, y - 1, bs + 2, 5), Color(0, 0, 0, 0.7))   # backing/border
+	draw_rect(Rect2(x, y, bs, 3), Color(0.25, 0.18, 0.05))          # empty track
+	draw_rect(Rect2(x, y, fill_w, 3), fill)                        # progress fill
+	draw_rect(Rect2(x, y, fill_w, 1), fill.lightened(0.4))         # crisp top highlight

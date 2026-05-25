@@ -220,6 +220,7 @@ func get_rarity(id: String) -> int:
 	# Weapons scale with damage bands
 	if type == TYPE_WEAPON:
 		var dmg := int(d.get("damage", 0))
+		if dmg >= 65: return RARITY_CYAN       # legendary echo weapons (endgame top tier)
 		if dmg >= 50: return RARITY_LIME       # plasma / energy staff
 		if dmg >= 40: return RARITY_LIGHT_RED  # gold tier
 		if dmg >= 28: return RARITY_ORANGE     # iron tier
@@ -920,7 +921,10 @@ func _build_items() -> void:
 	_add({ "id": "advanced_iron",   "name": "Ferro Avançado",      "type": TYPE_MATERIAL, "stack": 30, "color": Color("#b0c0d0"), "bg": Color("#708090") })
 	_add({ "id": "brass_fragment",  "name": "Fragmento de Latão",  "type": TYPE_MATERIAL, "stack": 30, "color": Color("#ccaa44"), "bg": Color("#aa8822") })
 	_add({ "id": "lore_tablet",     "name": "Tabuleta Antiga",     "type": TYPE_SPECIAL,  "stack": 5,  "color": Color("#8888cc"), "bg": Color("#5555aa"), "lore": "Registros da civilização antes do Cataclismo de Silício." })
-	_add({ "id": "light_artifact",  "name": "Artefato de Luz",     "type": TYPE_SPECIAL,  "stack": 1,  "color": Color("#ffffff"), "bg": Color("#aaddff"), "lore": "A essência purificada do Núcleo." })
+	# value 0 → unsellable: it is the single victory key (World._check_victory needs
+	# one carried to the surface), drops only once from the eye boss, and has no recipe;
+	# selling it would otherwise soft-lock the run.
+	_add({ "id": "light_artifact",  "name": "Artefato de Luz",     "type": TYPE_SPECIAL,  "stack": 1,  "value": 0, "color": Color("#ffffff"), "bg": Color("#aaddff"), "lore": "A essência purificada do Núcleo." })
 	_add({ "id": "crystal_fragment","name": "Fragmento de Cristal","type": TYPE_SPECIAL,  "stack": 10, "color": Color("#aa44ff"), "bg": Color("#7722cc") })
 	# --- ADDED: Bosses & Hardmode wave --- boss-gated materials.
 	# demon_soul drops from underworld enemies / the flesh-wall; used to forge the

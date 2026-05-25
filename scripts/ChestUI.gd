@@ -145,6 +145,13 @@ func _build() -> void:
 	_inv_grid.add_theme_constant_override("v_separation", 4)
 	vb.add_child(_inv_grid)
 
+	# Discreet hint so the hidden Shift-click-for-half and close keys are discoverable.
+	var hint := Label.new()
+	hint.text = "Shift+clique move metade da pilha  ·  [F]/[E]/Esc para fechar"
+	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.45))
+	vb.add_child(hint)
+
 
 func _heading(text: String) -> Label:
 	var l := Label.new()
