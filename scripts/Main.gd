@@ -3192,8 +3192,23 @@ func _run_corruptmoon(args: Array) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	get_viewport().get_texture().get_image().save_png(dir + "/corruptmoon.png")
 	var em_flag: bool = _world._enemies._corrupt_moon
-	print("CORRUPTMOON em_corrupt=%s abs=%s" % [
-		str(em_flag), ProjectSettings.globalize_path(dir + "/corruptmoon.png")])
+	# Verify the corrupt-moon bonus drop: spawn + kill 8 enemies, count crystal shards.
+	var dm = player._drop_manager
+	for i in range(8):
+		var sbx := px + (i - 4)
+		_world._enemies._spawn("zombie", sbx, gen.get_surface_row(sbx) - 1)
+	await _settle(8)
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(e) and ("kind" in e) and not e.is_in_group("animals"):
+			e.take_damage(99999)
+	await _settle(12)
+	var shards := 0
+	if dm:
+		for c in dm.get_children():
+			if ("item_id" in c) and c.item_id == "crystal_fragment":
+				shards += 1
+	print("CORRUPTMOON em_corrupt=%s bonus_shards=%d abs=%s" % [
+		str(em_flag), shards, ProjectSettings.globalize_path(dir + "/corruptmoon.png")])
 	get_tree().quit()
 
 

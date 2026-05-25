@@ -329,6 +329,10 @@ func _die() -> void:
 	if _mgr and _mgr.drop_manager:
 		for d in Items.roll_drops(kind):
 			_mgr.drop_manager.spawn(d[0], d[1], global_position)
+		# Lua Corrompida: the corruption seeps into every kill — a bonus crystal shard,
+		# so the harder night also pays out better ("gain something new").
+		if _mgr._corrupt_moon and randf() < 0.35:
+			_mgr.drop_manager.spawn("crystal_fragment", 1, global_position)
 	Events.enemy_killed.emit(kind)
 	queue_free()
 
