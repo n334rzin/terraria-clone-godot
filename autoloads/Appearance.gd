@@ -1,7 +1,8 @@
 ## Appearance.gd — Autoload singleton
-## Stores the player's look as a per-region palette selection for the HeroRonin
-## protagonist sprite (hair / collar+tail / jacket / pants+boots / skin), persisted
-## to user://. Emits `changed` so the Player and the customization UI rebuild.
+## Stores the player's modular look as per-slot selections for the HeroRonin
+## protagonist: hairstyle + hair colour, top style + colour, pants style + colour,
+## shoe style, and skin. Persisted to user://. Emits `changed` so the Player and the
+## customization UI rebuild.
 extends Node
 
 signal changed
@@ -11,13 +12,17 @@ signal changed
 const HR := preload("res://scripts/HeroRonin.gd")
 
 const PATH := "user://appearance.json"
-const SLOTS := ["hair", "coat", "jacket", "trim", "skin"]
+const SLOTS := ["cabelo", "corcabelo", "roupa", "corroupa", "calca", "corcalca", "sapato", "pele"]
 const SLOT_LABELS := {
-	"hair": "Cabelo", "coat": "Gola / Capa", "jacket": "Jaqueta",
-	"trim": "Calça / Botas", "skin": "Pele",
+	"cabelo": "Cabelo", "corcabelo": "Cor do cabelo", "roupa": "Roupa",
+	"corroupa": "Cor da roupa", "calca": "Calça", "corcalca": "Cor da calça",
+	"sapato": "Sapato", "pele": "Pele",
 }
 
-var sel: Dictionary = { "hair": 0, "coat": 0, "jacket": 0, "trim": 0, "skin": 2 }
+var sel: Dictionary = {
+	"cabelo": 0, "corcabelo": 0, "roupa": 0, "corroupa": 0,
+	"calca": 0, "corcalca": 0, "sapato": 0, "pele": 2,
+}
 
 
 func _ready() -> void:

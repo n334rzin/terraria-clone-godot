@@ -369,7 +369,7 @@ func _build_custom_panel(root: Control) -> void:
 	_custom_root.add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(360, 0)
+	panel.custom_minimum_size = Vector2(540, 0)
 	# Opaque background — the default theme panel is translucent, which let the
 	# menu title and buttons bleed through behind the customization UI.
 	var panel_style := StyleBoxFlat.new()
@@ -413,10 +413,11 @@ func _build_custom_panel(root: Control) -> void:
 	_cust_preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	preview_frame.add_child(_cust_preview)
 
-	# One ◀ slot ▶ row per body part
+	# One ◀ slot ▶ row per body part, two columns so all 8 parts fit.
 	var grid := GridContainer.new()
-	grid.columns = 1
+	grid.columns = 2
 	grid.add_theme_constant_override("v_separation", 4)
+	grid.add_theme_constant_override("h_separation", 10)
 	vb.add_child(grid)
 	for slot in Appearance.SLOTS:
 		grid.add_child(_slot_row(slot))
@@ -445,9 +446,9 @@ func _slot_row(slot: String) -> HBoxContainer:
 	prev.pressed.connect(func(): Appearance.cycle(slot, -1))
 	row.add_child(prev)
 	var lbl := Label.new()
-	lbl.custom_minimum_size = Vector2(150, 0)
+	lbl.custom_minimum_size = Vector2(126, 0)
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", 15)
+	lbl.add_theme_font_size_override("font_size", 14)
 	row.add_child(lbl)
 	_slot_value_labels[slot] = lbl
 	var nxt := _menu_button("▶")

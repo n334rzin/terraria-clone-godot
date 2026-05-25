@@ -66,6 +66,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "ronin":
 		_run_ronin(args)
 		return
+	if args.size() > 0 and args[0] == "wardrobe":
+		_run_wardrobe(args)
+		return
 	if args.size() > 0 and args[0] == "recall":
 		_run_recall(args)
 		return
@@ -3021,6 +3024,60 @@ func _run_icons(args: Array) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	get_viewport().get_texture().get_image().save_png(dir + "/icons.png")
 	print("ICONS done abs=%s" % ProjectSettings.globalize_path(dir + "/icons.png"))
+	get_tree().quit()
+
+
+## Wardrobe gallery — renders every HeroRonin part style (tops / hair / pants /
+## shoes) so the new customization options can be reviewed. Run WITHOUT --headless:
+## -- wardrobe
+func _run_wardrobe(args: Array) -> void:
+	var HR = load("res://scripts/HeroRonin.gd")
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var bg := ColorRect.new()
+	bg.color = Color(0.12, 0.13, 0.16)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(bg)
+	var grid := GridContainer.new()
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 2)
+	grid.position = Vector2(30, 14)
+	layer.add_child(grid)
+	var base: Dictionary = HR.DEFAULT_SEL.duplicate()
+	var cells: Array = []
+	for i in range(6): cells.append(["Roupa %d" % (i + 1), "roupa", i])
+	for i in range(6): cells.append(["Cabelo %d" % (i + 1), "cabelo", i])
+	for i in range(4): cells.append(["Calca %d" % (i + 1), "calca", i])
+	for i in range(2): cells.append(["", "", -1])           # pad row
+	for i in range(4): cells.append(["Sapato %d" % (i + 1), "sapato", i])
+	for entry in cells:
+		var cell := VBoxContainer.new()
+		cell.alignment = BoxContainer.ALIGNMENT_END
+		var tr := TextureRect.new()
+		tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		tr.custom_minimum_size = Vector2(104, 124)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		if entry[2] >= 0:
+			var sel: Dictionary = base.duplicate()
+			sel[entry[1]] = entry[2]
+			# pants/shoes are hidden by the bolero tail — show them under a jacket
+			if entry[1] == "calca" or entry[1] == "sapato":
+				sel["roupa"] = 1
+			tr.texture = HR.texture(sel)
+		cell.add_child(tr)
+		var lbl := Label.new()
+		lbl.text = String(entry[0])
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 13)
+		cell.add_child(lbl)
+		grid.add_child(cell)
+	await _settle(10)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/wardrobe.png")
+	print("WARDROBE done abs=%s" % ProjectSettings.globalize_path(dir + "/wardrobe.png"))
 	get_tree().quit()
 
 
