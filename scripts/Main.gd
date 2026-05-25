@@ -108,6 +108,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "swim":
 		_run_swim(args)
 		return
+	if args.size() > 0 and args[0] == "spread":
+		_run_spread(args)
+		return
 	if args.size() > 0 and args[0] == "lab":
 		_run_lab(args)
 		return
@@ -1045,6 +1048,85 @@ func _run_swim(args: Array) -> void:
 	print("WATER seed=%d pool=(%d,%d) drift=%.1f sink=%.1f item_rise=%.1f RESULT=%s abs=%s" % [
 		seed_v, pool.x, pool.y, drift, sink, item_rise, "PASS" if ok else "FAIL",
 		ProjectSettings.globalize_path(dir + "/water.png")])
+	get_tree().quit()
+
+
+## Water horizontal-spread behavioural test: carves a flat-floored basin underground,
+## drops a tall water column at the LEFT end, lets the liquid sim run in real time, then
+## asserts the water spread sideways across the basin (not just a static column). Full-
+## bright capture. Run WITHOUT --headless: -- spread [seed]
+func _run_spread(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	await _settle(20)
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs)
+	var floor_y: int = gen.get_surface_row(px) + 28   # underground, away from the surface
+	# Carve a sealed basin: solid floor + side walls, hollow interior.
+	for x: int in range(-14, 15):
+		cm.set_block_silent(px + x, floor_y + 1, Blocks.STONE)
+		for y: int in range(floor_y - 6, floor_y + 1):
+			cm.set_block_silent(px + x, y, Blocks.AIR)
+	for y: int in range(floor_y - 6, floor_y + 2):
+		cm.set_block_silent(px - 15, y, Blocks.STONE)
+		cm.set_block_silent(px + 15, y, Blocks.STONE)
+	# Pour a 2-wide, 6-tall water column at the LEFT end and wake those cells.
+	var src_x := px - 12
+	for x: int in [src_x, src_x + 1]:
+		for y: int in range(floor_y - 5, floor_y + 1):
+			cm.set_block_silent(x, y, Blocks.WATER)
+			cm.queue_liquid(x, y)
+	# Frame the basin + full-bright + hide HUD, shoot "before".
+	player.global_position = Vector2(px * bs + 8, (floor_y - 3) * bs)
+	player.velocity = Vector2.ZERO
+	if _world._darkness:
+		_world._darkness.visible = false          # lift the underground darkness overlay
+	if _world._lighting:
+		_world._lighting.set_process(false)
+		for ch in _world._lighting.get_children():
+			if ch is CanvasModulate:
+				ch.color = Color(1, 1, 1)
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.0, 2.0)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
+	await _settle(12)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/spread_before.png")
+	# Let the liquid sim run in REAL time so it can fan out across the floor.
+	await get_tree().create_timer(3.0).timeout
+	# Measure the horizontal span of water along the basin.
+	var min_x := 999
+	var max_x := -999
+	var cells := 0
+	for x: int in range(-14, 15):
+		for y: int in range(floor_y - 6, floor_y + 1):
+			if cm.get_block(px + x, y) == Blocks.WATER:
+				cells += 1
+				min_x = mini(min_x, x)
+				max_x = maxi(max_x, x)
+	# Lift the camera so the basin sits in the LOWER frame, clear of the centred act-intro
+	# overlay that the HUD hide doesn't remove.
+	player.global_position = Vector2(px * bs + 8, (floor_y - 13) * bs)
+	player.velocity = Vector2.ZERO
+	await _settle(10)
+	get_viewport().get_texture().get_image().save_png(dir + "/spread_after.png")
+	var span := (max_x - min_x) if max_x > -999 else 0
+	# A 2-wide column fanned out across the floor → wide span AND thin (≈1-2 deep), proving
+	# it spread + levelled rather than staying a tall pile.
+	var thin: bool = cells <= 2 * (span + 1)
+	var ok := span >= 8 and thin
+	print("SPREAD seed=%d src_x=%d water_cells=%d span=%d thin=%s RESULT=%s abs=%s" % [
+		seed_v, src_x, cells, span, str(thin), "PASS" if ok else "FAIL",
+		ProjectSettings.globalize_path(dir + "/spread_after.png")])
 	get_tree().quit()
 
 

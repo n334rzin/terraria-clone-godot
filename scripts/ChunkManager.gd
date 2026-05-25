@@ -268,11 +268,13 @@ func set_block_silent(bx: int, by: int, block_id: int) -> void:
 # A bounded cellular update: liquids fall STRAIGHT DOWN into air (volume-conserving,
 # so it can never loop or duplicate), and lava hardens to obsidian where it meets
 # water. Only cells near player edits are queued, and a per-frame budget keeps it
-# cheap. (Horizontal levelling is intentionally left for a later pass.)
+# cheap. Liquids fall, then SPREAD sideways toward the nearest reachable drop (and a
+# pressured column fans out to level itself), so a fallen column doesn't just sit there.
 var _liquid_dirty : Dictionary = {}
 var _liquid_t : float = 0.0
 const LIQUID_TICK := 0.06
-const LIQUID_BUDGET := 128
+const LIQUID_BUDGET := 192
+const SPREAD_RANGE := 8     # how far a liquid "sees" sideways for a drop to flow toward
 
 func queue_liquid(bx: int, by: int) -> void:
 	_liquid_dirty[Vector2i(bx, by)] = true
@@ -311,12 +313,58 @@ func _flow_cell(bx: int, by: int) -> void:
 				set_block_silent(bx, by, Blocks.OBSIDIAN)
 				queue_liquid(bx + d.x, by + d.y)
 				return
-	# Fall straight down into air.
+	# 1. Fall straight down into air.
 	if get_block(bx, by + 1) == Blocks.AIR:
 		set_block_silent(bx, by + 1, id)
 		set_block_silent(bx, by, Blocks.AIR)
 		queue_liquid(bx, by + 1)   # may keep falling
 		queue_liquid(bx, by - 1)   # liquid above can follow
+		return
+	# 2. Can't fall → spread sideways. Flow one step toward the nearest reachable DROP so
+	# water seeks lower ground and pours into openings. If there's no drop within reach,
+	# only a PRESSURED cell (liquid stacked on top) spreads one step to flatten the column
+	# — so a fallen stack fans out to a thin sheet and then SETTLES (a 1-deep puddle with
+	# nothing above it won't keep crawling across flat ground).
+	var ld := _flow_scan(bx, by, -1, id)
+	var rd := _flow_scan(bx, by, 1, id)
+	var dir := 0
+	if ld > 0 and rd > 0:
+		dir = -1 if ld <= rd else 1
+	elif ld > 0:
+		dir = -1
+	elif rd > 0:
+		dir = 1
+	elif get_block(bx, by - 1) == id:
+		var lo := get_block(bx - 1, by) == Blocks.AIR
+		var ro := get_block(bx + 1, by) == Blocks.AIR
+		if lo and ro:
+			dir = -1 if (bx & 1) == 0 else 1   # parity bias avoids a lone-cell oscillation
+		elif lo:
+			dir = -1
+		elif ro:
+			dir = 1
+	if dir != 0 and get_block(bx + dir, by) == Blocks.AIR:
+		set_block_silent(bx + dir, by, id)
+		set_block_silent(bx, by, Blocks.AIR)
+		queue_liquid(bx + dir, by)
+		queue_liquid(bx + dir, by + 1)
+		queue_liquid(bx, by - 1)               # liquid above the vacated cell can fall
+		queue_liquid(bx - 1, by)
+		queue_liquid(bx + 1, by)
+
+
+## Scans horizontally from (bx,by) in `step` (-1/+1) for the nearest cell this liquid could
+## fall from (air directly below), passing through air / its own liquid and stopping at a
+## wall. Returns the step distance to that drop, or -1 if none within SPREAD_RANGE.
+func _flow_scan(bx: int, by: int, step: int, id: int) -> int:
+	for dist in range(1, SPREAD_RANGE + 1):
+		var cx := bx + step * dist
+		var here := get_block(cx, by)
+		if here != Blocks.AIR and here != id:
+			return -1                          # wall / other liquid blocks this direction
+		if get_block(cx, by + 1) == Blocks.AIR:
+			return dist                        # a place to fall from
+	return -1
 
 
 # ── Sapling growth (Terraria-style trees) ─────────────────────────────────────
