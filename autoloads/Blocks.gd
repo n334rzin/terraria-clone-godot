@@ -109,6 +109,11 @@ const BERRY_BUSH         = 51   # non-solid leafy bush with red berries; drops "
 # Non-solid, instantly cleared, drops nothing (ambience, not a resource).
 const TALL_GRASS         = 52   # non-solid grass tuft
 const FLOWER             = 53   # non-solid mixed-colour wildflower cluster
+# --- ADDED: farming wave --- a plantable crop. Plant a "semente" (places CROP_SEEDLING on
+# soil); it matures into CROP_RIPE over time (ChunkManager._tick_crops) and is harvested
+# (mined) for "tuberculo" food. Renewable surface activity; seeds come from wildflowers.
+const CROP_SEEDLING      = 54   # young planted crop (drops the seed back if cleared)
+const CROP_RIPE          = 55   # mature crop, harvest for food
 
 const BLOCK_SIZE := 16  # pixels per block tile
 
@@ -212,11 +217,15 @@ const DATA: Dictionary = {
 	# --- ADDED: surface flora wave --- purely-decorative ground cover (no drop), hardness 0
 	# so it clears instantly and never blocks movement. Art drawn in ChunkManager.
 	TALL_GRASS:         { "name": "Capim Alto",              "color": Color("#4f9438"), "hardness": 0,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "",               "emissive": false },
-	FLOWER:             { "name": "Flores Silvestres",       "color": Color("#5fae3c"), "hardness": 0,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "",               "emissive": false },
+	# Wildflowers drop a seed when cleared — the renewable bootstrap for farming.
+	FLOWER:             { "name": "Flores Silvestres",       "color": Color("#5fae3c"), "hardness": 0,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "semente",        "emissive": false },
+	# --- ADDED: farming wave --- crop stages. Non-solid, hardness 0 (clear/harvest instantly).
+	CROP_SEEDLING:      { "name": "Muda de Cultivo",         "color": Color("#6fae4a"), "hardness": 0,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "semente",        "emissive": false },
+	CROP_RIPE:          { "name": "Cultivo Maduro",          "color": Color("#8fbf4a"), "hardness": 0,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "tuberculo",      "emissive": false },
 }
 
 # Blocks that don't block light
-const TRANSPARENT := [AIR, WATER, LEAVES, CORRUPT_LEAVES, TORCH_BLOCK, LAVA, POT, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART, TREE_TRUNK, SAPLING, BERRY_BUSH, TALL_GRASS, FLOWER]
+const TRANSPARENT := [AIR, WATER, LEAVES, CORRUPT_LEAVES, TORCH_BLOCK, LAVA, POT, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART, TREE_TRUNK, SAPLING, BERRY_BUSH, TALL_GRASS, FLOWER, CROP_SEEDLING, CROP_RIPE]
 
 
 func _field(id: int, key: String, fallback):

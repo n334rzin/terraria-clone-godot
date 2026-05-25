@@ -341,6 +341,7 @@ func _queue_liquid_around(bx: int, by: int) -> void:
 ## Steps the liquid sim: pops a budget of dirty cells per tick. Called every frame.
 func tick_physics(dt: float) -> void:
 	_tick_saplings(dt)
+	_tick_crops(dt)
 	_liquid_t -= dt
 	if _liquid_t > 0.0 or _liquid_dirty.is_empty():
 		return
@@ -520,6 +521,39 @@ func grow_tree_at(base: Vector2i) -> void:
 func _grow_leaf(bx: int, by: int, leaf: int) -> void:
 	if get_block(bx, by) == Blocks.AIR:
 		set_block_silent(bx, by, leaf)
+
+
+# --- ADDED: farming wave --- planted crops mature like saplings. Mirrors _tick_saplings:
+# every CROP_TICK seconds grow a fraction of the seedlings that sit on soil with headroom.
+var _crop_t : float = 0.0
+const CROP_TICK := 5.0
+const CROP_GROW_CHANCE := 0.30
+
+func _tick_crops(dt: float) -> void:
+	_crop_t += dt
+	if _crop_t < CROP_TICK:
+		return
+	_crop_t = 0.0
+	var found: Array[Vector2i] = []
+	for cp: Vector2i in _loaded.keys():
+		if not _data.has(cp):
+			continue
+		var d: PackedByteArray = _data[cp]
+		var base_bx := cp.x * CHUNK_SIZE
+		var base_by := cp.y * CHUNK_SIZE
+		for i in range(d.size()):
+			if d[i] == Blocks.CROP_SEEDLING:
+				found.append(Vector2i(base_bx + (i % CHUNK_SIZE), base_by + int(i / CHUNK_SIZE)))
+	for s: Vector2i in found:
+		if randf() < CROP_GROW_CHANCE and _crop_can_grow(s):
+			set_block_silent(s.x, s.y, Blocks.CROP_RIPE)
+
+## True if a crop seedling sits on soil (grass/dirt) with an open cell above it.
+func _crop_can_grow(s: Vector2i) -> bool:
+	var below := get_block(s.x, s.y + 1)
+	if below != Blocks.GRASS and below != Blocks.DIRT and below != Blocks.JUNGLE_GRASS:
+		return false
+	return get_block(s.x, s.y - 1) == Blocks.AIR
 
 
 # ── TileSet construction ──────────────────────────────────────────────────────
@@ -1039,6 +1073,45 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 				if fx + 1 < S:
 					img.set_pixel(fx + 1, fby, _shade(bcol, -0.12))
 				img.set_pixel(fx, fby, _shade(bcol, 0.20))   # bright bloom centre
+		Blocks.CROP_SEEDLING:
+			# --- ADDED: farming wave --- a young sprout: short stem + two tiny leaves,
+			# hugging the ground. Matures into CROP_RIPE via _tick_crops.
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			var spr := Color("#6fae4a")
+			var scx := S >> 1
+			for y in range(S - 1, S - 5, -1):
+				img.set_pixel(scx, y, _shade(spr, -0.10))
+			img.set_pixel(scx - 1, S - 4, spr)
+			img.set_pixel(scx - 2, S - 5, _shade(spr, 0.10))
+			img.set_pixel(scx + 1, S - 4, spr)
+			img.set_pixel(scx + 2, S - 5, _shade(spr, 0.10))
+			img.set_pixel(scx, S - 5, _shade(spr, 0.16))
+		Blocks.CROP_RIPE:
+			# --- ADDED: farming wave --- a mature crop: a leafy clump with a ripe orange
+			# tuber bulging at the base, ready to harvest (mine) for food.
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			var leaf2 := Color("#5fae3c")
+			var rcx := S >> 1
+			for y in range(2, S - 3):
+				for x in range(rcx - 5, rcx + 6):
+					var ndx2 := float(x - rcx) / 6.0
+					var ndy2 := float(y - (S - 9)) / 6.0
+					if ndx2 * ndx2 + ndy2 * ndy2 > 1.0:
+						continue
+					if rng.randf() < 0.14:
+						continue
+					img.set_pixel(x, y, _shade(leaf2, rng.randf_range(-0.12, 0.10)))
+			var tub := Color("#e0913a")
+			for y in range(S - 5, S - 1):
+				for x in range(rcx - 3, rcx + 3):
+					var tdx := float(x - rcx) / 3.2
+					var tdy := float(y - (S - 3)) / 2.6
+					if tdx * tdx + tdy * tdy <= 1.0:
+						img.set_pixel(x, y, _shade(tub, 0.10 if y <= S - 3 else -0.06))
 		Blocks.DOOR_CLOSED:
 			# A real framed wooden door, not a plain plank block.
 			var dframe := _shade(base, -0.30)

@@ -343,6 +343,8 @@ func _make_icon(id: String) -> Texture2D:
 		_draw_boot(img, col, bg, lite)
 	elif id == "fishing_rod":
 		_draw_rod(img, col, bg, lite)
+	elif id == "tuberculo":
+		_draw_tuber(img, col, bg, lite)
 	elif id == "bone_fragment":
 		_draw_bone(img, col, bg, lite)
 	elif id == "chest":
@@ -523,6 +525,17 @@ func _draw_rod(img: Image, col: Color, bg: Color, lite: Color) -> void:
 			if (x - bx) * (x - bx) + (y - by) * (y - by) <= 9:
 				_setp(img, x, y, Color("#e0413a") if y < by else Color(0.92, 0.96, 1.0))
 
+
+## A harvested root crop: a round orange body with a couple of green leaves sprouting up.
+func _draw_tuber(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	_disc(img, 16, 21, 6, col)                 # root body
+	_disc(img, 14, 19, 2, lite)                # highlight
+	_disc(img, 19, 24, 3, bg)                  # shaded underside
+	var grn := Color("#5fae3c")
+	_tline(img, 16, 15, 12, 8, 2, grn)         # left leaf
+	_tline(img, 16, 15, 20, 8, 2, grn)         # right leaf
+	_tline(img, 16, 15, 16, 6, 2, grn.lightened(0.14))   # centre leaf
+
 func _draw_bone(img: Image, col: Color, bg: Color, lite: Color) -> void:
 	# A classic bone: a shaft running corner-to-corner with a twin knob at each end.
 	var dark := bg.lerp(col, 0.35)
@@ -554,6 +567,15 @@ func _draw_block(id: String, img: Image, col: Color, bg: Color, lite: Color) -> 
 		_rect(img, 15, 6, 2, 5, Color("#43290f"))
 		_setp(img, 14, 18, body.lightened(0.30))
 		_setp(img, 15, 18, body.lightened(0.18))
+		return
+	if id == "semente":
+		# A few pale seeds — reads as something you plant, not a block cube.
+		var sd := Color("#cbb074")
+		_disc(img, 13, 19, 2, sd)
+		_disc(img, 19, 21, 2, sd.darkened(0.14))
+		_disc(img, 16, 14, 2, sd.lightened(0.10))
+		_setp(img, 12, 18, sd.lightened(0.30))
+		_setp(img, 18, 20, sd.lightened(0.22))
 		return
 	_draw_cube(img, col, bg, lite)
 	var rng := RandomNumberGenerator.new()
@@ -962,6 +984,10 @@ func _build_items() -> void:
 	_add({ "id": "peixe_assado",  "name": "Peixe Assado",  "type": TYPE_CONSUMABLE, "stack": 30, "heal": 35, "value": 9,  "color": Color("#c8893f"), "bg": Color("#7a4f20") })
 	_add({ "id": "peixe_dourado", "name": "Peixe Dourado", "type": TYPE_CONSUMABLE, "stack": 20, "heal": 45, "value": 30, "color": Color("#ffd23f"), "bg": Color("#a07d10"), "lore": "Um peixe lendário que reluz como ouro vivo." })
 	_add({ "id": "bota_velha",    "name": "Bota Velha",    "type": TYPE_MATERIAL,   "stack": 30, "value": 1,  "color": Color("#6a4a2a"), "bg": Color("#3a2616"), "lore": "Alguém perdeu isto no fundo da água. Que decepção." })
+	# --- ADDED: farming wave --- plant the seed (places a crop on soil); it matures and is
+	# harvested for an edible tuber. Seeds drop from wildflowers, so farming is renewable.
+	_add({ "id": "semente",       "name": "Semente",       "type": TYPE_BLOCK,      "stack": 99, "block_id": Blocks.CROP_SEEDLING, "color": Color("#7a6a3a"), "bg": Color("#4a3e22") })
+	_add({ "id": "tuberculo",     "name": "Tubérculo",     "type": TYPE_CONSUMABLE, "stack": 30, "heal": 25, "value": 6, "color": Color("#e0913a"), "bg": Color("#8a521c") })
 	_add({ "id": "coin",          "name": "Moeda",         "type": TYPE_MATERIAL,   "stack": 999, "color": Color("#ffdd44"), "bg": Color("#aa9922") })
 
 	# ---- Ammo ----
