@@ -42,6 +42,13 @@ var _buy_btn    : Button
 var _sell_btn   : Button
 var _negociar_btn : Button   # label flips between "Negociar" / "Fechar Loja"
 
+# --- ADDED: Repeatable Bounties wave --- the "Missão" affordance on the dialogue card:
+# a title + progress line, and one context button (Pedir missão / Coletar recompensa).
+var _bounty_box   : VBoxContainer
+var _bounty_text  : Label
+var _bounty_prog  : Label
+var _bounty_btn   : Button
+
 # Terraria-style anchored dialogue: the card floats above the NPC (positioned each
 # frame), the world stays visible (no full-screen dim), and the buy/sell shop only
 # appears once the player chooses "Negociar".
@@ -180,6 +187,39 @@ func _build() -> void:
 	opts.add_child(_negociar_btn)
 	opts.add_child(_option_btn("Sair", _close))
 
+	# ── Missão (repeatable bounty) — a framed mini-card under the dialogue options.
+	# Every shop NPC (incl. the Guide) can hold ONE bounty: ask for one, watch the
+	# progress, then claim coins + a small rep bump and a fresh one rolls. ──────────
+	_bounty_box = VBoxContainer.new()
+	_bounty_box.add_theme_constant_override("separation", 3)
+	var bst := StyleBoxFlat.new()
+	bst.bg_color = Color(0.10, 0.09, 0.05, 0.92)
+	bst.set_corner_radius_all(7)
+	bst.set_border_width_all(1)
+	bst.border_width_left = 3
+	bst.border_color = Color("#ffcf6a")
+	bst.set_content_margin_all(8)
+	var bpanel := PanelContainer.new()
+	bpanel.add_theme_stylebox_override("panel", bst)
+	var btitle := Label.new()
+	btitle.text = "Missão"
+	btitle.add_theme_font_size_override("font_size", 13)
+	btitle.add_theme_color_override("font_color", Color("#ffcf6a"))
+	_bounty_box.add_child(btitle)
+	_bounty_text = Label.new()
+	_bounty_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_bounty_text.custom_minimum_size = Vector2(320, 0)
+	_bounty_text.add_theme_color_override("font_color", Color("#f0e6cc"))
+	_bounty_box.add_child(_bounty_text)
+	_bounty_prog = Label.new()
+	_bounty_prog.add_theme_font_size_override("font_size", 12)
+	_bounty_prog.add_theme_color_override("font_color", Color("#bfd6a8"))
+	_bounty_box.add_child(_bounty_prog)
+	_bounty_btn = _option_btn("Pedir missão", _on_bounty_action)
+	_bounty_box.add_child(_bounty_btn)
+	bpanel.add_child(_bounty_box)
+	vbox.add_child(bpanel)
+
 	_rep_label = Label.new()
 	_rep_label.add_theme_font_size_override("font_size", 11)
 	_rep_label.add_theme_color_override("font_color", Color("#ffe0a0"))
@@ -225,6 +265,8 @@ func _refresh() -> void:
 	if _portrait:
 		_portrait.color = _current_npc._color
 	_rep_label.text = "Moedas: %d     ·     Reputação: %d" % [_inventory.count_item("coin"), Progression.reputation]
+
+	_refresh_bounty()
 
 	# Keep the toggle's label in sync with the shop state.
 	if _negociar_btn:
@@ -291,6 +333,64 @@ func _on_conversar() -> void:
 func _on_negociar() -> void:
 	_shop_open = not _shop_open
 	_refresh()
+
+
+# ── Missão (repeatable bounty) ──────────────────────────────────────────────────
+## Syncs the bounty mini-card to the current NPC's active bounty: shows the mission
+## text + live progress, and flips the action button between "Pedir missão" (none
+## active), a disabled progress hint (in progress), and "Coletar recompensa" (met).
+func _refresh_bounty() -> void:
+	if _bounty_box == null or _current_npc == null:
+		return
+	var nt: String = _current_npc.npc_type
+	if not Progression.has_bounty(nt):
+		_bounty_text.text = "Nenhuma missão ativa. Peça uma tarefa para ganhar moedas."
+		_bounty_prog.text = ""
+		_bounty_btn.text = "Pedir missão"
+		_bounty_btn.disabled = false
+		return
+	_bounty_text.text = Progression.bounty_text(nt)
+	_bounty_prog.text = Progression.bounty_progress_text(nt, _inventory)
+	if Progression.bounty_met(nt, _inventory):
+		_bounty_btn.text = "Coletar recompensa (%d moedas)" % Progression.bounty_reward(nt)
+		_bounty_btn.disabled = false
+	else:
+		_bounty_btn.text = "Em andamento…"
+		_bounty_btn.disabled = true
+
+
+## The bounty button: roll a new one when none is active, or pay out + reroll when the
+## active one is complete. (Disabled mid-progress, so this only fires in those two states.)
+func _on_bounty_action() -> void:
+	if _current_npc == null:
+		return
+	var nt: String = _current_npc.npc_type
+	if not Progression.has_bounty(nt):
+		Progression.roll_bounty(nt)
+		Events.toast.emit("Nova missão: " + Progression.bounty_text(nt), Color("#ffcf6a"))
+		if _current_npc:
+			_current_npc.say("Tenho uma tarefa pra você.")
+		_refresh()
+		return
+	if Progression.bounty_met(nt, _inventory):
+		var reward: int = Progression.claim_bounty(nt, _inventory)
+		if reward <= 0:
+			_refresh()
+			return
+		# Credit coins; if the pack is genuinely full the coins drop nowhere, so guard it
+		# by only awarding what fits and warning otherwise (coins stack high, so rare).
+		var leftover := _inventory.add_item("coin", reward)
+		var ntype: String = nt
+		Events.shop_transaction.emit(ntype, "bounty", reward - leftover)
+		if leftover > 0:
+			Events.toast.emit("Recompensa parcial — inventário cheio!", Color("#ffaa44"))
+		else:
+			Events.toast.emit("Missão concluída! +%d moedas" % reward, Color("#ffe066"))
+		if _current_npc:
+			_current_npc.say("Bom trabalho, catador!")
+		# Immediately roll the NEXT bounty so the NPC always has something on offer.
+		Progression.roll_bounty(nt)
+		_refresh()
 
 
 ## Floats the card just above the NPC's head, clamped to stay fully on-screen.

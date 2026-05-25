@@ -479,6 +479,12 @@ class NPCManager extends Node2D:
 		chunk_manager = cm
 		generator     = gen
 		player        = plyr
+		# --- ADDED: Repeatable Bounties wave ---
+		# Tally monster kills for KILL bounties. Progression.record_bounty_kill only
+		# counts the whitelisted common kinds, so animals (sheep/bird) and bosses are
+		# ignored automatically. Guarded against a double-connect on re-setup.
+		if not Events.enemy_killed.is_connected(Progression.record_bounty_kill):
+			Events.enemy_killed.connect(Progression.record_bounty_kill)
 
 	## Only the Guide is present at world start — and the world begins with NO houses at
 	## all. The Guide greets the player on the open ground, then a few seconds later
@@ -922,12 +928,19 @@ class NPCManager extends Node2D:
 
 	# ── Persistence ──────────────────────────────────────────────────────────────
 	## Snapshot of which NPCs have arrived (positions are derived; types suffice).
+	## Also carries the repeatable-bounty state: World.gd saves this block verbatim, and
+	## it's the only save hook reachable without editing World.gd, so bounties ride along.
 	func get_state() -> Dictionary:
-		return { "arrived": _arrived.keys(), "center": _center_bx }
+		return { "arrived": _arrived.keys(), "center": _center_bx,
+				 "bounties": Progression.bounties_state() }
 
 	## Restores arrived NPCs from a save. Re-spawns any non-guide townsfolk that
 	## had moved in (the guide is always (re)spawned by spawn_village first).
 	func apply_state(data: Dictionary) -> void:
+		# Restore repeatable-bounty state saved alongside the town (see get_state).
+		var bsave = data.get("bounties", {})
+		if bsave is Dictionary:
+			Progression.apply_bounties_state(bsave)
 		var arrived: Array = data.get("arrived", [])
 		var next_i : int = 0
 		for type in arrived:
