@@ -135,7 +135,10 @@ func apply_save(data: Dictionary) -> void:
 			sid = ""
 		_inventory.slots[i]["id"]    = sid
 		_inventory.slots[i]["count"] = int(inv[i].get("count", 0)) if (sid != "" and i < inv.size()) else 0
-	_inventory.selected = clampi(int(data.get("selected", 0)), 0, _inventory.slots.size() - 1)
+	# `selected` is a HOTBAR slot, so clamp to the hotbar range — clamping to the full
+	# slot count let it land in the backpack after loading (selected_item() would then
+	# point at a non-hotbar slot the hotbar UI can never reach).
+	_inventory.selected = clampi(int(data.get("selected", 0)), 0, Inventory.HOTBAR_SIZE - 1)
 
 	var eq: Dictionary = data.get("equipment", {})
 	for k in eq:

@@ -400,30 +400,25 @@ func _emit_current_quest() -> void:
 func _reevaluate(q: QuestResource) -> void:
 	if not active or q == null or q != _current_quest():
 		return
-	var changed := false
 	for o in q.objectives:
 		if o.done:
 			continue
 		match o.type:
 			QuestResource.ObjectiveType.COLETAR:
 				var have := _count_item(o.target)
-				if o.set_progress(have):
-					changed = true
-				elif have != o.progress:
+				if not o.set_progress(have) and have != o.progress:
+					# Track partial COLETAR progress (below the required count) for the HUD.
 					o.progress = mini(have, o.required)
-					changed = true
 			QuestResource.ObjectiveType.ATINGIR_PROFUNDIDADE:
 				var m := int(_depth_meters)
-				if o.set_progress(m):
-					changed = true
-				elif m != o.progress:
+				if not o.set_progress(m) and m != o.progress:
+					# Track partial DEPTH progress so the HUD shows the descent.
 					o.progress = mini(m, o.required)
-					changed = true
 			_:
 				pass   # FALAR_NPC / DERROTAR_CHEFE advance via explicit events
+	# _after_progress always refreshes the HUD (or completes the quest), so we don't
+	# need to separately gate on whether progress numbers changed here.
 	_after_progress(q)
-	if changed:
-		pass
 
 
 # ── Event handlers (only act while `active`) ──────────────────────────────────

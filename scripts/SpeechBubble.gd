@@ -59,12 +59,18 @@ func _process(dt: float) -> void:
 		_text = ""
 		queue_redraw()
 		return
-	modulate.a = clampf(_t / FADE, 0.0, 1.0)   # fades during the last FADE seconds
-	queue_redraw()
+	# Only the last FADE seconds change the bubble's look (alpha ramps to 0). During the
+	# HOLD phase alpha stays pinned at 1.0 and the text is static, so skip the redraw —
+	# no need to repaint an unchanging balloon every frame.
+	if _t <= FADE:
+		modulate.a = clampf(_t / FADE, 0.0, 1.0)
+		queue_redraw()
+	else:
+		modulate.a = 1.0
 
 
 func _draw() -> void:
-	if _text == "" or not visible:
+	if _text == "" or not visible or _font == null:
 		return
 	var size := _font.get_multiline_string_size(
 		_text, HORIZONTAL_ALIGNMENT_CENTER, MAX_WIDTH, FONT_SIZE)
