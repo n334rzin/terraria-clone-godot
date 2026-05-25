@@ -514,13 +514,20 @@ func grow_tree_at(base: Vector2i) -> void:
 			for ddx in range(-half, half + 1):
 				_grow_leaf(base.x + ddx, wy, leaf)
 	else:
-		for ldy in range(-rad - 1, rad + 1):
-			for ldx in range(-rad - 1, rad + 2):
-				var nx := float(ldx) / float(rad + 1)
-				var ny := float(ldy) / float(rad + 1)
-				if nx * nx + ny * ny > 1.15:
+		# Organic broadleaf crown: a rounded blob whose edge is jittered per-cell so the
+		# silhouette reads as ragged foliage rather than a hard green rectangle. The crown
+		# is lifted one cell above the trunk top so the bole pokes into its underside.
+		var cr := rad + 1
+		var cy := top - 1
+		for ldy in range(-cr - 1, cr + 1):
+			for ldx in range(-cr - 1, cr + 2):
+				var nx := float(ldx) / float(cr)
+				var ny := float(ldy) / float(cr) * 0.88
+				var hsh := absi(((base.x + ldx) * 73856093) ^ ((cy + ldy) * 19349663))
+				var jit := (float(hsh % 100) / 100.0 - 0.5) * 0.5
+				if nx * nx + ny * ny > 1.0 + jit:
 					continue
-				_grow_leaf(base.x + ldx, top + ldy, leaf)
+				_grow_leaf(base.x + ldx, cy + ldy, leaf)
 
 func _grow_leaf(bx: int, by: int, leaf: int) -> void:
 	if get_block(bx, by) == Blocks.AIR:
@@ -830,9 +837,21 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 			for _i in range(rng.randi_range(6, 10)):   # light flecks (mica glint)
 				img.set_pixel(rng.randi_range(0, S - 1), rng.randi_range(0, S - 1), _shade(base, 0.12))
 		Blocks.WOOD, Blocks.TREE_TRUNK:
-			for gx in [3, 4, 10, 11]:
+			# Bark: a lit left edge, a shaded right edge, vertical grain lines + a few knots.
+			for y in range(S):
+				img.set_pixel(0, y, _shade(base, 0.18))
+				img.set_pixel(1, y, _shade(base, 0.08))
+				img.set_pixel(S - 2, y, _shade(base, -0.14))
+				img.set_pixel(S - 1, y, _shade(base, -0.24))
+			for gx in [5, 9, 12]:
 				for y in range(S):
-					img.set_pixel(gx, y, _shade(base, -0.12 + rng.randf_range(-0.03, 0.03)))
+					if (y + gx * 2) % 5 != 0:
+						img.set_pixel(gx, y, _shade(base, -0.12 + rng.randf_range(-0.03, 0.03)))
+			for _i in range(rng.randi_range(2, 3)):
+				var ky := rng.randi_range(2, S - 4)
+				var kx := rng.randi_range(4, S - 5)
+				img.set_pixel(kx, ky, _shade(base, -0.30))
+				img.set_pixel(kx, mini(ky + 1, S - 1), _shade(base, -0.18))
 		Blocks.PLANK:
 			for sy in [0, 5, 10, 15]:
 				for x in range(S):
@@ -847,13 +866,24 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 				img.set_pixel(hx, hy, Color("#6a3aa0"))
 				img.set_pixel(hx, hy + 1, _shade(Color("#6a3aa0"), -0.1))
 		Blocks.LEAVES:
+			# Layered canopy: tones cluster in 2x2 leaf-clumps (not per-pixel static) over a
+			# top-lit / bottom-shaded gradient, with sky gaps + a few bright sun dapples.
+			var lf := [_shade(base, -0.24), _shade(base, -0.08), base, _shade(base, 0.16)]
 			for y in range(S):
 				for x in range(S):
-					var r := rng.randf()
-					if r < 0.12:
-						img.set_pixel(x, y, Color(0, 0, 0, 0))   # gaps
-					elif r < 0.30:
-						img.set_pixel(x, y, _shade(base, 0.10))
+					var hsh := ((x >> 1) * 73856093) ^ ((y >> 1) * 19349663) ^ (block_id * 8273) ^ (variant * 2654435761)
+					var rr := float(absi(hsh) % 1000) / 1000.0
+					if rr < 0.10:
+						img.set_pixel(x, y, Color(0, 0, 0, 0))   # sky gaps
+						continue
+					var lc: Color = lf[int(rr * 4.0) % 4]
+					if y < 4:
+						lc = _shade(lc, 0.10)                     # top-lit crown
+					elif y > S - 4:
+						lc = _shade(lc, -0.12)                    # shaded underside
+					img.set_pixel(x, y, lc)
+			for _i in range(rng.randi_range(2, 3)):               # sun dapples
+				img.set_pixel(rng.randi_range(2, S - 3), rng.randi_range(1, S - 5), _shade(base, 0.34))
 		# --- ADDED: O Eco de Core-9 wave ---
 		Blocks.AETHERIUM_ORE:
 			# Cyan glowing crystal speckles embedded in the rock.
