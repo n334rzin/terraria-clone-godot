@@ -54,6 +54,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "icons":
 		_run_icons(args)
 		return
+	if args.size() > 0 and args[0] == "custom":
+		_run_custom(args)
+		return
 	if args.size() > 0 and args[0] == "recall":
 		_run_recall(args)
 		return
@@ -3009,6 +3012,29 @@ func _run_icons(args: Array) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	get_viewport().get_texture().get_image().save_png(dir + "/icons.png")
 	print("ICONS done abs=%s" % ProjectSettings.globalize_path(dir + "/icons.png"))
+	get_tree().quit()
+
+
+## Main-menu character customizer — boots the menu and opens the PERSONALIZAR panel
+## so the human-character creator + live preview can be reviewed. Optionally pass a
+## slot+dir to cycle a part (e.g. -- custom hair 2). Run WITHOUT --headless.
+func _run_custom(args: Array) -> void:
+	_show_menu()
+	await _settle(8)
+	if args.size() > 2:
+		var slot := String(args[1])
+		var times := int(args[2])
+		for _i in range(times):
+			Appearance.cycle(slot, 1)
+	if _menu != null and _menu.has_method("_open_customizer_for_capture"):
+		_menu._open_customizer_for_capture()
+	elif _menu != null and _menu.get("_custom_root") != null:
+		_menu._custom_root.visible = true
+	await _settle(10)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/custom.png")
+	print("CUSTOM done abs=%s" % ProjectSettings.globalize_path(dir + "/custom.png"))
 	get_tree().quit()
 
 
