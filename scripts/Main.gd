@@ -114,6 +114,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "wshow":
 		_run_wshow(args)
 		return
+	if args.size() > 0 and args[0] == "bossshow":
+		_run_bossshow(args)
+		return
 	if args.size() > 0 and args[0] == "stack":
 		_run_stack(args)
 		return
@@ -2850,7 +2853,7 @@ func _run_qa(args: Array) -> void:
 
 	player.global_position = Vector2(px * bs + 8, (gen.get_surface_row(px) - 3) * bs)
 	await _settle(50)
-	for bid in ["probe", "golem", "eye", "flesh_wall"]:
+	for bid in ["probe", "golem", "eye", "flesh_wall", "echo_prime"]:
 		for b in get_tree().get_nodes_in_group("bosses"):
 			b.queue_free()
 		await _settle(6)
@@ -3094,6 +3097,58 @@ func _run_doors(args: Array) -> void:
 			saved += 1
 	print("DOORS done tested=%d fails=%d saved=%d abs=%s" % [
 		tested, fails, saved, ProjectSettings.globalize_path(dir)])
+	get_tree().quit()
+
+
+## Boss showcase: spawns a boss by id, frames it zoomed, lets it act, screenshots,
+## then kills it to confirm its drop table fires. Run WITHOUT --headless:
+##   godot --path . -- bossshow [id] [seed]   (id default echo_prime)
+func _run_bossshow(args: Array) -> void:
+	var bid : String = String(args[1]) if args.size() > 1 else "echo_prime"
+	var seed_v : int = int(args[2]) if args.size() > 2 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	await _settle(20)
+	var player = _world.get_player()
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs)
+	player.hp = 100000
+	player.global_position = Vector2(px * bs + 8, (gen.get_surface_row(px) - 3) * bs)
+	player.velocity = Vector2.ZERO
+	await _settle(10)
+	_world._enemies.spawn_boss(bid)
+	await _settle(70)              # let it move + telegraph/fire an attack
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.2, 2.2)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	var stk: Array = [get_tree().root]
+	while not stk.is_empty():
+		var nd: Node = stk.pop_back()
+		var scr = nd.get_script()
+		if scr != null:
+			var p := String(scr.resource_path)
+			if p.ends_with("StoryBeatUI.gd") or p.ends_with("SpeechBubble.gd"):
+				nd.queue_free()
+				continue
+		for ch in nd.get_children():
+			stk.append(ch)
+	await _settle(8)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/bossshow.png")
+	# Kill the boss → confirm its drop table fires.
+	var dm = player._drop_manager
+	var d0: int = dm.get_child_count() if dm else 0
+	for b in get_tree().get_nodes_in_group("bosses"):
+		if is_instance_valid(b):
+			b.take_damage(9999999)
+	await _settle(10)
+	var d1: int = dm.get_child_count() if dm else 0
+	print("BOSSSHOW id=%s drops=%d->%d abs=%s" % [
+		bid, d0, d1, ProjectSettings.globalize_path(dir + "/bossshow.png")])
 	get_tree().quit()
 
 

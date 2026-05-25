@@ -71,7 +71,7 @@ var _chunk_manager : ChunkManager
 var _drop_manager           # DroppedItem.DropManager
 var enemy_manager           # EnemyManager (for boss summoning)
 
-const SUMMON := { "old_battery": "probe", "mech_heart": "golem", "deep_invoker": "eye", "flesh_idol": "flesh_wall" }
+const SUMMON := { "old_battery": "probe", "mech_heart": "golem", "deep_invoker": "eye", "flesh_idol": "flesh_wall", "echo_core": "echo_prime" }
 var mount_move_mult : float = 1.0   # set by MountManager
 var mount_defense   : float = 0.0
 var mount_maxhp     : int = 0

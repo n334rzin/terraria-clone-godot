@@ -88,6 +88,12 @@ func _build_drops() -> void:
 						{"id": "demon_soul", "min": 8, "max": 14, "chance": 1.0},
 						{"id": "world_essence", "min": 3, "max": 5, "chance": 1.0},
 						{"id": "hellstone", "min": 15, "max": 25, "chance": 1.0} ],
+		# Optional legendary boss: always drops the unique Lâmina do Eco + rich mats.
+		"echo_prime": [ {"id": "coin", "min": 200, "max": 320, "chance": 1.0},
+						{"id": "echo_blade", "min": 1, "max": 1, "chance": 1.0},
+						{"id": "aetherium_pure", "min": 3, "max": 6, "chance": 1.0},
+						{"id": "world_essence", "min": 1, "max": 2, "chance": 1.0},
+						{"id": "crystal_fragment", "min": 5, "max": 10, "chance": 1.0} ],
 		# --- ADDED: Surface animals wave --- passive fauna hunted for resources.
 		# Sheep yield raw meat (food) + wool; birds yield feathers (-> arrows).
 		"sheep": [ {"id": "carne", "min": 1, "max": 2, "chance": 1.0},
@@ -823,6 +829,8 @@ func _build_items() -> void:
 	# --- ADDED: Bosses & Hardmode wave --- hardmode swords (above gold/silver).
 	_add({ "id": "mithril_sword",    "name": "Espada de Mithril",    "type": TYPE_WEAPON, "stack": 1, "damage": 48, "knockback": 10, "attack_speed": 0.26, "color": Color("#3fe0c0"), "bg": Color("#1f8f7a") })
 	_add({ "id": "adamantite_sword", "name": "Espada de Adamantita", "type": TYPE_WEAPON, "stack": 1, "damage": 62, "knockback": 13, "attack_speed": 0.22, "color": Color("#ff5a8a"), "bg": Color("#aa2a55") })
+	# Legendary drop from the optional Eco Primordial boss — the strongest blade in the game.
+	_add({ "id": "echo_blade", "name": "Lâmina do Eco", "type": TYPE_WEAPON, "stack": 1, "damage": 82, "knockback": 15, "attack_speed": 0.17, "color": Color("#8af0ff"), "bg": Color("#2a8aa0"), "lore": "Forjada do primeiro eco senciente de Core-9. Vibra com a memória do mundo." })
 
 	# ---- Ranged weapons (now consume ammo) ----
 	# --- ADDED: Combat & Classes wave --- ammo_type names the ammo_kind a weapon needs.
@@ -903,6 +911,8 @@ func _build_items() -> void:
 	# --- ADDED: Bosses & Hardmode wave --- endgame summon. Only works in the
 	# underworld; on the boss's death the world enters hardmode.
 	_add({ "id": "flesh_idol", "name": "Ídolo de Carne", "type": TYPE_SPECIAL, "stack": 1, "color": Color("#c0394b"), "bg": Color("#6e1822"), "lore": "Pulsa quente nas profundezas. Usá-lo no Inferno desperta o Devorador de Mundos — e muda o mundo para sempre." })
+	# Summons the optional legendary boss (post-hardmode: needs Aetherium Puro + Essência).
+	_add({ "id": "echo_core", "name": "Núcleo Primordial", "type": TYPE_SPECIAL, "stack": 1, "color": Color("#8af0ff"), "bg": Color("#2a6a8a"), "lore": "Um fragmento do primeiro Aetherium desperto. Usá-lo invoca o Eco Primordial." })
 
 	# ---- Boss drops / progression materials ----
 	_add({ "id": "advanced_iron",   "name": "Ferro Avançado",      "type": TYPE_MATERIAL, "stack": 30, "color": Color("#b0c0d0"), "bg": Color("#708090") })
@@ -1132,6 +1142,8 @@ func _build_recipes() -> void:
 	# --- ADDED: Bosses & Hardmode wave ───────────────────────────────────────
 	# Endgame summon: forge the Flesh Idol from hellish materials (pre-hardmode).
 	RECIPES["flesh_idol"] = { "station": "anvil", "materials": { "hellstone": 25, "obsidian": 15, "demon_soul": 5, "crystal_fragment": 5 }, "yield": 1 }
+	# Endgame mats (aetherium_pure / world_essence are deep + post-hardmode) gate this naturally.
+	RECIPES["echo_core"] = { "station": "anvil", "materials": { "aetherium_pure": 5, "world_essence": 2, "demon_soul": 3, "crystal_fragment": 8 }, "yield": 1 }
 	# Hardmode ore smelting (furnace): ore -> bar.
 	RECIPES["mithril_bar"]    = { "station": "furnace", "materials": { "mithril_ore": 3 }, "yield": 1 }
 	RECIPES["adamantite_bar"] = { "station": "furnace", "materials": { "adamantite_ore": 3 }, "yield": 1 }

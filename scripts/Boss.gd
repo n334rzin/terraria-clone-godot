@@ -74,6 +74,10 @@ func _configure() -> void:
 			boss_name = "Devorador de Mundos"
 			hp = 2400; damage = 30; speed = 46.0; radius = 46.0
 			_color = Color("#c0394b"); flies = true
+		"echo_prime":
+			boss_name = "Eco Primordial"
+			hp = 4000; damage = 36; speed = 100.0; radius = 50.0
+			_color = Color("#8af0ff"); flies = true     # crystalline Aetherium core
 		_:
 			boss_name = "Vigilante Enferrujado"
 			hp = 400; damage = 14; speed = 72.0; radius = 38.0
@@ -166,6 +170,16 @@ func _move(dt: float) -> void:
 				velocity = -to.normalized() * speed * 0.6
 			else:
 				velocity = to.normalized() * speed * 0.25
+		"echo_prime":
+			# Fast mid-range orbiter (like the eye, a touch closer/quicker).
+			var distp := to.length()
+			var wantp: float = 92.0 if _phase < 3 else 58.0
+			if distp > wantp + 28.0:
+				velocity = to.normalized() * speed
+			elif distp < wantp - 28.0:
+				velocity = -to.normalized() * speed * 0.6
+			else:
+				velocity = to.normalized() * speed * 0.3
 		_: # probe
 			velocity = to.normalized() * speed
 	move_and_slide()
@@ -196,6 +210,7 @@ func _choose_attack() -> void:
 		"golem":      _choose_golem()
 		"eye":        _choose_eye()
 		"flesh_wall": _choose_flesh()
+		"echo_prime": _choose_echo()
 		_:            _choose_probe()
 
 
@@ -221,6 +236,9 @@ func _fire_pending() -> void:
 		"eye_dive":     _do_eye_dive()
 		"flesh_spew":   _do_flesh_spew()
 		"flesh_lasers": _do_flesh_lasers()
+		"echo_ring":    _do_echo_ring()
+		"echo_dash":    _do_eye_dive()
+		"echo_spiral":  _do_echo_spiral()
 	# Cadence between attacks shortens with phase.
 	var base := 2.6 - 0.5 * float(_phase - 1)
 	_atk_cd = randf_range(base, base + 1.4)
@@ -268,6 +286,20 @@ func _choose_flesh() -> void:
 	if _minion_cd <= 0.0:
 		_minion_cd = 6.0 - float(_phase)
 		_summon_minion("fire_demon")
+
+
+func _choose_echo() -> void:
+	var r := randf()
+	if _phase >= 2 and r < 0.34:
+		_begin_windup("echo_spiral", 0.7, Color(0.6, 1.0, 1.0))
+	elif r < 0.6:
+		_begin_windup("echo_dash", 0.5, Color(0.7, 0.95, 1.0))
+	else:
+		_begin_windup("echo_ring", 0.6, Color(0.6, 0.95, 1.0))
+	# Conjures crystal spiders to harry the player from phase 2.
+	if _phase >= 2 and _minion_cd <= 0.0:
+		_minion_cd = 5.0
+		_summon_minion("crystal_spider")
 
 
 # ── Attack implementations ─────────────────────────────────────────────────────
@@ -330,6 +362,23 @@ func _do_flesh_spew() -> void:
 func _do_flesh_lasers() -> void:
 	# Cross/ring of fast beams; dense in the final phase.
 	_shoot_ring(12 + 4 * _phase, 280.0, int(damage * 0.55), Color(1.0, 0.4, 0.4))
+
+
+func _do_echo_ring() -> void:
+	# Dense crystalline ring, growing with phase.
+	_shoot_ring(12 + 3 * _phase, 210.0, int(damage * 0.5), Color(0.6, 0.95, 1.0))
+
+
+func _do_echo_spiral() -> void:
+	# Two interleaved offset rings = a sweeping crystal spiral that punishes standing still.
+	var n := 10 + 2 * _phase
+	var off := randf() * TAU
+	for i in range(n):
+		var a := off + TAU * float(i) / float(n)
+		_spawn_proj(Vector2(cos(a), sin(a)), 165.0, int(damage * 0.45), Color(0.7, 1.0, 1.0))
+		_spawn_proj(Vector2(cos(a + 0.32), sin(a + 0.32)), 245.0, int(damage * 0.45), Color(0.5, 0.9, 1.0))
+	Events.hit_fx.emit(global_position, Color(0.7, 1.0, 1.0))
+	Events.camera_shake.emit(3.0)
 
 
 # ── Projectile helpers ─────────────────────────────────────────────────────────
@@ -426,6 +475,7 @@ func _draw() -> void:
 		"golem":      _draw_golem(look)
 		"eye":        _draw_eye(look)
 		"flesh_wall": _draw_flesh(look)
+		"echo_prime": _draw_echo(look)
 		_:            _draw_probe(look)
 	# White hit-flash overlay
 	if _flash > 0.0:
@@ -646,3 +696,44 @@ func _draw_flesh(look: Vector2) -> void:
 		var a := PI + (float(ei) + 0.5) / float(eyes) * PI
 		var ep := Vector2(cos(a), sin(a)) * r * 0.66 - Vector2(0, r * 0.35)
 		Art.glow_eye(self, ep, r * 0.12, eye_col)
+
+
+## Eco Primordial — the first sentient Aetherium: a faceted cyan crystal core with
+## orbiting shards, corruption-violet veins, and a bright pulsing eye at its heart.
+func _draw_echo(look: Vector2) -> void:
+	var r := radius
+	var cryst := Color("#5ad6e8")        # cyan crystal facet
+	var deep := Color("#244f63")         # inner facet shadow
+	var core := Color(0.5, 1.5, 1.8)     # core glow (blooms, but not a total white-out)
+	var violet := Color(0.7, 0.5, 1.6)   # corruption veins
+	draw_circle(Vector2.ZERO, r * 1.8, Color(core.r, core.g, core.b, 0.08))   # aura
+	# Orbiting outer shards (rotate over time).
+	var tt := Time.get_ticks_msec() * 0.0012
+	for i in range(6):
+		var sa := tt + TAU * float(i) / 6.0
+		var sp := Vector2(cos(sa), sin(sa)) * r * 1.32
+		_poly(PackedVector2Array([sp + Vector2(0, -7), sp + Vector2(5, 5), sp + Vector2(-5, 5)]), cryst)
+	# Faceted hexagonal crystal body.
+	var body := PackedVector2Array()
+	for i in range(6):
+		var a := PI / 6.0 + TAU * float(i) / 6.0
+		body.append(Vector2(cos(a), sin(a)) * r)
+	_poly(body, cryst)
+	# Facet edges (spokes + outline) so it reads as CUT crystal, not a glowing ball.
+	var edge := cryst.lightened(0.4)
+	for i in range(6):
+		draw_line(Vector2.ZERO, body[i], Color(edge.r, edge.g, edge.b, 0.7), 1.5)
+		draw_line(body[i], body[(i + 1) % 6], edge, 1.5)
+	# Inner darker facet core.
+	var inner := PackedVector2Array()
+	for i in range(6):
+		var a := PI / 6.0 + TAU * float(i) / 6.0
+		inner.append(Vector2(cos(a), sin(a)) * r * 0.58)
+	_poly(inner, deep)
+	# Corruption veins radiating from the heart.
+	for i in range(5):
+		var a := TAU * float(i) / 5.0
+		draw_line(Vector2.ZERO, Vector2(cos(a), sin(a)) * r * 0.9, Color(violet.r, violet.g, violet.b, 0.5), 1.5)
+	# Bright pulsing core eye that tracks the player.
+	var pulse := 0.82 + 0.18 * sin(Time.get_ticks_msec() * 0.006)
+	Art.glow_eye(self, look * r * 0.16, r * 0.26 * pulse, core)
