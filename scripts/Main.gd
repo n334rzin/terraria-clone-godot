@@ -2868,6 +2868,15 @@ func _run_gallery(args: Array) -> void:
 	for i in range(kinds.size()):
 		var bx := px - 14 + i * 4
 		em._spawn(kinds[i], bx, fy - 2)
+	# Passive fauna on a second row above the foes (frozen immediately so they float in
+	# place instead of dropping onto the enemy row).
+	var fauna := ["sheep", "bird", "critter", "butterfly", "frog"]
+	for i in range(fauna.size()):
+		var abx := px - 10 + i * 5
+		var a = (load("res://scripts/Animal.gd") as GDScript).new()
+		a.setup(null, fauna[i], Vector2(float(abx) * bs + bs * 0.5, float(fy - 7) * bs))
+		_world.add_child(a)
+		a.set_physics_process(false)
 	# Freeze creatures in place for a clean portrait (no charging the player).
 	await _settle(10)
 	for e in get_tree().get_nodes_in_group("enemies"):
@@ -2879,6 +2888,18 @@ func _run_gallery(args: Array) -> void:
 		_world._hud.visible = false
 	if StoryManager._sam_entity:
 		StoryManager._sam_entity.visible = false
+	# Clear the act-intro banner + welcome bubble so they don't cover the cast.
+	var stk: Array = [get_tree().root]
+	while not stk.is_empty():
+		var nd: Node = stk.pop_back()
+		var scr = nd.get_script()
+		if scr != null:
+			var sp := String(scr.resource_path)
+			if sp.ends_with("StoryBeatUI.gd") or sp.ends_with("SpeechBubble.gd"):
+				nd.queue_free()
+				continue
+		for ch in nd.get_children():
+			stk.append(ch)
 	await _settle(30)
 	var dir := "user://shots"
 	DirAccess.make_dir_recursive_absolute(dir)
