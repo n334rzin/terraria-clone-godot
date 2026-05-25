@@ -51,6 +51,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "gallery":
 		_run_gallery(args)
 		return
+	if args.size() > 0 and args[0] == "icons":
+		_run_icons(args)
+		return
 	if args.size() > 0 and args[0] == "recall":
 		_run_recall(args)
 		return
@@ -2957,6 +2960,55 @@ func _run_gallery(args: Array) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	get_viewport().get_texture().get_image().save_png(dir + "/gallery.png")
 	print("GALLERY done abs=%s" % ProjectSettings.globalize_path(dir + "/gallery.png"))
+	get_tree().quit()
+
+
+## Item-icon contact sheet — renders a grid of item icons (scaled up, NEAREST) with
+## labels so the assistant can review icon art without scrubbing inventory. Pass ids
+## after the mode, else a default set of the materials that recently got unique icons
+## plus a few gems for comparison. Run WITHOUT --headless: -- icons [id ...]
+func _run_icons(args: Array) -> void:
+	var ids: Array = []
+	for i in range(1, args.size()):
+		ids.append(String(args[i]))
+	if ids.is_empty():
+		ids = ["mushroom", "fallen_star", "herb_green", "herb_blue", "herb_red",
+			"wire", "demon_soul", "world_essence", "lore_tablet", "light_artifact",
+			"advanced_iron", "brass_fragment", "crystal_fragment", "aetherium_raw",
+			"aetherium_pure"]
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var bg := ColorRect.new()
+	bg.color = Color(0.13, 0.14, 0.17)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(bg)
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 18)
+	grid.position = Vector2(40, 36)
+	layer.add_child(grid)
+	for id in ids:
+		var cell := VBoxContainer.new()
+		cell.alignment = BoxContainer.ALIGNMENT_CENTER
+		var tr := TextureRect.new()
+		tr.texture = Items.get_icon(id)
+		tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		tr.custom_minimum_size = Vector2(96, 96)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		cell.add_child(tr)
+		var lbl := Label.new()
+		lbl.text = String(id)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 13)
+		cell.add_child(lbl)
+		grid.add_child(cell)
+	await _settle(8)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/icons.png")
+	print("ICONS done abs=%s" % ProjectSettings.globalize_path(dir + "/icons.png"))
 	get_tree().quit()
 
 

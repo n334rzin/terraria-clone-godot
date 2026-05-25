@@ -351,6 +351,31 @@ func _make_icon(id: String) -> Texture2D:
 		_draw_bowl(img, col, bg, lite)
 	elif id == "bone_fragment":
 		_draw_bone(img, col, bg, lite)
+	# --- ADDED: unique icons for materials that used to fall back to the generic gem ---
+	elif id == "mushroom":
+		_draw_mushroom(img, col, bg, lite)
+	elif id == "fallen_star":
+		_draw_star(img, col, bg, lite)
+	elif id == "herb_green" or id == "herb_blue" or id == "herb_red":
+		_draw_herb(img, col, bg, lite)
+	elif id == "wire":
+		_draw_wire(img, col, bg, lite)
+	elif id == "demon_soul" or id == "world_essence":
+		_draw_soul(img, col, bg, lite)
+	elif id == "lore_tablet":
+		_draw_tablet(img, col, bg, lite)
+	elif id == "light_artifact":
+		_draw_orb(img, col, bg, lite)
+	elif id == "advanced_iron" or id == "brass_fragment":
+		_draw_scrap(img, col, bg, lite)
+	elif id == "recall_mirror":
+		_draw_mirror(img, col, bg, lite)
+	elif id == "old_battery":
+		_draw_battery(img, col, bg, lite)
+	elif id == "data_terminal":
+		_draw_chip(img, col, bg, lite)
+	elif id == "mech_heart":
+		_draw_heart(img, col, bg, lite)
 	elif id == "chest":
 		_draw_chest(img, col, bg, lite)
 	elif id == "workbench" or id == "furnace" or id == "anvil" or id == "alchemy_table":
@@ -727,6 +752,179 @@ func _draw_gem(img: Image, col: Color, bg: Color, lite: Color) -> void:
 			if d <= 10:
 				_setp(img, x, y, col if d > 4 else lite)
 	_tline(img, 16, 6, 10, 16, 1, lite)          # facet edges
+
+
+# --- ADDED: unique material icons (were generic gems) ─────────────────────────
+
+## A capped mushroom: domed cap with pale spots over a stubby stem.
+func _draw_mushroom(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var stem := Color("#ece4cc")
+	_rect(img, 13, 16, 6, 11, stem)              # stem
+	_rect(img, 13, 16, 2, 11, stem.darkened(0.20))   # shaded side
+	_disc(img, 16, 26, 3, stem)                  # base bulb
+	_setp(img, 18, 18, stem.darkened(0.28))
+	for y in range(6, 18):                        # domed cap (flattened ellipse, top half)
+		for x in range(4, 29):
+			var dx := float(x - 16)
+			var dy := float(y - 17) * 1.7
+			if dx * dx + dy * dy <= 144.0 and y <= 17:
+				_setp(img, x, y, col)
+	_rect(img, 5, 16, 23, 2, col.darkened(0.22)) # gills under the cap rim
+	_disc(img, 12, 11, 2, lite)                  # cap highlight
+	for p: Vector2i in [Vector2i(11, 13), Vector2i(20, 12), Vector2i(16, 9), Vector2i(23, 15)]:
+		_disc(img, p.x, p.y, 1, lite)            # spots
+
+
+## A four-point sparkle: bright diamond core with tapering spokes.
+func _draw_star(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var faint := col.darkened(0.12)
+	_tline(img, 16, 3, 16, 29, 1, col)           # vertical spoke
+	_tline(img, 3, 16, 29, 16, 1, col)           # horizontal spoke
+	_tline(img, 8, 8, 24, 24, 1, faint)          # diagonal spokes (dimmer)
+	_tline(img, 24, 8, 8, 24, 1, faint)
+	for y in range(ICON_S):                       # diamond core
+		for x in range(ICON_S):
+			var d := absi(x - 16) + absi(y - 16)
+			if d <= 6:
+				_setp(img, x, y, col if d > 3 else lite)
+	_disc(img, 14, 14, 1, Color.WHITE)           # glint
+
+
+## A leafy herb sprig: a stem with paired leaves and a top bud (color-driven).
+func _draw_herb(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var stem := Color("#4f6f2a")
+	_tline(img, 16, 29, 15, 11, 2, stem)         # main stem
+	for ly: int in [24, 19, 14]:
+		_disc(img, 11, ly, 3, col)               # left leaf
+		_disc(img, 21, ly - 2, 3, col)           # right leaf
+		_setp(img, 10, ly - 1, lite)
+		_setp(img, 22, ly - 3, lite)
+	_disc(img, 16, 9, 3, col)                    # top bud
+	_disc(img, 15, 8, 1, lite)
+
+
+## A coil of electrical cable with a bare copper end.
+func _draw_wire(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var dk := col.darkened(0.34)
+	for i in range(3):                            # three stacked loops -> a coil
+		var cy := 11 + i * 5
+		for ang in range(0, 360, 6):
+			var a := deg_to_rad(float(ang))
+			var px := int(round(16.0 + cos(a) * 8.0))
+			var py := int(round(float(cy) + sin(a) * 3.0))
+			_setp(img, px, py, col if sin(a) < 0.0 else dk)
+	_tline(img, 22, 9, 27, 5, 1, Color("#d98a4a"))   # bare copper lead
+	_disc(img, 27, 5, 1, Color("#f0b878"))
+
+
+## A floating soul/essence wisp: glowing teardrop body with a rising tail + motes.
+func _draw_soul(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	_disc(img, 16, 17, 7, col.darkened(0.18))    # outer glow
+	_disc(img, 16, 16, 5, col)                   # body
+	_disc(img, 14, 14, 2, lite)                  # inner light
+	_setp(img, 15, 13, Color.WHITE)
+	_tline(img, 16, 10, 17, 4, 1, col)           # rising wisp tail
+	_tline(img, 17, 6, 15, 3, 1, lite)
+	_disc(img, 24, 21, 1, col)                   # orbiting motes
+	_disc(img, 8, 13, 1, col)
+
+
+## An inscribed stone tablet with a rounded top and engraved glyph lines.
+func _draw_tablet(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var edge := col.darkened(0.32)
+	_disc(img, 12, 10, 3, col)                   # rounded top corners
+	_disc(img, 19, 10, 3, col)
+	_rect(img, 9, 10, 14, 17, col)               # slab body
+	_rect(img, 9, 10, 14, 2, edge)               # top shade
+	_rect(img, 9, 10, 1, 17, lite)               # left-edge highlight
+	for gy: int in [14, 18, 22]:                 # engraved glyph lines
+		_rect(img, 12, gy, 8, 1, edge)
+	_setp(img, 13, 16, lite)
+	_setp(img, 17, 20, lite)
+
+
+## A radiant relic orb with a soft halo and short rays.
+func _draw_orb(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var halo := Color("#aaddff")
+	_disc(img, 16, 16, 11, Color(halo.r, halo.g, halo.b, 0.45))   # halo
+	_disc(img, 16, 16, 8, col)                   # core
+	_disc(img, 13, 13, 3, Color.WHITE)           # highlight
+	for ang in range(0, 360, 45):                # rays
+		var a := deg_to_rad(float(ang))
+		var x0 := int(round(16.0 + cos(a) * 10.0))
+		var y0 := int(round(16.0 + sin(a) * 10.0))
+		var x1 := int(round(16.0 + cos(a) * 14.0))
+		var y1 := int(round(16.0 + sin(a) * 14.0))
+		_tline(img, x0, y0, x1, y1, 1, halo)
+
+
+## A riveted, bent metal plate (steel/brass scrap), color-driven.
+func _draw_scrap(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var dk := col.darkened(0.34)
+	var lt := col.lightened(0.26)
+	_rect(img, 8, 11, 14, 8, col)                # upper plate
+	_rect(img, 12, 16, 13, 7, col)               # lower plate (offset -> bent look)
+	_rect(img, 8, 11, 14, 2, lt)                 # top bevel highlight
+	_rect(img, 12, 21, 13, 2, dk)                # bottom shade
+	_rect(img, 8, 11, 2, 8, lt)                  # left bevel
+	for p: Vector2i in [Vector2i(11, 14), Vector2i(19, 14), Vector2i(15, 19), Vector2i(22, 19)]:
+		_disc(img, p.x, p.y, 1, dk)              # rivets
+		_setp(img, p.x, p.y - 1, lt)
+
+
+## A hand mirror: reflective glass in a gold ring on a short handle.
+func _draw_mirror(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var frame := Color("#caa24a")
+	var frame_d := Color("#8a6a22")
+	_tline(img, 16, 30, 16, 22, 3, frame)        # handle
+	_setp(img, 17, 29, frame_d)
+	_disc(img, 16, 14, 9, frame)                 # frame ring
+	_disc(img, 16, 14, 7, frame_d)
+	_disc(img, 16, 14, 6, col)                   # glass
+	_tline(img, 12, 10, 18, 18, 2, lite)         # reflection streak
+	_disc(img, 13, 11, 1, Color.WHITE)
+
+
+## A battery cell: a cased body with a terminal cap and a charge symbol.
+func _draw_battery(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var case_d := col.darkened(0.32)
+	_rect(img, 10, 8, 12, 20, col)               # body
+	_rect(img, 10, 8, 3, 20, col.lightened(0.22))    # left highlight
+	_rect(img, 10, 24, 12, 4, case_d)            # base shade
+	_rect(img, 13, 5, 6, 3, Color("#c4c4cc"))    # terminal cap
+	_rect(img, 14, 12, 4, 2, lite)               # + symbol
+	_rect(img, 15, 11, 2, 4, lite)
+	_rect(img, 13, 19, 6, 2, case_d)             # charge bars
+	_rect(img, 13, 22, 6, 2, case_d)
+
+
+## A microchip: a die with pin rows on all four sides and a glowing core.
+func _draw_chip(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var board := Color("#16331f")
+	var pin := Color("#c9c070")
+	_rect(img, 10, 10, 12, 12, board)            # chip die
+	for i in range(3):
+		var o := 11 + i * 4
+		_rect(img, o, 7, 2, 3, pin)              # top pins
+		_rect(img, o, 22, 2, 3, pin)             # bottom pins
+		_rect(img, 7, o, 3, 2, pin)              # left pins
+		_rect(img, 22, o, 3, 2, pin)             # right pins
+	_rect(img, 13, 13, 6, 6, col)                # glowing core
+	_setp(img, 14, 14, lite)
+	_tline(img, 16, 13, 16, 10, 1, col)          # a circuit trace
+
+
+## A mechanical heart: a heart silhouette with a central valve/pipe.
+func _draw_heart(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	_disc(img, 12, 13, 5, col)                   # left lobe
+	_disc(img, 20, 13, 5, col)                   # right lobe
+	for y in range(13, 27):                       # tapering point
+		var hw := int(round(8.0 * (1.0 - float(y - 13) / 14.0)))
+		_rect(img, 16 - hw, y, hw * 2, 1, col)
+	_disc(img, 13, 11, 2, lite)                  # highlight
+	_disc(img, 16, 15, 2, col.darkened(0.36))    # central bolt
+	_setp(img, 16, 15, lite)
+	_tline(img, 16, 14, 16, 8, 1, Color("#c0c0c8"))  # valve pipe
 
 
 # --- ADDED: Surface animals wave --- icons for the new animal loot. ────────────
