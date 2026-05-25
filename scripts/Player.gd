@@ -115,6 +115,10 @@ func _ready() -> void:
 	# 2D lights — additive carry/torch light over the sprite was glaring/washing
 	# the character out. light_mask 0 = unaffected by any Light2D.
 	light_mask = 0
+	# Draw the player IN FRONT of the world tiles (foreground TileMap is z 0), so you pass
+	# in front of walk-through trees/leaves instead of being hidden behind their canopy.
+	# Still below projectiles/falling blocks (z 5), indicators (z 20) and overlays.
+	z_index = 3
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(W, H)
 	var col := CollisionShape2D.new()
