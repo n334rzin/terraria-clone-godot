@@ -51,6 +51,12 @@ func _configure() -> void:
 		"bird":
 			hp = 10; speed = 64.0; flies = true
 			_color = Color("#d98a55"); w = 12; h = 9
+		"critter":
+			hp = 6; speed = 80.0; flies = false        # quick little ground bug (beetle)
+			_color = Color("#6b4a2a"); w = 9; h = 6
+		"butterfly":
+			hp = 4; speed = 40.0; flies = true         # fluttery flyer — pure ambiance
+			_color = Color("#e87ad0"); w = 9; h = 9
 		_: # sheep
 			hp = 18; speed = 34.0; flies = false
 			_color = Color("#ece8de"); w = 18; h = 13
@@ -182,10 +188,11 @@ func _draw() -> void:
 	var dark := c.darkened(0.4)
 	var lite := c.lightened(0.35)
 
-	if flies:
-		_draw_bird(c, dark, lite)
-	else:
-		_draw_sheep(c, dark, lite)
+	match kind:
+		"bird":      _draw_bird(c, dark, lite)
+		"butterfly": _draw_butterfly(c, dark, lite)
+		"critter":   _draw_critter(c, dark, lite)
+		_:           _draw_sheep(c, dark, lite)
 
 	_draw_hp_bar()
 
@@ -261,13 +268,46 @@ func _beak(at: Vector2, dir: float) -> void:
 	draw_rect(Rect2(at.x + dir * 3.0 - 1.0, at.y - 0.5, 2.0, 1.0), beak.darkened(0.15))
 
 
+## A little ground beetle: domed shell with a seam, a tiny head + antenna, scurrying legs.
+func _draw_critter(c: Color, dark: Color, lite: Color) -> void:
+	var moving := absf(velocity.x) > 4.0
+	var step := (sin(_anim * 22.0) * 1.0) if moving else 0.0
+	# scurrying legs
+	for lx: float in [-0.32, 0.0, 0.32]:
+		draw_line(Vector2(lx * w, h * 0.28), Vector2(lx * w + step, h * 0.6), dark.darkened(0.2), 1.0)
+	# domed shell
+	Art.ellipse(self, Vector2(0, 0), w * 0.5, h * 0.55, dark)
+	Art.ellipse(self, Vector2(0, -h * 0.08), w * 0.42, h * 0.42, c)
+	draw_line(Vector2(0, -h * 0.42), Vector2(0, h * 0.32), dark.darkened(0.25), 1.0)   # seam
+	Art.ellipse(self, Vector2(-w * 0.16, -h * 0.2), w * 0.1, h * 0.12, lite)            # shine
+	# head + antenna toward facing
+	var hx := _face * w * 0.5
+	Art.ellipse(self, Vector2(hx, h * 0.02), w * 0.16, h * 0.3, dark.darkened(0.1))
+	draw_line(Vector2(hx, -h * 0.2), Vector2(hx + _face * 3.0, -h * 0.7), dark, 1.0)
+
+
+## A fluttering butterfly: a thin body and two pairs of wings that open/close with the flap.
+func _draw_butterfly(c: Color, dark: Color, lite: Color) -> void:
+	var wopen := 0.45 + 0.55 * absf(sin(_anim * 22.0))   # wings open ↔ close
+	draw_line(Vector2(0, -h * 0.42), Vector2(0, h * 0.42), dark.darkened(0.2), 1.2)   # body
+	for sx: float in [-1.0, 1.0]:
+		var ux := sx * w * 0.34 * wopen
+		var lx := sx * w * 0.3 * wopen
+		Art.ellipse(self, Vector2(ux, -h * 0.16), w * 0.32 * wopen, h * 0.3, c)        # upper wing
+		Art.ellipse(self, Vector2(lx, h * 0.2), w * 0.26 * wopen, h * 0.24, c.darkened(0.12))  # lower wing
+		Art.ellipse(self, Vector2(ux, -h * 0.16), w * 0.09 * wopen + 0.5, h * 0.09, lite)      # wing spot
+	# tiny antennae
+	for sx: float in [-1.0, 1.0]:
+		draw_line(Vector2(0, -h * 0.42), Vector2(sx * 2.0, -h * 0.62), dark, 1.0)
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # AnimalManager — spawns a sparse, capped surface population near the player
 # ══════════════════════════════════════════════════════════════════════════════
 
 class AnimalManager extends Node2D:
-	const MAX_ANIMALS    := 5        # sparse cap of live critters at once
-	const SPAWN_INTERVAL := 11.0     # seconds between spawn attempts
+	const MAX_ANIMALS    := 8        # cap of live critters at once (busier surface)
+	const SPAWN_INTERVAL := 7.0      # seconds between spawn attempts
 	const GRACE_PERIOD   := 6.0      # brief calm right after the world loads
 	const DESPAWN_BLOCKS := 60       # cull animals beyond this many blocks away
 	const SPAWN_MIN      := 16       # spawn this..max blocks horizontally off the player
@@ -316,11 +356,17 @@ class AnimalManager extends Node2D:
 		# Need open air just above solid ground to drop the critter in.
 		if chunk_manager.get_block(bx, surf - 1) != Blocks.AIR:
 			return
-		# Mostly sheep on the ground; birds are the rarer flyer.
-		var animal_kind := "bird" if randf() < 0.35 else "sheep"
+		# Weighted surface roster: lots of small ambient life (bugs/butterflies) plus the
+		# huntable sheep/bird. The little ones make the surface feel busy and alive.
+		var r := randf()
+		var animal_kind := "critter"
+		if r < 0.32:    animal_kind = "critter"
+		elif r < 0.56:  animal_kind = "butterfly"
+		elif r < 0.82:  animal_kind = "sheep"
+		else:           animal_kind = "bird"
 		var by := surf - 1
-		if animal_kind == "bird":
-			by = surf - randi_range(3, 6)   # birds spawn a little above the ground
+		if animal_kind == "bird" or animal_kind == "butterfly":
+			by = surf - randi_range(3, 6)   # flyers spawn a little above the ground
 			if chunk_manager.get_block(bx, by) != Blocks.AIR:
 				by = surf - 1
 		_spawn(animal_kind, bx, by)

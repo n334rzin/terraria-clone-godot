@@ -1771,17 +1771,30 @@ func _run_animals(args: Array) -> void:
 		if is_instance_valid(a):
 			a.queue_free()
 	await _settle(3)
-	am._spawn("sheep", px + 5, gen.get_surface_row(px + 5) - 1)
-	am._spawn("bird", px + 8, gen.get_surface_row(px + 8) - 3)
+	am._spawn("sheep", px + 4, gen.get_surface_row(px + 4) - 1)
+	am._spawn("critter", px + 7, gen.get_surface_row(px + 7) - 1)
+	am._spawn("bird", px + 10, gen.get_surface_row(px + 10) - 3)
+	am._spawn("butterfly", px + 12, gen.get_surface_row(px + 12) - 4)
 	await _settle(6)
 	var n_animals := get_tree().get_nodes_in_group("animals").size()
 	# Frame them for the capture.
-	player.global_position = Vector2((px + 6) * bs, (gen.get_surface_row(px + 6) - 3) * bs)
+	player.global_position = Vector2((px + 8) * bs, (gen.get_surface_row(px + 8) - 3) * bs)
 	if _world._camera:
-		_world._camera.zoom = Vector2(2.6, 2.6)
+		_world._camera.zoom = Vector2(1.9, 1.9)
 		_world._camera.position_smoothing_enabled = false
 	if _world._hud:
 		_world._hud.visible = false
+	var stk: Array = [get_tree().root]
+	while not stk.is_empty():
+		var nd: Node = stk.pop_back()
+		var scr = nd.get_script()
+		if scr != null:
+			var p := String(scr.resource_path)
+			if p.ends_with("StoryBeatUI.gd") or p.ends_with("SpeechBubble.gd"):
+				nd.queue_free()
+				continue
+		for ch in nd.get_children():
+			stk.append(ch)
 	await _settle(10)
 	var dir := "user://shots"
 	DirAccess.make_dir_recursive_absolute(dir)
