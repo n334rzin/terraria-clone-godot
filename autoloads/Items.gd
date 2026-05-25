@@ -345,8 +345,10 @@ func _make_icon(id: String) -> Texture2D:
 		_draw_rod(img, col, bg, lite)
 	elif id == "tuberculo":
 		_draw_tuber(img, col, bg, lite)
-	elif id == "honey":
+	elif id == "honey" or id == "geleia":
 		_draw_honey(img, col, bg, lite)
+	elif id == "ensopado":
+		_draw_bowl(img, col, bg, lite)
 	elif id == "bone_fragment":
 		_draw_bone(img, col, bg, lite)
 	elif id == "chest":
@@ -550,6 +552,22 @@ func _draw_honey(img: Image, col: Color, bg: Color, lite: Color) -> void:
 	_rect(img, 9, 11, 14, 1, lid.darkened(0.2))
 	_setp(img, 17, 12, col.lightened(0.15))    # a drizzle drip
 	_setp(img, 17, 13, col)
+
+
+## A bowl of hot stew: a ceramic bowl, a steaming broth fill (the item colour), a couple
+## of chunks bobbing in it, and a little rising-steam wisp.
+func _draw_bowl(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var bowl := Color("#cfd2d8")
+	_disc(img, 16, 21, 9, bg.darkened(0.1))    # bowl shadow/base
+	_disc(img, 16, 20, 9, bowl)                # ceramic bowl
+	_rect(img, 7, 12, 18, 4, col)              # broth surface
+	_disc(img, 16, 16, 8, col)                 # broth fill (rounded)
+	_setp(img, 12, 14, col.lightened(0.18))    # broth shine
+	_disc(img, 13, 15, 1, lite.darkened(0.1))  # chunks bobbing
+	_disc(img, 19, 16, 1, bg)
+	_setp(img, 16, 8, Color(1, 1, 1, 0.35))    # steam wisp
+	_setp(img, 17, 6, Color(1, 1, 1, 0.25))
+	_setp(img, 15, 5, Color(1, 1, 1, 0.18))
 
 func _draw_bone(img: Image, col: Color, bg: Color, lite: Color) -> void:
 	# A classic bone: a shaft running corner-to-corner with a twin knob at each end.
@@ -1005,6 +1023,10 @@ func _build_items() -> void:
 	_add({ "id": "tuberculo",     "name": "Tubérculo",     "type": TYPE_CONSUMABLE, "stack": 30, "heal": 25, "value": 6, "color": Color("#e0913a"), "bg": Color("#8a521c") })
 	# --- ADDED: beehive wave --- mined from wild hives; a sweet snack that heals.
 	_add({ "id": "honey",         "name": "Mel",           "type": TYPE_CONSUMABLE, "stack": 30, "heal": 18, "value": 5, "color": Color("#f0b22a"), "bg": Color("#9a6e12") })
+	# --- ADDED: cooking wave --- cooked dishes that tie the foraged/hunted foods together:
+	# a hearty stew (the big surface heal) and a sweet jam. Crafted at a furnace.
+	_add({ "id": "ensopado",      "name": "Ensopado",      "type": TYPE_CONSUMABLE, "stack": 10, "heal": 70, "value": 14, "color": Color("#c2702e"), "bg": Color("#6a3c16") })
+	_add({ "id": "geleia",        "name": "Geleia",        "type": TYPE_CONSUMABLE, "stack": 20, "heal": 35, "value": 9,  "color": Color("#d23a5a"), "bg": Color("#7a1f33") })
 	_add({ "id": "coin",          "name": "Moeda",         "type": TYPE_MATERIAL,   "stack": 999, "color": Color("#ffdd44"), "bg": Color("#aa9922") })
 
 	# ---- Ammo ----
@@ -1208,6 +1230,9 @@ func _build_recipes() -> void:
 	# --- ADDED: fishing wave --- craft the rod at a workbench; cook raw fish at a furnace.
 	RECIPES["fishing_rod"]  = { "station": "workbench", "materials": { "wood": 10, "wire": 3 }, "yield": 1 }
 	RECIPES["peixe_assado"] = { "station": "furnace", "materials": { "peixe": 1 }, "yield": 1 }
+	# --- ADDED: cooking wave --- combine the foraged/hunted foods into cooked dishes.
+	RECIPES["ensopado"]     = { "station": "furnace", "materials": { "carne": 1, "tuberculo": 1, "peixe": 1 }, "yield": 1 }
+	RECIPES["geleia"]       = { "station": "furnace", "materials": { "berry": 3, "honey": 1 }, "yield": 1 }
 
 	# Anvil
 	RECIPES["gold_pickaxe"] = { "station": "anvil", "materials": { "gold_ore": 18, "iron_ore": 8 }, "yield": 1 }
