@@ -210,6 +210,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "ship":
 		_run_ship(args)
 		return
+	if args.size() > 0 and args[0] == "pod":
+		_run_pod(args)
+		return
 	if args.size() > 0 and args[0] == "temple":
 		_run_temple(args)
 		return
@@ -1972,6 +1975,52 @@ func _run_ship(args: Array) -> void:
 	var path := dir + "/ship.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("SHIP seed=%d -> wreck (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Crashed-pod showcase — locates the nearest escape pod and captures it (small, so
+## zoomed in more than the ship). Run WITHOUT --headless:  -- pod [seed]
+func _run_pod(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var bs := Blocks.BLOCK_SIZE
+	var spawn_bx := int(player.global_position.x / bs)
+	var center: Vector2i = cm._structures.nearest_pod_center(spawn_bx)
+	if center.x < 0:
+		print("POD: no pod found near spawn (seed %d)" % seed_v)
+		get_tree().quit()
+		return
+	player.global_position = Vector2((center.x - 5) * bs, (center.y - 6) * bs)   # stand beside it
+	player.velocity = Vector2.ZERO
+	await _settle(34)
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
+	# Clear the act-intro banner + welcome bubble so they don't cover the pod.
+	var stk: Array = [get_tree().root]
+	while not stk.is_empty():
+		var nd: Node = stk.pop_back()
+		var scr = nd.get_script()
+		if scr != null:
+			var sp := String(scr.resource_path)
+			if sp.ends_with("StoryBeatUI.gd") or sp.ends_with("SpeechBubble.gd"):
+				nd.queue_free()
+				continue
+		for ch in nd.get_children():
+			stk.append(ch)
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.0, 2.0)
+		_world._camera.position_smoothing_enabled = false
+	await _settle(24)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir + "/pod.png"
+	get_viewport().get_texture().get_image().save_png(path)
+	print("POD seed=%d -> pod (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
 	get_tree().quit()
 
 

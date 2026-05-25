@@ -92,6 +92,19 @@ const SHIP_MIN_HALFH := 3          # half-height → 7- to 9-tall hull
 const SHIP_MAX_HALFH := 4
 const SHIP_MAX_SLOPE := 7          # crashed hulls tolerate more uneven ground than houses
 
+# ── Surface band (crashed escape pods) ────────────────────────────────────────
+# A small, mostly-intact capsule (distinct from the big broken ship hull): a rounded
+# metal pod with a porthole, an open hatch + a beacon, holding one good supply chest.
+const POD_BAND_MIN := 50
+const POD_BAND_MAX := 112
+const POD_LATTICE      := 175      # rarer than houses, comparable to ships
+const POD_SPAWN_CHANCE := 0.5
+const POD_MIN_HALFW := 3           # half-width → 7- to 9-wide capsule
+const POD_MAX_HALFW := 4
+const POD_MIN_HALFH := 2           # half-height → 5- to 7-tall capsule
+const POD_MAX_HALFH := 3
+const POD_MAX_SLOPE := 4
+
 # ── Deep band (ancient corrupted shrine / temple) ─────────────────────────────
 const TEMPLE_BAND_TOP := 182       # interior top row
 const TEMPLE_BAND_BOT := 352
@@ -208,6 +221,7 @@ const SALT_FLESH_GROW  := 191
 const SALT_FOSSIL_SHELL := 197
 const SALT_FOSSIL_BONE  := 199
 const SALT_CAMP_SCATTER := 211
+const SALT_POD          := 223
 
 var _seed : int = 0
 var _gen  : WorldGenerator
@@ -280,6 +294,16 @@ func stamp_chunk(cp: Vector2i, data: PackedByteArray) -> Dictionary:
 			var ship := _ship_at(gi)
 			if not ship.is_empty():
 				_stamp_ship(ship, base_bx, base_by, data, walls, chests)
+
+	# Surface crashed escape pods (small intact capsules to salvage).
+	if base_by + CHUNK > POD_BAND_MIN and base_by < POD_BAND_MAX:
+		var preach := POD_MAX_HALFW + 4
+		var pgi0 := floori(float(base_bx - preach) / float(POD_LATTICE)) - 1
+		var pgi1 := floori(float(base_bx + CHUNK - 1 + preach) / float(POD_LATTICE)) + 1
+		for gi: int in range(pgi0, pgi1 + 1):
+			var pod := _pod_at(gi)
+			if not pod.is_empty():
+				_stamp_pod(pod, base_bx, base_by, data, walls, chests)
 
 	# Deep ancient shrines / temples.
 	if base_by + CHUNK > TEMPLE_BAND_TOP - 2 and base_by < TEMPLE_BAND_BOT + TEMPLE_MAX_H + 4:
@@ -407,6 +431,17 @@ func nearest_ship_center(from_bx: int) -> Vector2i:
 			var ship := _ship_at(gi)
 			if not ship.is_empty():
 				return Vector2i(int(ship["cx"]), int(ship["cy"]))
+	return Vector2i(-1, -1)
+
+
+## Nearest spawned crashed-pod centre to a column, for the harness.
+func nearest_pod_center(from_bx: int) -> Vector2i:
+	var gi_c := floori(float(from_bx) / float(POD_LATTICE))
+	for r: int in range(0, 96):
+		for gi: int in [gi_c + r, gi_c - r]:
+			var pod := _pod_at(gi)
+			if not pod.is_empty():
+				return Vector2i(int(pod["cx"]), int(pod["cy"]))
 	return Vector2i(-1, -1)
 
 
@@ -1028,6 +1063,83 @@ func _stamp_ship(ship: Dictionary, base_bx: int, base_by: int, data: PackedByteA
 		_put(data, base_bx, base_by, tail_col + dir * (fh / 2), tail_cyc - half_h - fh, Blocks.METAL_HULL)
 	_put(data, base_bx, base_by, tail_col - dir, tail_cyc, Blocks.GLOW_CRYSTAL)
 	_put(data, base_bx, base_by, tail_col - dir, tail_cyc + 1, Blocks.METAL_HULL)
+
+
+# ── Crashed escape pod ────────────────────────────────────────────────────────
+func _pod_at(gi: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (hash(gi) * 40503) ^ (_seed * 2654435761) ^ 0x70D
+	if rng.randf() >= POD_SPAWN_CHANCE:
+		return {}
+	var half_w := rng.randi_range(POD_MIN_HALFW, POD_MAX_HALFW)
+	var half_h := rng.randi_range(POD_MIN_HALFH, POD_MAX_HALFH)
+	var margin := 10
+	var cx := gi * POD_LATTICE + rng.randi_range(margin, POD_LATTICE - margin)
+	var x0 := cx - half_w
+	var x1 := cx + half_w
+	if x0 < 6 or x1 >= WorldGenerator.WORLD_WIDTH - 6:
+		return {}
+	if absi(cx - WorldGenerator.WORLD_WIDTH / 2) < TOWN_EXCLUSION:
+		return {}
+	var smin := 1000000
+	var smax := -1000000
+	for bx: int in range(x0, x1 + 1):
+		var s := _gen.get_surface_row(bx)
+		if s < smin: smin = s
+		if s > smax: smax = s
+	if smax - smin > POD_MAX_SLOPE:
+		return {}
+	var cy := _gen.get_surface_row(cx) - half_h + 1   # capsule sits mostly above ground
+	var hatch_right := rng.randf() < 0.5
+	return {
+		"x0": x0, "x1": x1, "cx": cx, "cy": cy,
+		"half_w": half_w, "half_h": half_h, "hatch_right": hatch_right,
+	}
+
+
+## A small rounded capsule: METAL_HULL shell + hollow interior, a porthole window, an
+## open side hatch, a beacon crystal and one supply chest. Distinct from the big ship.
+func _stamp_pod(pod: Dictionary, base_bx: int, base_by: int, data: PackedByteArray,
+		walls: Array[Vector3i], chests: Array[Vector2i]) -> void:
+	var x0 := int(pod["x0"]); var x1 := int(pod["x1"])
+	var cx := int(pod["cx"]); var cy := int(pod["cy"])
+	var half_w := int(pod["half_w"]); var half_h := int(pod["half_h"])
+	var hatch_right := bool(pod["hatch_right"])
+	var a := float(half_w); var b := float(half_h)
+	# 1) Rounded capsule hull (thick METAL_HULL shell, hollow dark interior).
+	for col: int in range(x0, x1 + 1):
+		var nx := float(col - cx) / a
+		if nx * nx > 1.0:
+			continue
+		var span := sqrt(1.0 - nx * nx)
+		var top := cy - int(round(b * span))
+		var bot := cy + int(round(b * span))
+		for row: int in range(top, bot + 1):
+			var ny := float(row - cy) / b
+			if nx * nx + ny * ny > 0.55:
+				_put(data, base_bx, base_by, col, row, Blocks.METAL_HULL)
+			else:
+				_put(data, base_bx, base_by, col, row, Blocks.AIR)
+				if _in_chunk(base_bx, base_by, col, row):
+					walls.append(Vector3i(col, row, WALL_STONE))
+	# 2) Porthole window high on the hull.
+	_put(data, base_bx, base_by, cx, cy - half_h + 1, Blocks.WINDOW)
+	# 3) Open hatch (entry) low on one side.
+	var hx := (x1 - 1) if hatch_right else (x0 + 1)
+	_put(data, base_bx, base_by, hx, cy, Blocks.AIR)
+	_put(data, base_bx, base_by, hx, cy + half_h - 1, Blocks.AIR)
+	# 4) Supply chest + a blinking beacon crystal on the interior floor.
+	var fy := cy + half_h - 1
+	_put(data, base_bx, base_by, cx, fy, Blocks.CHEST)
+	if _in_chunk(base_bx, base_by, cx, fy):
+		chests.append(Vector2i(cx, fy))
+	var beacon_x := (cx - 1) if hatch_right else (cx + 1)
+	_put(data, base_bx, base_by, beacon_x, cy - 1, Blocks.GLOW_CRYSTAL)
+	# 5) Crash scorch around the base.
+	for col: int in range(x0 - 1, x1 + 2):
+		var gy := _gen.get_surface_row(col)
+		if _hash01(SALT_POD, col, gy) < 0.45:
+			_put(data, base_bx, base_by, col, gy, Blocks.ASH)
 
 
 # ── Ancient shrine / temple (corrupted Aetherium hall) ────────────────────────
