@@ -418,6 +418,13 @@ func _setup_world_events() -> void:
 	ambient.setup(_player, _generator)
 	_player.add_child(ambient)
 
+	# --- ADDED: fishing --- USE a fishing rod near water to cast a line + reel in a catch.
+	# load(...).new() (not Fishing.new()) so a brand-new class_name that isn't yet in the
+	# headless CLI's global-class cache still instantiates under the capture harness.
+	var fishing = load("res://scripts/Fishing.gd").new()
+	fishing.setup(_player, _chunk_manager, _inventory, _drop_manager)
+	add_child(fishing)
+
 
 func _setup_glow() -> void:
 	# Post-process bloom (Forward+/Mobile renderer). Bright additive lights and

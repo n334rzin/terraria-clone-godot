@@ -707,6 +707,10 @@ func _use_selected_consumable() -> void:
 	if id == "recall_mirror":
 		Events.recall_requested.emit()
 		return
+	# Fishing rod — reusable; the Fishing node casts a line / reels in. Not consumed.
+	if d.get("fishing", false):
+		Events.fishing_cast.emit()
+		return
 
 	if d.get("type", "") != Items.TYPE_CONSUMABLE:
 		return

@@ -336,6 +336,13 @@ func _make_icon(id: String) -> Texture2D:
 		_draw_feather(img, col, bg, lite, id == "feather_arrow")
 	elif id == "carne" or id == "carne_assada":
 		_draw_meat(img, col, bg, lite)
+	# --- ADDED: fishing wave --- fish/boot/rod silhouettes.
+	elif id == "peixe" or id == "peixe_assado" or id == "peixe_dourado":
+		_draw_fish(img, col, bg, lite)
+	elif id == "bota_velha":
+		_draw_boot(img, col, bg, lite)
+	elif id == "fishing_rod":
+		_draw_rod(img, col, bg, lite)
 	elif id == "bone_fragment":
 		_draw_bone(img, col, bg, lite)
 	elif id == "chest":
@@ -465,6 +472,56 @@ func _draw_cube(img: Image, col: Color, bg: Color, lite: Color) -> void:
 	_rect(img, 6, 9, 21, 4, lite)                # top light band
 	_rect(img, 6, 23, 21, 4, bg)                 # bottom shadow
 	_rect(img, 23, 9, 4, 18, bg.lerp(col, 0.5))  # right side
+
+
+# --- ADDED: fishing wave ---
+## A side-view fish facing left: an oval body with a lighter back, a fanned tail on the
+## right, a small dorsal fin, an eye + gill line near the head.
+func _draw_fish(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var cx := 15
+	var cy := 16
+	var rx := 7.0
+	var ry := 5.0
+	for y in range(cy - 6, cy + 7):
+		for x in range(cx - 8, cx + 9):
+			var nx := (float(x) - cx) / rx
+			var ny := (float(y) - cy) / ry
+			if nx * nx + ny * ny <= 1.0:
+				_setp(img, x, y, lite if y <= cy - 2 else col)
+	for i in range(0, 6):                          # tail fan (right)
+		var h := i + 1
+		_rect(img, cx + 6 + i, cy - h, 1, h * 2, col)
+	_tline(img, cx - 2, cy - 6, cx + 3, cy - 8, 1, bg.lerp(col, 0.6))   # dorsal fin
+	_tline(img, cx - 1, cy - 3, cx - 1, cy + 3, 1, bg.lerp(col, 0.4))   # gill line
+	_disc(img, cx - 4, cy - 1, 1, Color(0.08, 0.08, 0.10))             # eye
+	_setp(img, cx - 4, cy - 2, Color(1, 1, 1, 0.85))                   # eye glint
+
+
+## A worn L-shaped boot: a vertical shaft with a cuff highlight and a horizontal foot
+## with a darker sole. A couple of worn patches sell the "old junk" read.
+func _draw_boot(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	_rect(img, 12, 7, 7, 14, col)        # shaft
+	_rect(img, 12, 7, 7, 3, lite)        # cuff highlight
+	_rect(img, 6, 18, 13, 7, col)        # foot
+	_rect(img, 6, 23, 14, 2, bg)         # sole shadow
+	_setp(img, 9, 20, bg)                # worn patches
+	_setp(img, 14, 12, bg)
+
+
+## A fishing rod: a diagonal pole (bottom-left → top-right) with a grip wrap, a thin line
+## drooping from the tip, and a classic red-over-white bobber at the end of the line.
+func _draw_rod(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	_tline(img, 6, 27, 25, 6, 2, col)                              # pole
+	_tline(img, 7, 26, 24, 7, 1, lite)                             # pole highlight
+	_rect(img, 4, 24, 4, 5, HANDLE)                                # grip wrap
+	_tline(img, 25, 6, 24, 14, 1, Color(0.85, 0.9, 0.95, 0.85))    # line (upper)
+	_tline(img, 24, 14, 22, 21, 1, Color(0.85, 0.9, 0.95, 0.85))   # line (lower)
+	var bx := 22                                                   # bobber
+	var by := 22
+	for y in range(by - 3, by + 4):
+		for x in range(bx - 3, bx + 4):
+			if (x - bx) * (x - bx) + (y - by) * (y - by) <= 9:
+				_setp(img, x, y, Color("#e0413a") if y < by else Color(0.92, 0.96, 1.0))
 
 func _draw_bone(img: Image, col: Color, bg: Color, lite: Color) -> void:
 	# A classic bone: a shaft running corner-to-corner with a twin knob at each end.
@@ -898,6 +955,13 @@ func _build_items() -> void:
 	# (Blocks.BERRY_BUSH). Eaten via the same heal path as carne/potions; a light snack
 	# that heals a little, so the surface offers a renewable-feeling food source.
 	_add({ "id": "berry",        "name": "Fruta Silvestre", "type": TYPE_CONSUMABLE, "stack": 30, "heal": 12, "color": Color("#d23a4a"), "bg": Color("#7a1f2a") })
+	# --- ADDED: fishing wave --- catches from the fishing rod. Raw fish heals a little and
+	# cooks at a furnace into a roast (mirrors the carne→carne_assada loop); the golden fish
+	# is a rare, valuable catch; the old boot is flavourful junk you'll reel up now and then.
+	_add({ "id": "peixe",         "name": "Peixe Cru",     "type": TYPE_CONSUMABLE, "stack": 30, "heal": 14, "value": 4,  "color": Color("#8fb8cc"), "bg": Color("#3a5a6a") })
+	_add({ "id": "peixe_assado",  "name": "Peixe Assado",  "type": TYPE_CONSUMABLE, "stack": 30, "heal": 35, "value": 9,  "color": Color("#c8893f"), "bg": Color("#7a4f20") })
+	_add({ "id": "peixe_dourado", "name": "Peixe Dourado", "type": TYPE_CONSUMABLE, "stack": 20, "heal": 45, "value": 30, "color": Color("#ffd23f"), "bg": Color("#a07d10"), "lore": "Um peixe lendário que reluz como ouro vivo." })
+	_add({ "id": "bota_velha",    "name": "Bota Velha",    "type": TYPE_MATERIAL,   "stack": 30, "value": 1,  "color": Color("#6a4a2a"), "bg": Color("#3a2616"), "lore": "Alguém perdeu isto no fundo da água. Que decepção." })
 	_add({ "id": "coin",          "name": "Moeda",         "type": TYPE_MATERIAL,   "stack": 999, "color": Color("#ffdd44"), "bg": Color("#aa9922") })
 
 	# ---- Ammo ----
@@ -1030,6 +1094,9 @@ func _build_items() -> void:
 	_add({ "id": "mana_crystal", "name": "Cristal de Mana", "type": TYPE_SPECIAL, "stack": 99, "color": Color("#4488ff"), "bg": Color("#224488"), "lore": "Aumenta permanentemente a mana máxima em 20." })
 	# --- ADDED: recall item --- a reusable Magic-Mirror-style warp back to the surface spawn.
 	_add({ "id": "recall_mirror", "name": "Espelho de Retorno", "type": TYPE_SPECIAL, "stack": 1, "color": Color("#bfeaff"), "bg": Color("#5a8aa8"), "lore": "Um caco espelhado da Aethel. Use-o para voltar à superfície num lampejo de luz." })
+	# --- ADDED: fishing wave --- a reusable rod. Like the recall mirror it isn't consumed:
+	# USE it (tecla de usar) while near surface water to cast a line and reel in a catch.
+	_add({ "id": "fishing_rod", "name": "Vara de Pesca", "type": TYPE_SPECIAL, "stack": 1, "fishing": true, "color": Color("#9a6a32"), "bg": Color("#5a3a18"), "lore": "Use perto da água para lançar a linha e fisgar peixes." })
 	# Fallen Stars rain at night; craft into a Mana Crystal at the workbench.
 	_add({ "id": "fallen_star", "name": "Estrela Cadente", "type": TYPE_MATERIAL, "stack": 50, "color": Color("#fff2a0"), "bg": Color("#ccaa44") })
 	# Smelted metal bars (parallel path; existing ore recipes left untouched).
@@ -1095,6 +1162,9 @@ func _build_recipes() -> void:
 	# --- ADDED: Surface animals wave --- cook raw meat into a roast at the furnace
 	# (the hunt-and-cook payoff: roast heals more than raw).
 	RECIPES["carne_assada"] = { "station": "furnace", "materials": { "carne": 1 }, "yield": 1 }
+	# --- ADDED: fishing wave --- craft the rod at a workbench; cook raw fish at a furnace.
+	RECIPES["fishing_rod"]  = { "station": "workbench", "materials": { "wood": 10, "wire": 3 }, "yield": 1 }
+	RECIPES["peixe_assado"] = { "station": "furnace", "materials": { "peixe": 1 }, "yield": 1 }
 
 	# Anvil
 	RECIPES["gold_pickaxe"] = { "station": "anvil", "materials": { "gold_ore": 18, "iron_ore": 8 }, "yield": 1 }

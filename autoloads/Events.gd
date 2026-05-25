@@ -90,6 +90,8 @@ signal corrupt_moon_changed(active: bool)
 # ScreenFX wash, Sky overcast) react. Distinct from weather_changed so rain and a
 # sandstorm/blizzard can be reasoned about independently.
 signal biome_weather_changed(kind: String)
+# --- ADDED: fishing --- the player USEd a fishing rod; the Fishing node casts or reels.
+signal fishing_cast()
 
 # ── Story choice ──────────────────────────────────────────────────────────────
 # --- ADDED: endgame binary-choice flow ---
