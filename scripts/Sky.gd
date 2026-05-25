@@ -199,19 +199,14 @@ func _mountain_layer(size: Vector2, cam_x: float, sky_vis: float, factor: float,
 	var col := night_col.lerp(day_col, _day_light)
 	col.a = sky_vis
 	var n := 56
-	var pts := PackedVector2Array()
-	pts.append(Vector2(0, size.y))
+	var top := PackedVector2Array()
 	for i in range(n + 1):
 		var sx := size.x * float(i) / n
 		var wx := (sx + cam_x * factor) * freq + phase
 		var hgt := sin(wx) * 0.6 + sin(wx * 2.3 + 1.7) * 0.28 + sin(wx * 0.5 + 0.4) * 0.5
-		# Clamp to the screen bottom: if the profile dipped below size.y it would
-		# cross the polygon's own base edge → self-intersection → the triangulator
-		# spams "Invalid polygon data, triangulation failed". The part below screen
-		# is hidden behind terrain anyway, so clamping is visually free.
-		pts.append(Vector2(sx, minf(base_y - hgt * amp, size.y)))
-	pts.append(Vector2(size.x, size.y))
-	_painter.draw_colored_polygon(pts, col)
+		# Clamp to the screen bottom (the part below is hidden behind terrain anyway).
+		top.append(Vector2(sx, minf(base_y - hgt * amp, size.y)))
+	_fill_silhouette(top, size.y, col)
 
 
 ## A nearer hazy treeline: rounded crowns (stacked abs(sin) humps) filled down to
@@ -224,19 +219,29 @@ func _treeline_layer(size: Vector2, cam_x: float, sky_vis: float, factor: float,
 	var col := night_col.lerp(day_col, _day_light)
 	col.a = sky_vis
 	var n := 92
-	var pts := PackedVector2Array()
-	pts.append(Vector2(0, size.y))
+	var top := PackedVector2Array()
 	for i in range(n + 1):
 		var sx := size.x * float(i) / n
 		var wx := (sx + cam_x * factor) * freq
 		var hgt := absf(sin(wx)) * 0.7 + absf(sin(wx * 2.7 + 1.3)) * 0.3
-		# Clamp to the screen bottom: if the profile dipped below size.y it would
-		# cross the polygon's own base edge → self-intersection → the triangulator
-		# spams "Invalid polygon data, triangulation failed". The part below screen
-		# is hidden behind terrain anyway, so clamping is visually free.
-		pts.append(Vector2(sx, minf(base_y - hgt * amp, size.y)))
-	pts.append(Vector2(size.x, size.y))
-	_painter.draw_colored_polygon(pts, col)
+		# Clamp to the screen bottom (the part below is hidden behind terrain anyway).
+		top.append(Vector2(sx, minf(base_y - hgt * amp, size.y)))
+	_fill_silhouette(top, size.y, col)
+
+
+## Fills a silhouette profile down to `floor_y` as a strip of convex trapezoid quads.
+## Convex quads can't self-intersect, so the triangulator never fails — the older
+## single-polygon form occasionally choked ("Invalid polygon data") on collinear /
+## degenerate profiles near the horizon. Fully-on-floor columns are skipped (hidden
+## behind terrain anyway), which also avoids degenerate zero-height quads.
+func _fill_silhouette(top: PackedVector2Array, floor_y: float, col: Color) -> void:
+	for i in range(top.size() - 1):
+		var a: Vector2 = top[i]
+		var b: Vector2 = top[i + 1]
+		if a.y >= floor_y - 0.5 and b.y >= floor_y - 0.5:
+			continue
+		_painter.draw_colored_polygon(PackedVector2Array([
+			a, b, Vector2(b.x, floor_y), Vector2(a.x, floor_y)]), col)
 
 
 func top_bg_color(_a: float) -> Color:
