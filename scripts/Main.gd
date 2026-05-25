@@ -102,6 +102,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "fell":
 		_run_fell(args)
 		return
+	if args.size() > 0 and args[0] == "grow":
+		_run_grow(args)
+		return
 	if args.size() > 0 and args[0] == "lab":
 		_run_lab(args)
 		return
@@ -875,6 +878,76 @@ func _run_fell(args: Array) -> void:
 	print("FELL seed=%d base=(%d,%d) trunk=%d->%d canopy=%d->%d RESULT=%s abs=%s" % [
 		seed_v, tree_col, base_row, trunk_before, trunk_after, canopy_before, canopy_after,
 		"PASS" if ok else "FAIL", ProjectSettings.globalize_path(dir + "/fell_after.png")])
+	get_tree().quit()
+
+
+## Sapling-growth behavioural test: plants a sapling on grass near spawn, asserts it took
+## root, then force-grows it and asserts a full tree (trunk + canopy) replaced it. Saves
+## before/after shots. Run WITHOUT --headless: -- grow [seed]
+func _run_grow(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	await _settle(20)
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var spawn_bx := int(player.global_position.x / bs)
+	# Find a grass-type column with clear air above (no existing tree) to plant on.
+	var col := -1
+	var surf := -1
+	for r: int in range(2, 200):
+		for c: int in [spawn_bx + r, spawn_bx - r]:
+			var s: int = gen.get_surface_row(c)
+			var ground: int = cm.get_block(c, s)
+			var is_soil: bool = ground == Blocks.GRASS or ground == Blocks.JUNGLE_GRASS \
+				or ground == Blocks.CORRUPT_GRASS or ground == Blocks.SNOW
+			if is_soil and cm.get_block(c, s - 1) == Blocks.AIR and cm.get_block(c, s - 5) == Blocks.AIR:
+				col = c
+				surf = s
+				break
+		if col >= 0:
+			break
+	if col < 0:
+		print("GROW: no clear grass column found (seed %d)" % seed_v)
+		get_tree().quit()
+		return
+	var spot := Vector2i(col, surf - 1)
+	# Plant a sapling (the same block an acorn places).
+	cm.set_block(spot.x, spot.y, Blocks.SAPLING)
+	var planted := cm.get_block(spot.x, spot.y) == Blocks.SAPLING
+	# Frame it, hide HUD/SAM, shoot "before".
+	player.global_position = Vector2(col * bs + bs * 0.5, (surf - 3) * bs)
+	player.velocity = Vector2.ZERO
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.4, 2.4)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
+	await _settle(16)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/grow_before.png")
+	# Force the growth (the live tick uses the same call on a timer).
+	cm.grow_tree_at(spot)
+	await _settle(16)
+	var trunk := 0
+	var leaves := 0
+	for by: int in range(surf - 12, surf):
+		if cm.get_block(col, by) == Blocks.TREE_TRUNK:
+			trunk += 1
+		for bx: int in range(col - 4, col + 5):
+			var b: int = cm.get_block(bx, by)
+			if b == Blocks.LEAVES or b == Blocks.CORRUPT_LEAVES:
+				leaves += 1
+	get_viewport().get_texture().get_image().save_png(dir + "/grow_after.png")
+	var ok := planted and trunk >= 3 and leaves > 0 and cm.get_block(spot.x, spot.y) == Blocks.TREE_TRUNK
+	print("GROW seed=%d spot=(%d,%d) planted=%s trunk=%d leaves=%d RESULT=%s abs=%s" % [
+		seed_v, col, surf - 1, str(planted), trunk, leaves, "PASS" if ok else "FAIL",
+		ProjectSettings.globalize_path(dir + "/grow_after.png")])
 	get_tree().quit()
 
 

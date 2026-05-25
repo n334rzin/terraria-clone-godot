@@ -1068,6 +1068,8 @@ func _fell_tree(origin: Vector2i, pos: Vector2) -> void:
 				stack.append(c + d)
 	if _drop_manager != null:
 		_drop_manager.spawn("wood", trunk_count, pos)
+		if randf() < 0.7:                  # a felled tree usually yields an acorn to replant
+			_drop_manager.spawn("acorn", 1, pos)
 	_last_mine_drop = "wood"
 	Events.floating_text.emit(pos, Items.item_name("wood"), Items.rarity_color("wood"))
 
@@ -1124,6 +1126,12 @@ func _do_place(target: Vector2i) -> void:
 	var bid := Items.block_id_of(item_id)
 	if bid < 0:
 		return
+	# A sapling only takes root on a grass-type top (like planting an acorn in Terraria).
+	if bid == Blocks.SAPLING:
+		var below := _chunk_manager.get_block(target.x, target.y + 1)
+		if below != Blocks.GRASS and below != Blocks.JUNGLE_GRASS \
+				and below != Blocks.CORRUPT_GRASS and below != Blocks.SNOW:
+			return
 	_chunk_manager.set_block(target.x, target.y, bid)
 	inventory.consume_slot(inventory.selected)
 

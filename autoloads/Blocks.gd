@@ -97,6 +97,9 @@ const CORRUPT_GRASS      = 47   # diseased violet topsoil of the corruption scar
 const CORRUPT_LEAVES     = 48   # dark violet canopy of twisted corrupted trees
 # --- ADDED: surface biomes wave (Selva) --- lush jungle topsoil; denser/taller trees.
 const JUNGLE_GRASS       = 49   # deep saturated jungle topsoil
+# --- ADDED: Terraria-style trees --- a planted sapling that grows into a full tree over
+# time (placed from an acorn onto a grass-type top; ChunkManager runs the growth tick).
+const SAPLING            = 50   # non-solid young sprout; matures into a tree
 
 const BLOCK_SIZE := 16  # pixels per block tile
 
@@ -191,10 +194,12 @@ const DATA: Dictionary = {
 	CORRUPT_LEAVES:     { "name": "Folhagem Corrompida",      "color": Color("#3a2150"), "hardness": 1,  "solid": false, "light": 0, "min_tier": 0, "tool": "axe",     "drop": "leaves",         "emissive": false },
 	# --- ADDED: surface biomes wave (Selva) ---
 	JUNGLE_GRASS:       { "name": "Grama da Selva",           "color": Color("#3f7a2a"), "hardness": 3,  "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "dirt",           "emissive": false },
+	# --- ADDED: Terraria-style trees ---
+	SAPLING:            { "name": "Muda",                     "color": Color("#5fae3c"), "hardness": 1,  "solid": false, "light": 0, "min_tier": 0, "tool": "axe",     "drop": "acorn",          "emissive": false },
 }
 
 # Blocks that don't block light
-const TRANSPARENT := [AIR, WATER, LEAVES, CORRUPT_LEAVES, TORCH_BLOCK, LAVA, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART, TREE_TRUNK]
+const TRANSPARENT := [AIR, WATER, LEAVES, CORRUPT_LEAVES, TORCH_BLOCK, LAVA, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART, TREE_TRUNK, SAPLING]
 
 
 func _field(id: int, key: String, fallback):

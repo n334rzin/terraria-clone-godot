@@ -287,6 +287,7 @@ func _queue_liquid_around(bx: int, by: int) -> void:
 
 ## Steps the liquid sim: pops a budget of dirty cells per tick. Called every frame.
 func tick_physics(dt: float) -> void:
+	_tick_saplings(dt)
 	_liquid_t -= dt
 	if _liquid_t > 0.0 or _liquid_dirty.is_empty():
 		return
@@ -316,6 +317,86 @@ func _flow_cell(bx: int, by: int) -> void:
 		set_block_silent(bx, by, Blocks.AIR)
 		queue_liquid(bx, by + 1)   # may keep falling
 		queue_liquid(bx, by - 1)   # liquid above can follow
+
+
+# ── Sapling growth (Terraria-style trees) ─────────────────────────────────────
+# Planted saplings mature into full trees over time. Every SAPLING_TICK seconds we scan
+# the loaded chunks for saplings and grow a fraction of those with head-room. Scanning is
+# cheap (a few thousand cell reads, only every few seconds) and robust to save/unload
+# since it reads live chunk data rather than a runtime registry.
+var _sapling_t : float = 0.0
+const SAPLING_TICK := 4.0
+const SAPLING_GROW_CHANCE := 0.34
+
+func _tick_saplings(dt: float) -> void:
+	_sapling_t += dt
+	if _sapling_t < SAPLING_TICK:
+		return
+	_sapling_t = 0.0
+	var found: Array[Vector2i] = []
+	for cp: Vector2i in _data.keys():
+		var d: PackedByteArray = _data[cp]
+		var base_bx := cp.x * CHUNK_SIZE
+		var base_by := cp.y * CHUNK_SIZE
+		for i in range(d.size()):
+			if d[i] == Blocks.SAPLING:
+				found.append(Vector2i(base_bx + (i % CHUNK_SIZE), base_by + int(i / CHUNK_SIZE)))
+	for s: Vector2i in found:
+		if randf() < SAPLING_GROW_CHANCE and _sapling_can_grow(s):
+			grow_tree_at(s)
+
+## True if a sapling at `s` has the vertical head-room to become a tree.
+func _sapling_can_grow(s: Vector2i) -> bool:
+	for k in range(1, 8):
+		var b := get_block(s.x, s.y - k)
+		if b != Blocks.AIR and b != Blocks.LEAVES and b != Blocks.CORRUPT_LEAVES:
+			return false
+	return true
+
+## Replaces the sapling at `base` with a full tree (trunk + canopy) of its biome's style.
+## Public so the dev harness can force-grow for verification. Writes silently (no per-tile
+## debris/FX) and persists via the change-log like any edit.
+func grow_tree_at(base: Vector2i) -> void:
+	var biome := 0
+	if _generator != null:
+		biome = _generator.biome_at(base.x)
+	var leaf := Blocks.LEAVES
+	var is_pine := false
+	var tmin := 4
+	var tmax := 6
+	var rad := 2
+	match biome:
+		WorldGenerator.BIOME_JUNGLE:
+			tmin = 6
+			tmax = 9
+			rad = 3
+		WorldGenerator.BIOME_CORRUPT:
+			leaf = Blocks.CORRUPT_LEAVES
+		WorldGenerator.BIOME_SNOW:
+			is_pine = true
+	var trunk_h := randi_range(tmin, tmax)
+	for dy in range(0, trunk_h):                       # sapling cell becomes the base trunk
+		set_block_silent(base.x, base.y - dy, Blocks.TREE_TRUNK)
+	var top := base.y - trunk_h
+	if is_pine:
+		var tiers := randi_range(5, 7)
+		for t in range(tiers):
+			var wy := top + 2 - t
+			var half := maxi(2 - int(t / 2.0), 0)
+			for ddx in range(-half, half + 1):
+				_grow_leaf(base.x + ddx, wy, leaf)
+	else:
+		for ldy in range(-rad - 1, rad + 1):
+			for ldx in range(-rad - 1, rad + 2):
+				var nx := float(ldx) / float(rad + 1)
+				var ny := float(ldy) / float(rad + 1)
+				if nx * nx + ny * ny > 1.15:
+					continue
+				_grow_leaf(base.x + ldx, top + ldy, leaf)
+
+func _grow_leaf(bx: int, by: int, leaf: int) -> void:
+	if get_block(bx, by) == Blocks.AIR:
+		set_block_silent(bx, by, leaf)
 
 
 # ── TileSet construction ──────────────────────────────────────────────────────
@@ -641,6 +722,24 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 				var jbl := rng.randi_range(3, 6)          # taller, denser blades
 				for y in range(2, jbl):
 					img.set_pixel(x, y, _shade(base, rng.randf_range(-0.05, 0.08)))
+		Blocks.SAPLING:
+			# A young sprout: transparent tile with a short stem + a tiny two-leaf bud at
+			# the bottom-centre. Matures into a full tree via the growth tick.
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			var stem := Color("#5a3a1c")
+			var leaf := Color("#5fae3c")
+			var cx := S >> 1
+			for y in range(S - 1, S - 7, -1):             # stem rises from the ground
+				img.set_pixel(cx, y, stem)
+			img.set_pixel(cx, S - 7, _shade(leaf, 0.12))  # top bud
+			img.set_pixel(cx - 1, S - 6, leaf)            # left leaf
+			img.set_pixel(cx - 2, S - 6, _shade(leaf, -0.08))
+			img.set_pixel(cx + 1, S - 6, leaf)            # right leaf
+			img.set_pixel(cx + 2, S - 6, _shade(leaf, -0.08))
+			img.set_pixel(cx - 1, S - 7, _shade(leaf, 0.10))
+			img.set_pixel(cx + 1, S - 7, _shade(leaf, 0.10))
 		Blocks.DOOR_CLOSED:
 			# A real framed wooden door, not a plain plank block.
 			var dframe := _shade(base, -0.30)

@@ -464,6 +464,19 @@ func _draw_block(id: String, img: Image, col: Color, bg: Color, lite: Color) -> 
 	if id == "leaves":
 		_block_leaves(img, col, lite)
 		return
+	if id == "acorn":
+		# A little nut: rounded body, a darker scaly cap, and a short stem — reads as a
+		# seed, not a block cube (it plants a sapling).
+		var body := Color("#a8702f")
+		var cap := Color("#5a3a18")
+		_disc(img, 16, 20, 6, body)
+		_disc(img, 17, 22, 4, body.darkened(0.22))
+		_disc(img, 16, 13, 5, cap)
+		_rect(img, 11, 12, 11, 3, cap)
+		_rect(img, 15, 6, 2, 5, Color("#43290f"))
+		_setp(img, 14, 18, body.lightened(0.30))
+		_setp(img, 15, 18, body.lightened(0.18))
+		return
 	_draw_cube(img, col, bg, lite)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(id)
@@ -784,6 +797,8 @@ func _build_items() -> void:
 	_add({ "id": "hellstone",  "name": "Pedra Infernal", "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.HELLSTONE, "color": Color("#cc3300"), "bg": Color("#882200") })
 	_add({ "id": "wood",       "name": "Madeira",   "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.WOOD,       "color": Color("#6e4a22"), "bg": Color("#3e2a14") })
 	_add({ "id": "leaves",     "name": "Folhas",    "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.LEAVES,     "color": Color("#3a7a2a"), "bg": Color("#1e3e14") })
+	# --- ADDED: Terraria-style trees --- plant an acorn on a grass-type top to grow a tree.
+	_add({ "id": "acorn",      "name": "Bolota",    "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.SAPLING,    "color": Color("#8a5a2a"), "bg": Color("#5a3a18") })
 	_add({ "id": "plank",      "name": "Tábua",     "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.PLANK,      "color": Color("#a07840"), "bg": Color("#7a5a30") })
 	_add({ "id": "chest",      "name": "Baú",       "type": TYPE_BLOCK, "stack": 50, "block_id": Blocks.CHEST,      "color": Color("#c89040"), "bg": Color("#8a6020") })
 
