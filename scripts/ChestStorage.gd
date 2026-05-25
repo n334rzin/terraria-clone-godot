@@ -43,7 +43,9 @@ func add(pos: Vector2i, id: String, count: int) -> int:
 	if id == "" or count <= 0:
 		return 0
 	var arr := ensure(pos)
-	var max_stack := Items.stack_size(id)
+	# Clamp to >= 1 so a malformed item def (non-positive stack) can't write an
+	# empty slot a count <= 0, which would read as occupied-but-empty.
+	var max_stack: int = maxi(Items.stack_size(id), 1)
 	var rem := count
 	for s in arr:
 		if rem <= 0: break

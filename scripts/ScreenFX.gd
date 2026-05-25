@@ -124,8 +124,11 @@ func _ready() -> void:
 
 func _apply_shader_quality() -> void:
 	var heavy : bool = bool(Settings.quality_params().get("heavy_shaders", true))
+	# Fog density is hardcoded to 0 (the underground haze was removed), so the fog
+	# pass only ever draws a fully-transparent full-screen rect — keep it hidden on
+	# every tier to skip that wasted draw instead of showing it on heavy.
 	if _fog_rect:
-		_fog_rect.visible = heavy
+		_fog_rect.visible = false
 	if _ray_rect:
 		_ray_rect.visible = heavy
 
@@ -162,9 +165,12 @@ func _process(dt: float) -> void:
 	var near_lava := false
 	if cave > 0.0:   # lava only exists underground — skip the 25-cell scan on the surface
 		for dy in range(-2, 3):
+			if near_lava:
+				break   # one lava cell is enough — stop scanning the rest
 			for dx in range(-2, 3):
 				if _chunk_manager.get_block(pbx + dx, pby + dy) == Blocks.LAVA:
 					near_lava = true
+					break
 	var underworld := below > int(WorldGenerator.WORLD_HEIGHT * 0.82) - surf
 
 	# Targets, smoothed
@@ -189,12 +195,16 @@ func _process(dt: float) -> void:
 	_distort_mat.set_shader_parameter("heat", _heat)
 	_distort_mat.set_shader_parameter("water", _water)
 
-	_ray_mat.set_shader_parameter("time", _time)
-	_ray_mat.set_shader_parameter("strength", _rays)
-	_ray_mat.set_shader_parameter("sun_uv", Vector2(t, 0.62 - 0.5 * sin(t * PI)))
+	# Skip uniform writes on hidden passes (god-rays off on Low/Medium; fog always
+	# off) — a hidden CanvasItem renders nothing, so pushing params to it is wasted.
+	if _ray_rect.visible:
+		_ray_mat.set_shader_parameter("time", _time)
+		_ray_mat.set_shader_parameter("strength", _rays)
+		_ray_mat.set_shader_parameter("sun_uv", Vector2(t, 0.62 - 0.5 * sin(t * PI)))
 
-	_fog_mat.set_shader_parameter("time", _time)
-	_fog_mat.set_shader_parameter("density", _fog)
-	# Fog tint: bluish at night, warm-grey underground
-	_fog_mat.set_shader_parameter("fog_color",
-		Vector3(0.45, 0.5, 0.7) if cave < 0.5 else Vector3(0.3, 0.28, 0.32))
+	if _fog_rect.visible:
+		_fog_mat.set_shader_parameter("time", _time)
+		_fog_mat.set_shader_parameter("density", _fog)
+		# Fog tint: bluish at night, warm-grey underground
+		_fog_mat.set_shader_parameter("fog_color",
+			Vector3(0.45, 0.5, 0.7) if cave < 0.5 else Vector3(0.3, 0.28, 0.32))

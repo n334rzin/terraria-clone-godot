@@ -115,8 +115,11 @@ func _recompute(ptile: Vector2i) -> void:
 
 
 ## Reduces darkness in a disc around tile `c`: fully clear at the centre, fading back
-## to the base darkness at radius `r`. Takes the MIN so overlapping lights add up.
+## toward the current darkness at radius `r`. Each light scales the pixel's remaining
+## alpha by `keep`, so overlapping lights compound (more lights → brighter pocket).
 func _carve(c: Vector2i, r: float) -> void:
+	if r <= 0.0:
+		return
 	var ri := int(ceil(r))
 	for oy in range(-ri, ri + 1):
 		var cy := c.y - _origin.y + oy
@@ -129,10 +132,11 @@ func _carve(c: Vector2i, r: float) -> void:
 			var dist := sqrt(float(ox * ox + oy * oy))
 			if dist >= r:
 				continue
-			var keep := clampf(dist / r, 0.0, 1.0)   # 0 at centre → 1 at edge
 			var px := _img.get_pixel(cx, cy)
-			var new_a := minf(px.a, px.a * keep)
-			_img.set_pixel(cx, cy, Color(0, 0, 0, new_a))
+			if px.a <= 0.0:
+				continue   # already fully revealed — nothing to carve
+			var keep := clampf(dist / r, 0.0, 1.0)   # 0 at centre → 1 at edge
+			_img.set_pixel(cx, cy, Color(0, 0, 0, px.a * keep))
 
 
 func _draw() -> void:

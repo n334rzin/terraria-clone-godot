@@ -28,6 +28,11 @@ func get_slot(i: int) -> Dictionary:
 
 
 func selected_item() -> String:
+	# Defensive: `selected` may briefly fall outside the slot range (e.g. restored
+	# from a save before the hotbar UI re-clamps it). Mirror get_slot()'s guard so
+	# callers just see "" (empty hand) instead of an out-of-bounds crash.
+	if selected < 0 or selected >= slots.size():
+		return ""
 	return slots[selected]["id"]
 
 
@@ -65,7 +70,10 @@ func scroll_selected(dir: int) -> void:
 func add_item(id: String, count: int) -> int:
 	if id == "" or count <= 0:
 		return 0
-	var max_stack := Items.stack_size(id)
+	# Guard against a malformed item def reporting a non-positive stack size, which
+	# would otherwise let "fill empty slots" write a count <= 0 (a phantom slot that
+	# reads as occupied but holds nothing).
+	var max_stack: int = maxi(Items.stack_size(id), 1)
 	var remaining := count
 
 	# 1) Top up existing stacks
