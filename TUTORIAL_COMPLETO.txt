@@ -34,8 +34,8 @@ INDICE
  14. Inimigos
  15. Chefes (bosses) e o Modo Dificil
  16. NPCs e a loja
- 17. Animais
- 18. Eventos de mundo (meteoro, chuva, estrelas)
+ 17. Animais, forrageio e pesca
+ 18. Eventos de mundo (meteoro, chuva, tempestades de bioma, estrelas)
  19. Baus e armazenamento
  20. Montarias, Gancho, Espelho de Retorno e Mapa
  21. Historia, objetivos e finais
@@ -56,7 +56,7 @@ Movimento e acoes:
    Botao DIREITO do mouse .... colocar o bloco/objeto selecionado
    E ......................... abrir/fechar o INVENTARIO
    Q ......................... USAR o item selecionado (pocao, comida, cristal,
-                               espelho, item de invocacao de chefe)
+                               espelho, vara de pesca, item de invocacao de chefe)
    F ......................... INTERAGIR (falar com NPC, abrir bau, usar estacao)
    T ......................... DROPAR (jogar no chao) 1 do item selecionado
    R ......................... lancar o GANCHO DE ESCALADA (precisa ter o item)
@@ -183,6 +183,7 @@ Formato:  RESULTADO (xQuantidade) = ingrediente xN + ingrediente xN
   Peitoral Primal (x1) ....... = Fragmento Fossil x14   (+15 de vida maxima)
   Grevas Primais (x1) ........ = Fragmento Fossil x10
   Arco de Caca (x1) .......... = Madeira x14 + Tabua x6 + Fio Eletrico x2
+  Vara de Pesca (x1) ......... = Madeira x10 + Fio Eletrico x3   (USE perto da agua)
   Flecha de Madeira (x5) ..... = Madeira x1
   Flecha Emplumada (x5) ...... = Pena x1 + Madeira x1
   Fogueira (x1) .............. = Madeira x8 + Tocha x3
@@ -204,6 +205,7 @@ Formato:  RESULTADO (xQuantidade) = ingrediente xN + ingrediente xN
   Flecha de Ferro (x5) ....... = Barra de Ferro x1 + Madeira x1
   Bala (x10) ................. = Barra de Ferro x1
   Carne Assada (x1) .......... = Carne Crua x1
+  Peixe Assado (x1) .......... = Peixe Cru x1   (pescado com a Vara de Pesca)
   Barra de Cobre (x1) ........ = Cobre x3
   Barra de Ferro (x1) ........ = Ferro x3
   Barra de Prata (x1) ........ = Prata x3
@@ -339,6 +341,10 @@ Consumiveis (use com Q):
   Pocao de Vida ....... cura 50
   Carne Crua .......... cura 15
   Carne Assada ........ cura 40 (asse a carne na Fornalha)
+  Fruta Silvestre ..... cura 12 (colha dos Arbustos de Frutas na superficie)
+  Peixe Cru ........... cura 14 (pescado com a Vara de Pesca)
+  Peixe Assado ........ cura 35 (asse o Peixe Cru na Fornalha)
+  Peixe Dourado ....... cura 45 (raro! vale muitas moedas tambem)
   Elixires/Pocoes ..... aplicam buffs temporarios (veloz, escudo, minerador,
                         cura, arquearia, magia, pele de ferro, vital)
   (Nao cura se a vida ja estiver cheia.)
@@ -478,6 +484,14 @@ Na loja ha abas COMPRAR e VENDER. A ENFERMEIRA tem o botao CURAR (custo cresce
 conforme a vida que falta).
 REPUTACAO: comeca em 50. Subindo a reputacao (>=76) voce ganha ~25% de desconto.
 
+MISSOES (cartao "Missao"): cada NPC de loja oferece UMA tarefa repetivel no cartao
+de dialogo. Aperte "Pedir missao" e cumpra um destes objetivos:
+  - ELIMINAR um numero de Slimes / Zumbis / Morcegos;
+  - REUNIR um numero de Madeira / Pedra / Minerio de Ferro (entregues ao concluir);
+  - ALCANCAR uma certa profundidade (em metros).
+Ao cumprir, aperte "Coletar recompensa" para ganhar MOEDAS + um pouco de reputacao,
+e uma nova missao surge na hora. Otima forma de ganhar dinheiro no comeco.
+
 
 ================================================================================
 17. ANIMAIS
@@ -485,12 +499,24 @@ REPUTACAO: comeca em 50. Subindo a reputacao (>=76) voce ganha ~25% de desconto.
 Fauna passiva da superficie. Nunca atacam; vagueiam e FOGEM quando voce chega
 perto ou bate neles. Cace para conseguir recursos:
 
-  OVELHA ... 18 vida, terrestre. Dropa CARNE (1-2) + LA (1-3).
-  PASSARO .. 10 vida, voa. Dropa PENA (1-3, vira flechas) + as vezes carne.
+  OVELHA ..... 18 vida, terrestre. Dropa CARNE (1-2) + LA (1-3).
+  PASSARO .... 10 vida, voa. Dropa PENA (1-3, vira flechas) + as vezes carne.
+  BESOURO .... pequeno, anda pelo chao. Criatura de ambiente (da vida ao cenario).
+  BORBOLETA .. voa baixo de dia. Criatura de ambiente (da vida ao cenario).
 
-(Maximo de 5 vivos por perto; ovelhas sao comuns, passaros mais raros.)
-La e usada em receitas; pena vira FLECHA EMPLUMADA; carne vira comida (asse na
-Fornalha para curar mais).
+(Maximo de ~8 vivos por perto.) La e usada em receitas; pena vira FLECHA EMPLUMADA;
+carne vira comida (asse na Fornalha para curar mais).
+
+FORRAGEIO E FLORA (superficie temperada — floresta, planicie, selva):
+  ARBUSTO DE FRUTAS . bata nele para coletar FRUTA SILVESTRE (comida, cura 12).
+  CAPIM ALTO / FLORES SILVESTRES . enfeitam o chao; sem recurso, so atmosfera.
+
+PESCA: crafte a VARA DE PESCA na Bancada (Madeira x10 + Fio Eletrico x3). Fique
+perto de agua de superficie e aperte Q (usar) para lancar a linha. Uma boia cai na
+agua; aguarde alguns segundos ate algo MORDER, e o peixe e fisgado sozinho. Pode
+fisgar: Peixe Cru (comum), Peixe Dourado (raro e valioso), uma Bota Velha (lixo)
+ou algumas moedas. Aperte Q de novo durante a espera para recolher a linha vazia.
+Asse o Peixe Cru na Fornalha para virar Peixe Assado (cura bem mais).
 
 
 ================================================================================
@@ -505,6 +531,12 @@ Fornalha para curar mais).
                        para craftar Cristal de Mana e alguns acessorios).
   CHUVA / RELAMPAGOS . o clima alterna periodos secos e de chuva; durante a chuva
                        podem cair relampagos perto da superficie.
+  TEMPESTADE DE AREIA  no DESERTO: o ceu fica num sepia quente e graos varrem a tela.
+  NEVASCA ............ na TUNDRA: neve densa cai e a tela embranquece. Tempestades de
+                       bioma so acontecem na superficie do bioma certo; causam um leve
+                       dano continuo enquanto voce fica exposto.
+  LUA CORROMPIDA ..... noite rara (apos o 1o chefe): a lua fica vermelha e os inimigos
+                       da superficie vem em maior numero e mais rapidos.
 
 
 ================================================================================
