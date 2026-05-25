@@ -179,9 +179,9 @@ func _try_spawn(np: float = 0.0) -> void:
 			kind = ["fire_demon", "scrap_sentinel"][randi() % 2]
 		elif hard:
 			# Cave pool in hardmode skews toward the dangerous variants.
-			kind = ["crystal_spider", "cyber_infiltrator", "caster", "fire_demon", "scrap_sentinel"][randi() % 5]
+			kind = ["crystal_spider", "cyber_infiltrator", "caster", "fire_demon", "scrap_sentinel", "charger"][randi() % 6]
 		else:
-			kind = ["bat", "crystal_spider", "cyber_infiltrator", "caster"][randi() % 4]
+			kind = ["bat", "crystal_spider", "cyber_infiltrator", "caster", "charger"][randi() % 5]
 		_spawn(kind, bx, by)
 
 

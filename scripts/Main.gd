@@ -2907,7 +2907,7 @@ func _run_gallery(args: Array) -> void:
 	# Spawn one of each on the natural surface, spread out around the player.
 	# (No carving — mass set_block floods block-break debris particles.)
 	var kinds := ["slime", "zombie", "bat", "crystal_spider", "cyber_infiltrator",
-		"fire_demon", "scrap_sentinel", "caster"]
+		"fire_demon", "scrap_sentinel", "caster", "charger"]
 	# Carve a flat stage (set_block_silent → no debris storm) so the whole cast lines
 	# up at ONE height for a clean side-by-side portrait, instead of scattering across
 	# the natural stepped terrain.
@@ -2934,7 +2934,7 @@ func _run_gallery(args: Array) -> void:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		e.set_physics_process(false)
 	if _world._camera:
-		_world._camera.zoom = Vector2(2.2, 2.2)
+		_world._camera.zoom = Vector2(1.7, 1.7)   # wider — fits the full grown cast + fauna row
 		_world._camera.position_smoothing_enabled = false
 	if _world._hud:
 		_world._hud.visible = false

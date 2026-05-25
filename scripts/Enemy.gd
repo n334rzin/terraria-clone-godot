@@ -34,6 +34,13 @@ var _anim    : float = 0.0   # animation phase
 var ranged   : bool  = false # fires hostile projectiles instead of charging
 var _shoot_cd: float = 0.0
 var _dead    : bool  = false
+# --- ADDED: charger --- a melee beast that telegraphs then dashes. State machine driven
+# in _charge_handle: approach → windup (brace) → explosive dash → cooldown.
+var charges     : bool  = false
+var _charge_cd  : float = 0.0
+var _windup_t   : float = 0.0
+var _dash_t     : float = 0.0
+var _charge_dir : float = 1.0
 var daylight_safe : bool = false   # survives the dawn cleanup (helmeted raiders, spiders)
 
 var _use_sprite : bool = false
@@ -93,6 +100,9 @@ func _configure() -> void:
 		"caster":
 			hp = 40; damage = 10; speed = 46.0; flies = false; ranged = true
 			_color = Color("#cc55ff"); w = 14; h = 22
+		"charger":
+			hp = 56; damage = 18; speed = 70.0; flies = false; charges = true
+			_color = Color("#c2562e"); w = 22; h = 14   # low, wide beast — telegraphs + lunges
 		_: # slime
 			hp = 30; damage = 8; speed = 62.0; flies = false
 			_color = Color("#4a8f2a"); w = 14; h = 12
@@ -211,12 +221,16 @@ func _physics_process(dt: float) -> void:
 			velocity.y += GRAVITY * dt
 			var dxp2: float = _player.global_position.x - global_position.x
 			var dyp2: float = _player.global_position.y - global_position.y
+			# A charger runs its telegraph→dash state machine (overrides movement while
+			# winding up / dashing); otherwise it walks in like a normal grounded enemy.
 			# Advance until ADJACENT, then hold — don't keep charging into the player's exact
 			# column, so a pack lines up around the player instead of all piling on one spot.
 			# BUT if the player is well BELOW us, keep advancing toward their column so we
 			# stride off the ledge and DROP down to them (otherwise the stop-at-adjacent
 			# parks us on the edge above and we never come down to attack).
-			if absf(dxp2) > 13.0 or dyp2 > 20.0:
+			if charges and _charge_handle(dxp2, dyp2, dt):
+				pass
+			elif absf(dxp2) > 13.0 or dyp2 > 20.0:
 				velocity.x = signf(dxp2) * speed
 			else:
 				velocity.x = move_toward(velocity.x, 0.0, speed * 2.0 * dt)
@@ -265,6 +279,30 @@ func _separation_push() -> float:
 			else:
 				push += 1.0 if (get_instance_id() & 1) else -1.0   # break exact overlaps
 	return clampf(push, -1.0, 1.0)
+
+
+## Charger state machine. Returns true while it OWNS velocity.x (winding up / dashing) so
+## the caller skips the normal walk. approach → windup (brace, telegraph) → explosive dash
+## → cooldown. The windup gives the player a beat to dodge the lunge.
+func _charge_handle(dxp: float, dyp: float, dt: float) -> bool:
+	_charge_cd = maxf(0.0, _charge_cd - dt)
+	if _dash_t > 0.0:
+		_dash_t -= dt
+		velocity.x = _charge_dir * speed * 3.4          # explosive lunge
+		return true
+	if _windup_t > 0.0:
+		_windup_t -= dt
+		velocity.x = move_toward(velocity.x, 0.0, speed * 5.0 * dt)   # brace (telegraph)
+		if _windup_t <= 0.0:
+			_charge_dir = signf(dxp) if absf(dxp) > 0.5 else _charge_dir
+			_dash_t = 0.32
+		return true
+	# Off cooldown + player roughly level and in range → wind up a charge.
+	if _charge_cd <= 0.0 and absf(dxp) < 130.0 and absf(dyp) < 26.0:
+		_windup_t = 0.42
+		_charge_cd = 2.8
+		return true
+	return false
 
 
 func _handle_shoot(dt: float) -> void:
@@ -366,6 +404,7 @@ func _draw() -> void:
 		"crystal_spider":   _draw_spider(c, dark, lite, face)
 		"fire_demon":       _draw_demon(c, dark, lite, face)
 		"scrap_sentinel":   _draw_sentinel(c, dark, lite, face)
+		"charger":          _draw_charger(c, dark, lite, face)
 		"cyber_infiltrator":_draw_humanoid(c, dark, lite, face, Color(0.3, 2.4, 2.8), true)
 		"caster":           _draw_humanoid(c, dark, lite, face, Color(2.6, 0.6, 2.8), true)
 		"zombie":           _draw_humanoid(c, dark, lite, face, Color(2.4, 0.5, 0.5), false)
@@ -385,6 +424,27 @@ func _draw_hp_bar() -> void:
 	draw_rect(Rect2(x, y, bw, 3.0), Color(0.2, 0.04, 0.04))                  # empty track
 	var col := Color(0.95, 0.25, 0.25).lerp(Color(0.35, 0.95, 0.4), ratio)  # red → green
 	draw_rect(Rect2(x, y, bw * ratio, 3.0), col)
+
+
+## A low, wide charging beast: bulky body, three stubby legs, a lowered head with two
+## forward tusks, and a glowing eye that flares red while it winds up the lunge (the tell).
+func _draw_charger(c: Color, dark: Color, lite: Color, face: Vector2) -> void:
+	var fx := face.x
+	var winding := _windup_t > 0.0
+	var dashing := _dash_t > 0.0
+	for sx: float in [-0.6, 0.0, 0.6]:                 # three stubby legs (streak back mid-dash)
+		var legx := sx * w * 0.42
+		Art.limb(self, Vector2(legx, h * 0.16), Vector2(legx + fx * (2.5 if dashing else 0.0), h * 0.5), 2.4, dark.darkened(0.2))
+	Art.ellipse(self, Vector2(0, 0), w * 0.46, h * 0.42, dark)              # bulky body
+	Art.ellipse(self, Vector2(0, -h * 0.06), w * 0.40, h * 0.34, c)
+	Art.ellipse(self, Vector2(-fx * w * 0.16, -h * 0.16), w * 0.13, h * 0.12, lite)   # back highlight
+	var hx := fx * w * 0.42                              # lowered head toward facing
+	var hy := h * 0.06
+	Art.ellipse(self, Vector2(hx, hy), w * 0.2, h * 0.32, c.darkened(0.08))
+	Art.limb(self, Vector2(hx, hy - h * 0.18), Vector2(hx + fx * w * 0.32, hy - h * 0.28), 1.8, lite)   # tusks
+	Art.limb(self, Vector2(hx, hy + h * 0.12), Vector2(hx + fx * w * 0.32, hy + h * 0.02), 1.8, lite)
+	var eye := Color(2.8, 0.55, 0.3) if (winding or dashing) else Color(1.7, 0.7, 0.35)
+	Art.ellipse(self, Vector2(hx, hy - h * 0.06), w * 0.06, h * 0.09, eye)  # glowing eye (flares on the tell)
 
 
 func _draw_slime(c: Color, dark: Color, lite: Color, face: Vector2) -> void:
