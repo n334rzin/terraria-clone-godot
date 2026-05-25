@@ -2298,7 +2298,7 @@ func _run_doors(args: Array) -> void:
 	var dir := "user://shots/doors"
 	DirAccess.make_dir_recursive_absolute(dir)
 	await get_tree().create_timer(8.0).timeout   # NPCs arrive at ~4s, then huts build from a
-	                                             # ~0.35s/hut queue — 2s was too early (doors=0)
+												 # ~0.35s/hut queue — 2s was too early (doors=0)
 	await _settle(8)
 	# Park villagers far away so ONLY the player's proximity drives the doors — an NPC
 	# loitering by a door would hold it open and mask the bug.
