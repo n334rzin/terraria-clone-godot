@@ -1,0 +1,341 @@
+## Animal.gd  (+ AnimalManager)
+## A PASSIVE surface critter the player can hunt for resources. Unlike Enemy it
+## never attacks: it wanders slowly when idle and FLEES from the player (and
+## flat-out bolts when struck). Takes melee/ranged damage, dies, and drops loot.
+##   • "sheep" — a grazing ground walker. Drops raw meat (food) + wool.
+##   • "bird"  — a small flapping flyer. Drops feathers (craft into arrows).
+##
+## It joins the "enemies" group so the player's existing melee sweep
+## (Player.gd) and projectiles (Projectile.gd) can hit it via take_damage(); it
+## carries NONE of Enemy's contact-damage / chase behaviour, so it stays
+## harmless. AnimalManager (bottom of file) spawns a sparse, capped population on
+## the surface near the player and despawns far ones.
+
+class_name Animal
+extends CharacterBody2D
+
+const GRAVITY := 700.0
+
+var kind     : String = "sheep"
+var hp       : int = 16
+var max_hp   : int = 16
+var speed    : float = 34.0      # gentle wander pace
+var flies    : bool = false
+var _color   : Color = Color("#e6e2d8")
+var w        : int = 16
+var h        : int = 12
+
+var _player
+var _mgr                          # AnimalManager
+var _flash   : float = 0.0
+var _anim    : float = 0.0        # animation phase
+var _dead    : bool  = false
+
+# Wander/flee state ───────────────────────────────────────────────────────────
+const FLEE_BLOCKS := 7.0          # starts fleeing when the player is this close (blocks)
+var _flee_timer : float = 0.0     # keeps bolting for a moment after a scare / hit
+var _wander_dir : float = 0.0     # -1 / 0 / +1 idle stroll direction
+var _wander_cd  : float = 0.0     # time until the idle stroll re-rolls
+var _face       : float = 1.0     # last horizontal facing (for the _draw look dir)
+
+
+func setup(mgr, animal_kind: String, pos: Vector2) -> void:
+	_mgr  = mgr
+	kind  = animal_kind
+	global_position = pos
+	_configure()
+
+
+func _configure() -> void:
+	match kind:
+		"bird":
+			hp = 10; speed = 64.0; flies = true
+			_color = Color("#d98a55"); w = 12; h = 9
+		_: # sheep
+			hp = 18; speed = 34.0; flies = false
+			_color = Color("#ece8de"); w = 18; h = 13
+	max_hp = hp
+
+
+func _ready() -> void:
+	# Share the "enemies" group so the player's melee sweep + projectiles can land
+	# hits on us through their existing target loops — but we never attack back.
+	add_to_group("enemies")
+	add_to_group("animals")
+	# Same collision setup as Enemy: live on layer 2, mask only the world/player
+	# (layer 1), so animals pass THROUGH each other instead of stacking.
+	collision_layer = 2
+	collision_mask  = 1
+	var shape := RectangleShape2D.new()
+	shape.size = Vector2(w, h)
+	var col := CollisionShape2D.new()
+	col.shape = shape
+	add_child(col)
+	_wander_cd = randf_range(0.6, 2.2)
+	_anim = randf() * TAU
+
+
+func _physics_process(dt: float) -> void:
+	_flash = maxf(0.0, _flash - dt)
+	_flee_timer = maxf(0.0, _flee_timer - dt)
+	_anim += dt
+
+	if _player == null and _mgr:
+		_player = _mgr.player
+
+	var player_ok: bool = is_instance_valid(_player) and not _player.is_dead
+	var fleeing := false
+	if player_ok:
+		var dx: float = global_position.x - _player.global_position.x
+		var dist: float = global_position.distance_to(_player.global_position)
+		if _flee_timer > 0.0 or dist < FLEE_BLOCKS * Blocks.BLOCK_SIZE:
+			fleeing = true
+			# Run directly away from the player along x; a flyer also climbs away.
+			var away := signf(dx)
+			if away == 0.0:
+				away = 1.0
+			_face = away
+			if flies:
+				var avec: Vector2 = (global_position - _player.global_position)
+				if avec.length() < 0.01:
+					avec = Vector2(away, -1.0)
+				velocity = avec.normalized() * speed * 1.6
+			else:
+				velocity.x = away * speed * 1.7
+				velocity.y += GRAVITY * dt
+				# Hop over an obstacle in the escape path instead of grinding into it.
+				if is_on_floor() and is_on_wall():
+					velocity.y = -240.0
+
+	if not fleeing:
+		# Idle wander: re-roll a slow stroll direction (or a pause) periodically.
+		_wander_cd -= dt
+		if _wander_cd <= 0.0:
+			_wander_cd = randf_range(1.2, 3.4)
+			var r := randf()
+			_wander_dir = 0.0 if r < 0.4 else (1.0 if r < 0.7 else -1.0)
+		if _wander_dir != 0.0:
+			_face = _wander_dir
+		if flies:
+			# Drift on a gentle sine bob so the bird hovers around its spot.
+			velocity.x = _wander_dir * speed * 0.5
+			velocity.y = sin(_anim * 3.0) * 18.0
+		else:
+			velocity.x = move_toward(velocity.x, _wander_dir * speed, speed * 3.0 * dt)
+			velocity.y += GRAVITY * dt
+			# Don't walk off into a wall during a stroll — just turn around.
+			if is_on_wall():
+				_wander_dir = -_wander_dir
+
+	move_and_slide()
+	queue_redraw()
+
+
+func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO, crit: bool = false) -> void:
+	if _dead:
+		return
+	hp -= amount
+	_flash = 0.12
+	Events.hit_fx.emit(global_position, _color)
+	Events.damage_number.emit(global_position + Vector2(0, -h * 0.5), amount,
+		Color("#ff8a3d") if crit else Color("#ffe066"))
+	Events.hit_stop.emit(0.05)
+	Events.camera_shake.emit(2.5)
+	# A hit sends it bolting (and physically knocks it back).
+	_flee_timer = 4.0
+	var kdir := signf(global_position.x - from_pos.x)
+	if kdir == 0.0:
+		kdir = 1.0
+	_face = kdir
+	velocity.x = kdir * clampf(160.0 + float(amount) * 5.0, 160.0, 320.0)
+	if not flies:
+		velocity.y = -150.0
+	if hp <= 0:
+		Events.hit_stop.emit(0.1)
+		Events.camera_shake.emit(4.0)
+		Events.hit_fx.emit(global_position, _color)
+		_die()
+
+
+func _die() -> void:
+	_dead = true
+	if _mgr and _mgr.drop_manager:
+		for d in Items.roll_drops(kind):
+			_mgr.drop_manager.spawn(d[0], d[1], global_position)
+	# Reuse the kill event (loot/audio/feedback). "sheep"/"bird" match no quest or
+	# boss kind, so this grants only the small default kill-XP — fitting for a hunt.
+	Events.enemy_killed.emit(kind)
+	queue_free()
+
+
+# ── Procedural pixel-art (matches Enemy's chunky _draw style via Art) ───────────
+
+func _draw() -> void:
+	# Soft contact shadow for the grounded grazer (the bird flies — no shadow).
+	if not flies:
+		Art.ellipse(self, Vector2(0, h * 0.5 - 0.5), w * 0.46, h * 0.12, Color(0, 0, 0, 0.22))
+
+	var c := _color if _flash <= 0.0 else Color(2.0, 2.0, 2.1)   # bright flash
+	var dark := c.darkened(0.4)
+	var lite := c.lightened(0.35)
+
+	if flies:
+		_draw_bird(c, dark, lite)
+	else:
+		_draw_sheep(c, dark, lite)
+
+	_draw_hp_bar()
+
+
+func _draw_hp_bar() -> void:
+	if hp >= max_hp or hp <= 0:
+		return
+	var ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
+	var bw := maxf(float(w), 16.0)
+	var x := -bw * 0.5
+	var y := -h * 0.5 - 8.0
+	draw_rect(Rect2(x - 1.0, y - 1.0, bw + 2.0, 5.0), Color(0, 0, 0, 0.7))
+	draw_rect(Rect2(x, y, bw, 3.0), Color(0.2, 0.04, 0.04))
+	var col := Color(0.95, 0.25, 0.25).lerp(Color(0.35, 0.95, 0.4), ratio)
+	draw_rect(Rect2(x, y, bw * ratio, 3.0), col)
+
+
+## A fluffy grazing sheep: woolly cloud body, a little down-tilted head, stubby
+## legs that shuffle as it walks. The legs animate only when actually moving.
+func _draw_sheep(c: Color, dark: Color, lite: Color) -> void:
+	var moving := absf(velocity.x) > 4.0
+	var step := (sin(_anim * 12.0) * 1.6) if moving else 0.0
+	var hd := _face                                   # head faces travel direction
+	# legs (front + back pairs), dark slate hooves
+	var leg := dark.darkened(0.25)
+	for sx: float in [-1.0, 1.0]:
+		var hipx := sx * w * 0.26
+		Art.limb(self, Vector2(hipx, h * 0.12), Vector2(hipx + step * sx, h * 0.5), 2.0, leg)
+	# woolly body — overlapping puffs read as fleece
+	Art.ellipse(self, Vector2(0, 0.0), w * 0.46, h * 0.40, dark)        # silhouette
+	Art.ellipse(self, Vector2(0, -h * 0.06), w * 0.42, h * 0.36, c)     # lit fleece
+	for puff: Vector2 in [Vector2(-0.26, -0.18), Vector2(0.0, -0.26), Vector2(0.26, -0.16), Vector2(-0.12, 0.06), Vector2(0.16, 0.04)]:
+		Art.ellipse(self, Vector2(puff.x * w, puff.y * h), w * 0.17, h * 0.17, c)
+	Art.ellipse(self, Vector2(-w * 0.18, -h * 0.22), w * 0.12, h * 0.1, lite)  # highlight
+	# head — a darker muzzle peeking out the front
+	var hx := hd * w * 0.42
+	var hy := -h * 0.04
+	Art.ellipse(self, Vector2(hx, hy), w * 0.16, h * 0.2, dark.darkened(0.1))
+	Art.ellipse(self, Vector2(hx, hy - h * 0.12), w * 0.13, h * 0.12, c)   # woolly forelock
+	# ear + eye
+	Art.ellipse(self, Vector2(hx - hd * w * 0.02, hy + h * 0.02), w * 0.05, h * 0.06, dark.darkened(0.2))
+	Art.eye(self, Vector2(hx + hd * w * 0.04, hy - h * 0.02), 1.1, Vector2(hd, 0.2))
+
+
+## A small bird: rounded body, a head with a beak, and wings that flap as it
+## flies. Tail fans out behind the travel direction.
+func _draw_bird(c: Color, dark: Color, lite: Color) -> void:
+	var hd := _face
+	var flap := sin(_anim * 18.0) * h * 0.55
+	# wings sweeping off each side of the body
+	for sx: float in [-1.0, 1.0]:
+		var tip := Vector2(sx * w * 0.7, -flap * 0.6 - 1.0)
+		Art.limb(self, Vector2(sx * w * 0.12, -1.0), tip, 1.6, c)
+		Art.limb(self, tip, Vector2(sx * w * 0.5, h * 0.16), 1.1, dark)
+	# tail trailing opposite the facing
+	Art.limb(self, Vector2(0, h * 0.06), Vector2(-hd * w * 0.5, h * 0.2), 1.6, dark)
+	# body + head
+	Art.ellipse(self, Vector2(0, 0.5), w * 0.34, h * 0.42, dark)     # silhouette
+	Art.ellipse(self, Vector2(0, 0.0), w * 0.3, h * 0.38, c)         # lit body
+	Art.ellipse(self, Vector2(-w * 0.1, -h * 0.12), w * 0.1, h * 0.12, lite)  # highlight
+	var hx := hd * w * 0.26
+	var hy := -h * 0.22
+	Art.ellipse(self, Vector2(hx, hy), w * 0.2, h * 0.24, c)         # head
+	# beak (a little triangle poking forward)
+	_beak(Vector2(hx + hd * w * 0.18, hy), hd)
+	Art.eye(self, Vector2(hx + hd * w * 0.06, hy - h * 0.02), 1.0, Vector2(hd, 0.0))
+
+
+## Small forward-pointing beak triangle, rasterized on the Art pixel grid.
+func _beak(at: Vector2, dir: float) -> void:
+	var beak := Color("#f2c24a")
+	draw_rect(Rect2(at.x - (1.0 if dir < 0.0 else 0.0) * 4.0, at.y - 1.0, 4.0, 2.0), beak)
+	draw_rect(Rect2(at.x + dir * 3.0 - 1.0, at.y - 0.5, 2.0, 1.0), beak.darkened(0.15))
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# AnimalManager — spawns a sparse, capped surface population near the player
+# ══════════════════════════════════════════════════════════════════════════════
+
+class AnimalManager extends Node2D:
+	const MAX_ANIMALS    := 5        # sparse cap of live critters at once
+	const SPAWN_INTERVAL := 11.0     # seconds between spawn attempts
+	const GRACE_PERIOD   := 6.0      # brief calm right after the world loads
+	const DESPAWN_BLOCKS := 60       # cull animals beyond this many blocks away
+	const SPAWN_MIN      := 16       # spawn this..max blocks horizontally off the player
+	const SPAWN_MAX      := 26
+
+	var chunk_manager
+	var player
+	var generator : WorldGenerator
+	var drop_manager
+
+	var _timer : float = GRACE_PERIOD
+
+	func setup(cm, plyr, gen: WorldGenerator, dm) -> void:
+		chunk_manager = cm
+		player        = plyr
+		generator     = gen
+		drop_manager  = dm
+
+	func _process(dt: float) -> void:
+		if not is_instance_valid(player) or player.is_dead:
+			return
+		_timer -= dt
+		if _timer <= 0.0:
+			_timer = SPAWN_INTERVAL
+			_try_spawn()
+		_despawn_far()
+
+	func _animal_count() -> int:
+		return get_tree().get_nodes_in_group("animals").size()
+
+	func _try_spawn() -> void:
+		if _animal_count() >= MAX_ANIMALS:
+			return
+		# Only populate the SURFACE: animals graze in the open air near the player's
+		# depth, not deep underground (that's the hostile mobs' territory).
+		var pbx := floori(player.global_position.x / Blocks.BLOCK_SIZE)
+		var pby := floori(player.global_position.y / Blocks.BLOCK_SIZE)
+		var dir := 1 if randf() < 0.5 else -1
+		var bx  := pbx + dir * randi_range(SPAWN_MIN, SPAWN_MAX)
+		if bx < 2 or bx >= WorldGenerator.WORLD_WIDTH - 2:
+			return
+		var surf := generator.get_surface_row(bx)
+		# The player must be near the surface too, else don't spawn surface fauna.
+		if pby - surf > 12:
+			return
+		# Need open air just above solid ground to drop the critter in.
+		if chunk_manager.get_block(bx, surf - 1) != Blocks.AIR:
+			return
+		# Mostly sheep on the ground; birds are the rarer flyer.
+		var animal_kind := "bird" if randf() < 0.35 else "sheep"
+		var by := surf - 1
+		if animal_kind == "bird":
+			by = surf - randi_range(3, 6)   # birds spawn a little above the ground
+			if chunk_manager.get_block(bx, by) != Blocks.AIR:
+				by = surf - 1
+		_spawn(animal_kind, bx, by)
+
+	func _spawn(animal_kind: String, bx: int, by: int) -> void:
+		# Instantiate via runtime load, not the `Animal` class_name: a freshly-added
+		# class_name isn't in the headless CLI's global class cache, so `Animal.new()`
+		# fails to compile there (the project's CLI-safe pattern — see Enemy/EnemyManager).
+		var a = (load("res://scripts/Animal.gd") as GDScript).new()
+		var pos := Vector2(bx * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
+						   by * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5)
+		a.setup(self, animal_kind, pos)
+		add_child(a)
+
+	func _despawn_far() -> void:
+		if not is_instance_valid(player):
+			return
+		var limit := DESPAWN_BLOCKS * Blocks.BLOCK_SIZE
+		for a in get_tree().get_nodes_in_group("animals"):
+			if is_instance_valid(a) and a.global_position.distance_to(player.global_position) > limit:
+				a.queue_free()

@@ -70,6 +70,27 @@ func _sum(field: String) -> float:
 	return total
 
 
+# ── Worn-armour appearance ──────────────────────────────────────────────────
+## Plating colours for the head/chest/legs pieces currently worn, so the Player
+## can layer armour onto the HeroSprite. Returns a kit fragment with only the
+## fields whose slot is filled (a missing key = that region stays the bare body):
+##   { "helmet": Color, "chest_armor": Color, "legs_armor": Color }
+## The colour is taken from each piece's own item "color", so every tier
+## (copper/iron/gold/mithril/adamantite/bone…) tints correctly with no tier table.
+func armor_kit() -> Dictionary:
+	var kit := {}
+	var map := { "head": "helmet", "chest": "chest_armor", "legs": "legs_armor" }
+	for slot: String in map:
+		var id: String = worn.get(slot, "")
+		if id == "":
+			continue
+		var def := Items.get_item(id)
+		var col: Color = def.get("color", Color(0.66, 0.66, 0.66))
+		col.a = 1.0   # the base body shows only where no piece is worn
+		kit[map[slot]] = col
+	return kit
+
+
 func total_defense() -> int:    return int(_sum("defense"))
 func max_hp_bonus() -> int:     return int(_sum("maxhp_bonus"))
 func move_bonus() -> float:     return _sum("move_bonus")

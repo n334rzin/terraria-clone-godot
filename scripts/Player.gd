@@ -146,8 +146,17 @@ func _ready() -> void:
 	add_child(grapple)
 
 
+## Builds the HeroSprite kit, layering any worn armour plating on top of the
+## default hooded scavenger. With no armour equipped this is empty, so the body
+## renders as the normal hood-and-visor look.
+func _build_kit() -> Dictionary:
+	if equipment == null:
+		return {}
+	return equipment.armor_kit()
+
+
 func _setup_sprite() -> void:
-	var parts := HERO_SPRITE.compose()
+	var parts := HERO_SPRITE.compose(_build_kit())
 	if parts.is_empty():
 		return   # fall back to procedural drawing
 	# Soft ground shadow under the feet (added first, so it draws behind the body).
@@ -208,9 +217,16 @@ func _rebuild_frames(parts: Dictionary) -> void:
 
 
 func _on_appearance_changed() -> void:
+	_rebuild_appearance()
+
+
+## Recomposes the body (base look + worn-armour plating) and swaps the frames in
+## place, preserving the current animation. Shared by appearance and equipment
+## changes so equipping/unequipping armour updates the sprite live.
+func _rebuild_appearance() -> void:
 	if not _use_sprite:
 		return
-	var parts := HERO_SPRITE.compose()
+	var parts := HERO_SPRITE.compose(_build_kit())
 	if parts.is_empty():
 		return
 	var current := _sprite.animation
@@ -316,12 +332,14 @@ func set_level(lvl: int) -> void:
 
 
 # --- ADDED: Combat & Classes wave ---
-## Re-clamp and re-broadcast HP/mana when equipment changes the derived maxima.
+## Re-clamp and re-broadcast HP/mana when equipment changes the derived maxima,
+## and rebuild the body so equipped armour shows on the sprite live.
 func _on_equipment_changed() -> void:
 	hp = mini(hp, effective_max_hp())
 	mana = mini(mana, effective_max_mana())
 	Events.player_hp_changed.emit(hp, effective_max_hp())
 	Events.mana_changed.emit(mana, effective_max_mana())
+	_rebuild_appearance()
 
 
 func _move_mult() -> float:

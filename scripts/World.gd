@@ -9,6 +9,9 @@ extends Node2D
 const BLOCK_SIZE := Blocks.BLOCK_SIZE
 # Gravity-block (falling sand) entity — preloaded for CLI safety.
 const FallingBlockScript := preload("res://scripts/FallingBlock.gd")
+# Passive surface fauna (sheep/birds) — preloaded so the headless CLI doesn't
+# rely on the (unreliable) class_name cache for this new script.
+const AnimalScript := preload("res://scripts/Animal.gd")
 
 var _chunk_manager : ChunkManager
 var _generator     : WorldGenerator
@@ -25,6 +28,7 @@ var _sky           : SkyView
 var _lighting      : Lighting
 var _darkness      : Node2D   # DarknessOverlay — per-tile underground darkness
 var _enemies       : EnemyManager
+var _animals                    # Animal.AnimalManager (passive surface fauna)
 var _quests        : QuestSystem
 var _npcs                       # NPC.NPCManager
 var _npc_ui        : NPCUI
@@ -65,6 +69,7 @@ func start(seed_val: int) -> void:
 	_setup_inventory_ui()
 	_setup_chests()
 	_setup_enemies()
+	_setup_animals()
 	_setup_quests()
 	_setup_npcs(spawn_block.x)
 	_setup_pause_and_map()
@@ -350,6 +355,16 @@ func _setup_enemies() -> void:
 	_enemies.setup(_chunk_manager, _player, _generator, _drop_manager)
 	add_child(_enemies)
 	_player.set_enemy_manager(_enemies)
+
+
+## Passive surface fauna (sheep/birds) the player can hunt for food/wool/feathers.
+## Wired exactly like the enemy spawner: chunk manager + player + generator +
+## drop manager, so the animals can sample the surface and spawn world drops on
+## death. Uses the preloaded AnimalScript (CLI-safe) instead of a bare class_name.
+func _setup_animals() -> void:
+	_animals = AnimalScript.AnimalManager.new()
+	_animals.setup(_chunk_manager, _player, _generator, _drop_manager)
+	add_child(_animals)
 
 
 func _setup_quests() -> void:

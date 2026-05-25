@@ -126,6 +126,12 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "daycheck":
 		_run_daycheck(args)
 		return
+	if args.size() > 0 and args[0] == "armor":
+		_run_armor(args)
+		return
+	if args.size() > 0 and args[0] == "animals":
+		_run_animals(args)
+		return
 	if args.size() > 0 and args[0] == "lab":
 		_run_lab(args)
 		return
@@ -1493,6 +1499,94 @@ func _run_daycheck(args: Array) -> void:
 	print("DAYCHECK before=%d zombie_burned=%s armored_survived=%s spider_survived=%s  %s" % [
 		before, str(not zombie_alive), str(armored_alive), str(spider_alive),
 		"PASS" if ok else "FAIL"])
+	get_tree().quit()
+
+
+## Armor-on-sprite test: capture the player bare, equip the bone set, capture again, and
+## assert the armor_kit now reports worn plating. Run WITHOUT --headless: -- armor [seed]
+func _run_armor(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	await _settle(20)
+	var player = _world.get_player()
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs)
+	player.global_position = Vector2(px * bs + 6, (gen.get_surface_row(px) - 3) * bs)
+	player.velocity = Vector2.ZERO
+	if _world._camera:
+		_world._camera.zoom = Vector2(4.5, 4.5)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
+	await _settle(14)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/armor_off.png")
+	var kit0: Dictionary = player.equipment.armor_kit() if player.equipment else {}
+	for piece: String in ["bone_helmet", "bone_chest", "bone_legs"]:
+		player.inventory.add_item(piece, 1)
+		player.equipment.equip(piece)
+	await _settle(14)
+	get_viewport().get_texture().get_image().save_png(dir + "/armor_on.png")
+	var kit1: Dictionary = player.equipment.armor_kit()
+	var ok := kit1.size() > kit0.size() and (kit1.has("helmet") or kit1.has("chest_armor") or kit1.has("legs_armor"))
+	print("ARMOR seed=%d kit_before=%d kit_after=%d keys=%s  %s" % [
+		seed_v, kit0.size(), kit1.size(), str(kit1.keys()), "PASS" if ok else "FAIL"])
+	get_tree().quit()
+
+
+## Passive-animals test: force-spawns a sheep + bird, captures them, kills them, asserts
+## loot (wool/feather/meat) drops. Run WITHOUT --headless: -- animals [seed]
+func _run_animals(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	await _settle(20)
+	var player = _world.get_player()
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs)
+	var am = _world._animals
+	if am == null:
+		print("ANIMALS: no animal manager wired")
+		get_tree().quit()
+		return
+	# Clear any wild spawns, then place one sheep + one bird.
+	for a in get_tree().get_nodes_in_group("animals"):
+		if is_instance_valid(a):
+			a.queue_free()
+	await _settle(3)
+	am._spawn("sheep", px + 5, gen.get_surface_row(px + 5) - 1)
+	am._spawn("bird", px + 8, gen.get_surface_row(px + 8) - 3)
+	await _settle(6)
+	var n_animals := get_tree().get_nodes_in_group("animals").size()
+	# Frame them for the capture.
+	player.global_position = Vector2((px + 6) * bs, (gen.get_surface_row(px + 6) - 3) * bs)
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.6, 2.6)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	await _settle(10)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/animals.png")
+	# Kill them and check loot dropped.
+	var dm = player._drop_manager
+	var drops0: int = dm.get_child_count()
+	for a in get_tree().get_nodes_in_group("animals"):
+		if is_instance_valid(a):
+			a.take_damage(9999, player.global_position, false)
+	await _settle(6)
+	var drops1: int = dm.get_child_count()
+	var have_items: bool = not Items.get_item("wool").is_empty() and not Items.get_item("feather").is_empty()
+	var ok := n_animals >= 2 and drops1 > drops0 and have_items
+	print("ANIMALS seed=%d spawned=%d drops %d->%d items(wool+feather)=%s  %s" % [
+		seed_v, n_animals, drops0, drops1, str(have_items), "PASS" if ok else "FAIL"])
 	get_tree().quit()
 
 

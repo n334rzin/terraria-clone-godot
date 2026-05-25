@@ -88,6 +88,12 @@ func _build_drops() -> void:
 						{"id": "demon_soul", "min": 8, "max": 14, "chance": 1.0},
 						{"id": "world_essence", "min": 3, "max": 5, "chance": 1.0},
 						{"id": "hellstone", "min": 15, "max": 25, "chance": 1.0} ],
+		# --- ADDED: Surface animals wave --- passive fauna hunted for resources.
+		# Sheep yield raw meat (food) + wool; birds yield feathers (-> arrows).
+		"sheep": [ {"id": "carne", "min": 1, "max": 2, "chance": 1.0},
+					{"id": "wool", "min": 1, "max": 3, "chance": 1.0} ],
+		"bird":  [ {"id": "feather", "min": 1, "max": 3, "chance": 1.0},
+					{"id": "carne", "min": 1, "max": 1, "chance": 0.35} ],
 	}
 
 
@@ -315,6 +321,13 @@ func _make_icon(id: String) -> Texture2D:
 		_draw_torch(img)
 	elif id == "campfire":
 		_draw_campfire(img)
+	# --- ADDED: Surface animals wave --- distinct icons for the new animal loot.
+	elif id == "wool":
+		_draw_wool(img, col, bg, lite)
+	elif id == "feather" or id == "feather_arrow":
+		_draw_feather(img, col, bg, lite, id == "feather_arrow")
+	elif id == "carne" or id == "carne_assada":
+		_draw_meat(img, col, bg, lite)
 	elif id == "bone_fragment":
 		_draw_bone(img, col, bg, lite)
 	elif id == "chest":
@@ -596,6 +609,56 @@ func _draw_gem(img: Image, col: Color, bg: Color, lite: Color) -> void:
 	_tline(img, 16, 6, 10, 16, 1, lite)          # facet edges
 
 
+# --- ADDED: Surface animals wave --- icons for the new animal loot. ────────────
+
+## A fluffy ball of wool: overlapping pale discs with a soft shaded underside.
+func _draw_wool(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var dk := bg.lerp(col, 0.45)
+	_disc(img, 16, 18, 9, dk)                    # shadow base
+	for p: Vector2i in [Vector2i(12, 15), Vector2i(20, 15), Vector2i(16, 13), Vector2i(12, 20), Vector2i(20, 20), Vector2i(16, 19)]:
+		_disc(img, p.x, p.y, 5, col)             # puffs of fleece
+	_disc(img, 13, 13, 2, lite)                  # top highlight
+	_disc(img, 16, 22, 3, dk)                    # belly shade
+
+
+## A single feather: a curved quill shaft with barbs fanning off each side. When
+## `as_arrow`, a stone arrowhead + bound fletching turn it into an arrow.
+func _draw_feather(img: Image, col: Color, bg: Color, lite: Color, as_arrow: bool) -> void:
+	if as_arrow:
+		_tline(img, 6, 26, 24, 8, 2, HANDLE)     # wooden shaft
+		_tline(img, 7, 25, 23, 9, 1, HANDLE_LT)  # shaft highlight
+		# arrowhead at the tip (upper-right)
+		_tline(img, 24, 8, 20, 8, 2, Color("#9aa0aa"))
+		_tline(img, 24, 8, 24, 12, 2, Color("#9aa0aa"))
+		_disc(img, 24, 8, 2, Color("#c0c6d0"))
+		# fletching: two feather vanes near the nock (lower-left)
+		_tline(img, 8, 24, 11, 20, 2, col)
+		_tline(img, 6, 26, 9, 22, 2, lite)
+		return
+	var shaft := bg.lerp(col, 0.4)
+	_tline(img, 10, 27, 21, 7, 1, shaft)         # quill shaft, tip up-right
+	# barbs fanning off both sides of the shaft
+	for i in range(8):
+		var t := float(i) / 7.0
+		var sx := int(round(lerpf(11, 20, t)))
+		var sy := int(round(lerpf(26, 8, t)))
+		var spread := int(round(lerpf(5.0, 1.5, t)))
+		_tline(img, sx, sy, sx - spread, sy + 1, 1, col)        # left vane
+		_tline(img, sx, sy, sx + spread, sy + 2, 1, col if i % 2 == 0 else lite)  # right vane
+	_setp(img, 20, 8, lite)                      # tip glint
+
+
+## A meaty drumstick/cut: a rounded flesh body on a little bone nub.
+func _draw_meat(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var bone := Color("#e8e0cc")
+	_tline(img, 9, 25, 14, 19, 3, bone)          # bone handle (lower-left)
+	_disc(img, 8, 26, 2, bone)                   # knuckle knob
+	_disc(img, 18, 15, 8, bg.lerp(col, 0.6))     # flesh shadow
+	_disc(img, 18, 14, 7, col)                   # meat body
+	_disc(img, 15, 11, 3, lite)                  # sheen
+	_disc(img, 21, 18, 2, col.darkened(0.2))     # shaded underside
+
+
 # ── Distinct silhouettes for placeables / light / worn gear ───────────────────
 # (so torch, chest, stations and armour don't all read as the same colored cube).
 
@@ -815,6 +878,11 @@ func _build_items() -> void:
 
 	# ---- Consumables ----
 	_add({ "id": "health_potion", "name": "Poção de Vida", "type": TYPE_CONSUMABLE, "stack": 30, "heal": 50, "color": Color("#ff4466"), "bg": Color("#aa2244") })
+	# --- ADDED: Surface animals wave --- food hunted from sheep. Raw meat heals a
+	# little (eaten via the same heal path as potions); cooking it at the furnace
+	# turns it into a roast that heals more. Mirrors Terraria's hunt-and-cook loop.
+	_add({ "id": "carne",        "name": "Carne Crua",   "type": TYPE_CONSUMABLE, "stack": 30, "heal": 15, "color": Color("#d76a72"), "bg": Color("#8a3a40") })
+	_add({ "id": "carne_assada", "name": "Carne Assada",  "type": TYPE_CONSUMABLE, "stack": 30, "heal": 40, "color": Color("#b5703a"), "bg": Color("#73431e") })
 	_add({ "id": "coin",          "name": "Moeda",         "type": TYPE_MATERIAL,   "stack": 999, "color": Color("#ffdd44"), "bg": Color("#aa9922") })
 
 	# ---- Ammo ----
@@ -822,6 +890,10 @@ func _build_items() -> void:
 	# proj_bonus adds flat damage on top of the weapon's damage; proj_color tints the shot.
 	_add({ "id": "wooden_arrow", "name": "Flecha de Madeira", "type": TYPE_AMMO, "stack": 99, "ammo_kind": "arrow",  "proj_bonus": 0, "proj_speed": 0.0,   "proj_color": Color(0.85, 0.7, 0.45), "color": Color("#8a5c2a"), "bg": Color("#5a3a14") })
 	_add({ "id": "iron_arrow",   "name": "Flecha de Ferro",   "type": TYPE_AMMO, "stack": 99, "ammo_kind": "arrow",  "proj_bonus": 5, "proj_speed": 60.0,  "proj_color": Color(0.9, 0.95, 1.0),  "color": Color("#b8c0cc"), "bg": Color("#708090") })
+	# --- ADDED: Surface animals wave --- feathered arrow: fletched from bird feathers
+	# (+wood). Flies a touch faster/straighter than the plain wooden arrow. Any bow
+	# fires it (ammo_kind "arrow"), so feathers feed the ranged loop.
+	_add({ "id": "feather_arrow", "name": "Flecha Emplumada", "type": TYPE_AMMO, "stack": 99, "ammo_kind": "arrow",  "proj_bonus": 2, "proj_speed": 40.0,  "proj_color": Color(0.92, 0.96, 1.0), "color": Color("#cfd8e2"), "bg": Color("#7a8898") })
 	_add({ "id": "bullet",       "name": "Bala",              "type": TYPE_AMMO, "stack": 99, "ammo_kind": "bullet", "proj_bonus": 7, "proj_speed": 120.0, "proj_color": Color(1.0, 0.95, 0.7),  "color": Color("#d0c060"), "bg": Color("#8a7a30") })
 
 	# ---- Boss summon items ----
@@ -856,6 +928,11 @@ func _build_items() -> void:
 	# ---- Crafting materials ----
 	_add({ "id": "wire", "name": "Fio Elétrico", "type": TYPE_MATERIAL, "stack": 50, "color": Color("#44cc44"), "bg": Color("#228822") })
 	_add({ "id": "trap", "name": "Armadilha",    "type": TYPE_SPECIAL,  "stack": 10, "color": Color("#cc4444"), "bg": Color("#882222") })
+	# --- ADDED: Surface animals wave --- loot hunted from passive surface fauna.
+	# Wool (from sheep) and feathers (from birds) are stacking craft materials;
+	# feathers craft into wooden arrows (mirror of the wood->arrow recipe).
+	_add({ "id": "wool",    "name": "Lã",   "type": TYPE_MATERIAL, "stack": 99, "color": Color("#ece8de"), "bg": Color("#b8b2a4") })
+	_add({ "id": "feather", "name": "Pena", "type": TYPE_MATERIAL, "stack": 99, "color": Color("#e8eef4"), "bg": Color("#9fb0c0") })
 
 	# ---- Armor ----
 	_add({ "id": "copper_helmet", "name": "Elmo de Cobre",    "type": TYPE_SPECIAL, "stack": 1, "slot": "head",  "defense": 2, "color": Color("#c47030"), "bg": Color("#8a4a20") })
@@ -970,6 +1047,9 @@ func _build_recipes() -> void:
 	RECIPES["bow"]            = { "station": "workbench", "materials": { "wood": 14, "plank": 6, "wire": 2 }, "yield": 1 }
 	# --- ADDED: Combat & Classes wave --- arrows + campfire at the workbench.
 	RECIPES["wooden_arrow"]   = { "station": "workbench", "materials": { "wood": 1 }, "yield": 5 }
+	# --- ADDED: Surface animals wave --- fletch feathers (+wood) into arrows at the
+	# workbench, mirroring the wood->arrow recipe (the feather payoff for hunting birds).
+	RECIPES["feather_arrow"]  = { "station": "workbench", "materials": { "feather": 1, "wood": 1 }, "yield": 5 }
 	RECIPES["campfire"]       = { "station": "workbench", "materials": { "wood": 8, "torch": 3 }, "yield": 1 }
 	RECIPES["spark_wand"]     = { "station": "workbench", "materials": { "wood": 8, "crystal_fragment": 1, "coal_ore": 3 }, "yield": 1 }
 	RECIPES["copper_axe"]     = { "station": "workbench", "materials": { "copper_ore": 10, "stone": 3 }, "yield": 1 }
@@ -992,6 +1072,9 @@ func _build_recipes() -> void:
 	# --- ADDED: Combat & Classes wave --- iron arrows + bullets smelted at the furnace.
 	RECIPES["iron_arrow"]   = { "station": "furnace", "materials": { "iron_bar": 1, "wood": 1 }, "yield": 5 }
 	RECIPES["bullet"]       = { "station": "furnace", "materials": { "iron_bar": 1 }, "yield": 10 }
+	# --- ADDED: Surface animals wave --- cook raw meat into a roast at the furnace
+	# (the hunt-and-cook payoff: roast heals more than raw).
+	RECIPES["carne_assada"] = { "station": "furnace", "materials": { "carne": 1 }, "yield": 1 }
 
 	# Anvil
 	RECIPES["gold_pickaxe"] = { "station": "anvil", "materials": { "gold_ore": 18, "iron_ore": 8 }, "yield": 1 }

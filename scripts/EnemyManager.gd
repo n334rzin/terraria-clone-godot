@@ -76,6 +76,8 @@ func _dawn_cleanup() -> void:
 			continue
 		if e.is_in_group("bosses"):
 			continue                                   # a summoned boss must not burn away at sunrise
+		if e.is_in_group("animals"):
+			continue                                   # passive critters aren't nocturnal monsters
 		if e.get("daylight_safe"):
 			continue                                   # helmeted raiders / spiders survive the day
 		var ebx := floori(e.global_position.x / Blocks.BLOCK_SIZE)
@@ -86,7 +88,13 @@ func _dawn_cleanup() -> void:
 
 
 func _enemy_count() -> int:
-	return get_tree().get_nodes_in_group("enemies").size()
+	# Passive animals share the "enemies" group (so the player's weapons hit them) but must
+	# NOT count toward the monster spawn cap, or critters would suppress real spawns.
+	var n := 0
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if not e.is_in_group("animals"):
+			n += 1
+	return n
 
 
 func _is_night() -> bool:

@@ -74,6 +74,12 @@ static func _resolve_kit(o: Dictionary) -> Dictionary:
 		"visor_hi": Color(visor.r * 1.5, visor.g * 1.5, visor.b * 1.5),
 		# Hostile glowing eyes for corrupted humanoids (alpha 0 = normal dark eyes).
 		"eye_glow": o.get("eye_glow", Color(0, 0, 0, 0)),
+		# Worn armour plating, coloured by set (alpha 0 = that piece isn't worn, so the
+		# base hooded body shows through). The Player builds these from Equipment so
+		# equipping a helmet/chest/legs piece visibly armours the matching body region.
+		"helmet":      o.get("helmet", Color(0, 0, 0, 0)),
+		"chest_armor": o.get("chest_armor", Color(0, 0, 0, 0)),
+		"legs_armor":  o.get("legs_armor", Color(0, 0, 0, 0)),
 	}
 
 
@@ -112,6 +118,15 @@ static func _leg(img: Image, base_x: int, dy: int, pants: Color) -> void:
 	_rect(img, base_x, 29 + dy, 4, 3, BOOT)         # boot (toe points right)
 
 
+## Plates a greave over a shin drawn by _leg (matching its base_x/dy), leaving the
+## boot exposed. Shaded top-left-lit like the rest of the body.
+static func _greave(img: Image, base_x: int, dy: int, armor: Color) -> void:
+	_rect(img, base_x, 24 + dy, 3, 5, armor)            # shin plate
+	_rect(img, base_x, 24 + dy, 1, 5, armor.lightened(0.28))   # lit edge
+	_rect(img, base_x, 24 + dy, 3, 1, armor.lightened(0.28))   # knee highlight
+	_px(img, base_x + 2, 27 + dy, armor.darkened(0.34))        # shaded inner
+
+
 static func _render(p: Dictionary, k: Dictionary) -> Image:
 	var img := Image.create(W, H, false, Image.FORMAT_RGBA8)
 	var bob: int = p["bob"]
@@ -133,6 +148,12 @@ static func _render(p: Dictionary, k: Dictionary) -> Image:
 	_leg(img, 8 + lb.x, lb.y + bob, suit_d)
 	_leg(img, 12 + lf.x, lf.y + bob, suit)
 
+	# Greaves: armoured plating over both shins when leg armour is worn.
+	var legs_armor: Color = k["legs_armor"]
+	if legs_armor.a > 0.0:
+		_greave(img, 8 + lb.x, lb.y + bob, legs_armor)
+		_greave(img, 12 + lf.x, lf.y + bob, legs_armor)
+
 	# Torso (jumpsuit) with top-left light.
 	_rect(img, 7, 14 + bob, 9, 10, suit)
 	_rect(img, 7, 14 + bob, 2, 10, suit_l)
@@ -140,6 +161,19 @@ static func _render(p: Dictionary, k: Dictionary) -> Image:
 	_rect(img, 7, 22 + bob, 9, 2, suit_d)
 	_limb(img, Vector2i(8, 15 + bob), Vector2i(15, 20 + bob), 0, suit_d)   # chest strap
 	_disc(img, 13, 17 + bob, 1, k["accent"])                              # chest light/badge
+
+	# Breastplate: layered chest plating + shoulder pauldron over the torso.
+	var chest_armor: Color = k["chest_armor"]
+	if chest_armor.a > 0.0:
+		var ch_d := chest_armor.darkened(0.34)
+		var ch_l := chest_armor.lightened(0.28)
+		_rect(img, 7, 14 + bob, 9, 8, chest_armor)        # plate face
+		_rect(img, 7, 14 + bob, 2, 8, ch_l)               # lit left edge
+		_rect(img, 14, 14 + bob, 2, 8, ch_d)              # shaded right edge
+		_rect(img, 7, 20 + bob, 9, 2, ch_d)               # lower lip / belt line
+		_rect(img, 7, 14 + bob, 9, 1, ch_l)               # collar highlight
+		_rect(img, 13, 15 + bob, 3, 3, ch_d)              # right pauldron
+		_px(img, 11, 17 + bob, ch_l)                      # centre rivet
 
 	# Scarf / collar.
 	_rect(img, 6, 12 + bob, 10, 2, k["scarf"])
@@ -176,6 +210,23 @@ static func _render(p: Dictionary, k: Dictionary) -> Image:
 		_rect(img, 9, 8 + bob, 3, 1, k["visor_hi"])
 		_px(img, 14, 8 + bob, k["visor_hi"])
 		_rect(img, 8, 7 + bob, 8, 1, HOOD_D)             # brow shadow
+
+	# Helmet: a plated cap over the crown + cheek guards when head armour is worn.
+	# Drawn over the head art but kept clear of the visor/eye band (rows 8-9) so the
+	# face still reads through it.
+	var helmet: Color = k["helmet"]
+	if helmet.a > 0.0:
+		var hm_d := helmet.darkened(0.34)
+		var hm_l := helmet.lightened(0.28)
+		_rect(img, 6, 3 + bob, 11, 5, helmet)            # crown shell
+		_rect(img, 6, 3 + bob, 11, 1, hm_l)              # top highlight
+		_rect(img, 6, 3 + bob, 2, 5, hm_l)               # lit left side
+		_rect(img, 15, 3 + bob, 2, 5, hm_d)              # shaded right side
+		_px(img, 6, 3 + bob, Color(0, 0, 0, 0))          # round the corners
+		_px(img, 16, 3 + bob, Color(0, 0, 0, 0))
+		_rect(img, 6, 10 + bob, 2, 3, helmet)            # left cheek guard
+		_rect(img, 15, 10 + bob, 2, 3, hm_d)             # right cheek guard
+		_px(img, 11, 4 + bob, hm_l)                      # forehead rivet
 
 	# Front arm + gloved hand.
 	var shoulder := Vector2i(14, 15 + bob)
