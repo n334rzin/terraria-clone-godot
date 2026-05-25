@@ -277,8 +277,8 @@ func _run_invui(args: Array) -> void:
 	inv.add_item("recall_mirror", 1)
 	for bp in ["bone_helmet", "bone_chest", "bone_legs"]:
 		inv.add_item(bp, 1)
-	# Fishing-wave items, so the rod/fish/boot icons read in the review.
-	for fid in ["fishing_rod", "peixe", "peixe_assado", "peixe_dourado", "bota_velha"]:
+	# Fishing- + farming-wave items, so the rod/fish/boot/seed/tuber icons read in the review.
+	for fid in ["fishing_rod", "peixe", "peixe_assado", "peixe_dourado", "bota_velha", "semente", "tuberculo"]:
 		inv.add_item(fid, 1)
 	var ui = _world._inv_ui
 	ui._toggle()                       # open the panel
