@@ -105,6 +105,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "grow":
 		_run_grow(args)
 		return
+	if args.size() > 0 and args[0] == "farm":
+		_run_farm(args)
+		return
 	if args.size() > 0 and args[0] == "swim":
 		_run_swim(args)
 		return
@@ -1123,6 +1126,71 @@ func _run_grow(args: Array) -> void:
 	print("GROW seed=%d spot=(%d,%d) planted=%s trunk=%d leaves=%d RESULT=%s abs=%s" % [
 		seed_v, col, surf - 1, str(planted), trunk, leaves, "PASS" if ok else "FAIL",
 		ProjectSettings.globalize_path(dir + "/grow_after.png")])
+	get_tree().quit()
+
+
+## Farming behavioural + visual test: plants a crop seedling on soil, runs the real crop
+## tick until it ripens, and asserts the harvest yields tuberculo. Captures seedling +
+## ripe stages. Run WITHOUT --headless: -- farm [seed]
+func _run_farm(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0
+	await _settle(20)
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var spawn_bx := int(player.global_position.x / bs)
+	var col := -1
+	var surf := -1
+	for r: int in range(2, 200):
+		for c: int in [spawn_bx + r, spawn_bx - r]:
+			var s: int = gen.get_surface_row(c)
+			var ground: int = cm.get_block(c, s)
+			var is_soil: bool = ground == Blocks.GRASS or ground == Blocks.JUNGLE_GRASS or ground == Blocks.DIRT
+			if is_soil and cm.get_block(c, s - 1) == Blocks.AIR:
+				col = c
+				surf = s
+				break
+		if col >= 0:
+			break
+	if col < 0:
+		print("FARM: no clear soil column found (seed %d)" % seed_v)
+		get_tree().quit()
+		return
+	var spot := Vector2i(col, surf - 1)
+	# Plant the seedling (the block a "semente" places).
+	cm.set_block(spot.x, spot.y, Blocks.CROP_SEEDLING)
+	var planted := cm.get_block(spot.x, spot.y) == Blocks.CROP_SEEDLING
+	var can_grow := cm._crop_can_grow(spot)   # proves the soil + headroom gate
+	player.global_position = Vector2(col * bs + bs * 0.5, (surf - 3) * bs)
+	player.velocity = Vector2.ZERO
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.6, 2.6)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
+	await _settle(16)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/farm_seedling.png")
+	# Run the REAL crop tick until it ripens (each call advances past CROP_TICK = one roll).
+	var grew := false
+	for _i in range(80):
+		cm._tick_crops(10.0)
+		if cm.get_block(spot.x, spot.y) == Blocks.CROP_RIPE:
+			grew = true
+			break
+	await _settle(16)
+	get_viewport().get_texture().get_image().save_png(dir + "/farm_ripe.png")
+	var harvest_ok := Blocks.get_drop(Blocks.CROP_RIPE) == "tuberculo"
+	var ok := planted and can_grow and grew and harvest_ok
+	print("FARM seed=%d spot=(%d,%d) planted=%s can_grow=%s ripened=%s harvest=%s RESULT=%s abs=%s" % [
+		seed_v, col, surf - 1, str(planted), str(can_grow), str(grew), str(harvest_ok),
+		"PASS" if ok else "FAIL", ProjectSettings.globalize_path(dir + "/farm_ripe.png")])
 	get_tree().quit()
 
 
