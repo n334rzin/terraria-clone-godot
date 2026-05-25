@@ -123,6 +123,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "mountshow":
 		_run_mountshow(args)
 		return
+	if args.size() > 0 and args[0] == "biomewx":
+		_run_biomewx(args)
+		return
 	if args.size() > 0 and args[0] == "stack":
 		_run_stack(args)
 		return
@@ -3168,6 +3171,65 @@ func _run_bossshow(args: Array) -> void:
 	var d1: int = dm.get_child_count() if dm else 0
 	print("BOSSSHOW id=%s drops=%d->%d abs=%s" % [
 		bid, d0, d1, ProjectSettings.globalize_path(dir + "/bossshow.png")])
+	get_tree().quit()
+
+
+## Biome-weather showcase: forces a sandstorm/blizzard on the surface + captures it.
+## Run WITHOUT --headless:  -- biomewx [sandstorm|blizzard]
+func _run_biomewx(args: Array) -> void:
+	var kind : String = String(args[1]) if args.size() > 1 else "sandstorm"
+	_on_start_requested(7)
+	Progression.play_time = 210.0
+	await _settle(20)
+	var player = _world.get_player()
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs)
+	# Park on the surface in the matching biome (desert for sand, snow for blizzard) so the
+	# shot reads thematically — the FX only need "on surface", but the biome looks right.
+	var want := WorldGenerator.BIOME_DESERT if kind == "sandstorm" else WorldGenerator.BIOME_SNOW
+	var bx := px
+	# Scan outward across (up to) the whole world so the showcase always lands ON the
+	# matching biome — desert can sit far from spawn, and a ±600 search parked it in a
+	# forest (FX still fired, but the shot read wrong).
+	for r: int in range(0, WorldGenerator.WORLD_WIDTH / 2):
+		var hit := false
+		for col: int in [px + r, px - r]:
+			if col > 4 and col < WorldGenerator.WORLD_WIDTH - 4 and gen.biome_at(col) == want:
+				bx = col
+				hit = true
+				break
+		if hit:
+			break
+	player.global_position = Vector2(bx * bs, (gen.get_surface_row(bx) - 3) * bs)
+	player.velocity = Vector2.ZERO
+	await _settle(12)
+	Events.biome_weather_changed.emit(kind)   # set the FX flags (AmbientFX/ScreenFX/Sky cache it)
+	# Wait REAL time, not frames: the ScreenFX wash eases in by dt and particles populate
+	# over their lifetime, but the harness window renders very fast (tiny dt/frame), so a
+	# frame-count settle barely advances game time. 4s of wall-clock reaches steady state.
+	await get_tree().create_timer(4.0).timeout
+	if _world._camera:
+		_world._camera.zoom = Vector2(1.5, 1.5)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	var stk: Array = [get_tree().root]
+	while not stk.is_empty():
+		var nd: Node = stk.pop_back()
+		var scr = nd.get_script()
+		if scr != null:
+			var p := String(scr.resource_path)
+			if p.ends_with("StoryBeatUI.gd") or p.ends_with("SpeechBubble.gd"):
+				nd.queue_free()
+				continue
+		for ch in nd.get_children():
+			stk.append(ch)
+	await _settle(8)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/biomewx_" + kind + ".png")
+	print("BIOMEWX kind=%s at_bx=%d abs=%s" % [kind, bx, ProjectSettings.globalize_path(dir + "/biomewx_" + kind + ".png")])
 	get_tree().quit()
 
 
