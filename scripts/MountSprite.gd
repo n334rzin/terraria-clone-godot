@@ -69,10 +69,10 @@ const _CART_STEEL_D:= Color("#52565e")
 const _CART_STEEL_L:= Color("#c6ccd4")
 
 func _draw_cart_back() -> void:
+	# Lift the whole cart so the wheels sit on the ground line (the player's feet, at 0)
+	# instead of sinking into the dirt below it. No rail — the cart rides on open ground.
+	draw_set_transform(Vector2(0, -5.0))
 	var roll := _t * 9.0
-	# Rail the wheels ride on.
-	draw_rect(Rect2(-18, 8.0, 36, 2.0), Color("#5f636b"))
-	draw_rect(Rect2(-18, 9.8, 36, 1.0), Color("#363941"))
 	# Far rim of the tub — a sliver behind the rider for depth.
 	draw_rect(Rect2(-14, -12.0, 28, 2.2), _CART_WOOD_D)
 	# Axle + the two spoked steel wheels.
@@ -91,6 +91,7 @@ func _cart_wheel(c: Vector2, roll: float) -> void:
 	draw_circle(c, 0.8, _CART_STEEL_L)            # hub shine
 
 func _draw_cart_front() -> void:
+	draw_set_transform(Vector2(0, -5.0))   # match the back layer's lift (wheels on the ground)
 	# Trapezoidal near wall (wider at the top), drawn in front of the rider's legs.
 	var tl := Vector2(-14, -11.0)
 	var tr := Vector2(14, -11.0)
