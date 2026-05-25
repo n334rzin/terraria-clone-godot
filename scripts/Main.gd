@@ -72,6 +72,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "blockart":
 		_run_blockart(args)
 		return
+	if args.size() > 0 and args[0] == "swing":
+		_run_swing(args)
+		return
 	if args.size() > 0 and args[0] == "recall":
 		_run_recall(args)
 		return
@@ -3027,6 +3030,51 @@ func _run_icons(args: Array) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	get_viewport().get_texture().get_image().save_png(dir + "/icons.png")
 	print("ICONS done abs=%s" % ProjectSettings.globalize_path(dir + "/icons.png"))
+	get_tree().quit()
+
+
+## Attack-swing review — freezes the player holding a weapon and screenshots the
+## chop at several points along the swing (prog 0 → 1) so the body+weapon sync can
+## be judged. Run WITHOUT --headless: -- swing
+func _run_swing(args: Array) -> void:
+	_on_start_requested(7)
+	Progression.play_time = 200.0
+	await _settle(20)
+	var p = _world.get_player()
+	var inv = _world._inventory
+	inv.add_item("bone_blade", 1)
+	inv.set_selected(0)
+	p._facing = 1
+	if _world._camera:
+		_world._camera.zoom = Vector2(4.0, 4.0)
+		_world._camera.position_smoothing_enabled = false
+		_world._camera.global_position = p.global_position + Vector2(8, -6)
+	if _world._hud:
+		_world._hud.visible = false
+	# Clear the act-intro banner / welcome bubble so they don't cover the player.
+	var stk: Array = [get_tree().root]
+	while not stk.is_empty():
+		var nd: Node = stk.pop_back()
+		var scr = nd.get_script()
+		if scr != null:
+			var sp := String(scr.resource_path)
+			if sp.ends_with("StoryBeatUI.gd") or sp.ends_with("SpeechBubble.gd"):
+				nd.queue_free()
+				continue
+		for ch in nd.get_children():
+			stk.append(ch)
+	p.set_physics_process(false)
+	await _settle(4)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var progs := [0.0, 0.35, 0.7, 1.0]
+	for i in range(progs.size()):
+		p._attack_t = 0.3 * (1.0 - float(progs[i]))
+		p._update_sprite()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png(dir + "/swing_%d.png" % i)
+	print("SWING done abs=%s" % ProjectSettings.globalize_path(dir + "/swing_0.png"))
 	get_tree().quit()
 
 

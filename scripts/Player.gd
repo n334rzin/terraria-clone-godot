@@ -222,11 +222,13 @@ func _setup_sprite() -> void:
 func _rebuild_frames(parts: Dictionary) -> void:
 	var frames := SpriteFrames.new()
 	frames.remove_animation("default")
-	var defs := { "idle": ["idle"], "walk": ["walk1", "walk2"], "jump": ["jump"], "attack": ["mine1", "mine2"] }
+	var defs := { "idle": ["idle"], "walk": ["walk1", "walk2"], "jump": ["jump"], "attack": ["mine1", "mine2", "mine3"] }
 	for anim in defs:
 		frames.add_animation(anim)
-		frames.set_animation_loop(anim, anim == "walk" or anim == "attack")
-		frames.set_animation_speed(anim, 12.0 if anim == "attack" else 9.0)
+		# The attack frame is driven manually from the swing progress (see _update_sprite),
+		# so it must NOT auto-advance or loop — speed 0 holds whatever frame we set.
+		frames.set_animation_loop(anim, anim == "walk")
+		frames.set_animation_speed(anim, 0.0 if anim == "attack" else 9.0)
 		for pose in defs[anim]:
 			frames.add_frame(anim, parts[pose])
 	_sprite.sprite_frames = frames
@@ -596,6 +598,11 @@ func _update_sprite() -> void:
 		anim = "walk"
 	if _sprite.animation != anim:
 		_sprite.play(anim)
+	# Sync the body's chop to the same swing progress that drives the held weapon, so
+	# arm and weapon move as one (no looping/flickering). 3 frames: wind-up→strike→chop.
+	if anim == "attack":
+		var prog := clampf(1.0 - _attack_t / 0.3, 0.0, 1.0)
+		_sprite.frame = clampi(int(prog * 3.0), 0, 2)
 
 	_sprite.flip_h = _facing < 0
 	var bob := sin(_anim_t * 3.0) * (1.0 - _walk) * 0.4   # gentle idle breathing
@@ -655,11 +662,14 @@ func _update_held() -> void:
 		var prog := clampf(1.0 - _attack_t / 0.3, 0.0, 1.0)
 		prog = prog * prog * (3.0 - 2.0 * prog)      # smoothstep → smoother arc
 		ang_r = lerpf(-1.35, 1.1, prog)              # over-the-shoulder → forward chop
-		# Drive the HAND along the swing too, so the grip travels with the arm
-		# (raised by the head at wind-up, sweeping down & forward on the chop) —
-		# this is what makes the item read as held instead of floating.
-		var lift := sin(prog * PI)                   # 0→1→0 across the swing
-		hand += Vector2(f * (prog - 0.35) * 7.0, -lift * 8.0 - 1.0)
+		# Glue the grip to HeroRonin's ACTUAL hand as it moves through wind-up →
+		# strike → chop (positions in right-facing sprite space; mirrored by facing).
+		# This stops the weapon floating detached from the arm.
+		var p_wind := Vector2(8.0, 6.0)
+		var p_strike := Vector2(14.0, 12.0)
+		var p_chop := Vector2(15.0, 21.0)
+		var hp: Vector2 = p_wind.lerp(p_strike, prog / 0.5) if prog < 0.5 else p_strike.lerp(p_chop, (prog - 0.5) / 0.5)
+		hand = Vector2(W * 0.5 + f * (hp.x - W * 0.5), hp.y + bob)
 	elif is_tool:
 		ang_r = 0.5                                  # relaxed ready pose, tip up
 	else:

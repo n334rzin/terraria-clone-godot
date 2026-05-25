@@ -59,8 +59,12 @@ const POSES := {
 	"walk1": { "legf": Vector2i(2, 0),  "legb": Vector2i(-2, 0), "arm": Vector2i(1, 1),  "bob": -1 },
 	"walk2": { "legf": Vector2i(-2, 0), "legb": Vector2i(2, 0),  "arm": Vector2i(-1, 0), "bob": 0 },
 	"jump":  { "legf": Vector2i(2, -2), "legb": Vector2i(-2, -1),"arm": Vector2i(1, -5), "bob": -1 },
-	"mine1": { "legf": Vector2i(0, 0),  "legb": Vector2i(0, 0),  "arm": Vector2i(2, -6), "bob": 0 },
-	"mine2": { "legf": Vector2i(0, 0),  "legb": Vector2i(0, 0),  "arm": Vector2i(3, 3),  "bob": 1 },
+	# A three-step overhead chop (wind-up → strike → follow-through). The Player drives
+	# the frame index from the swing progress so the body stays in sync with the held
+	# weapon's arc instead of looping/flickering.
+	"mine1": { "legf": Vector2i(0, 0),  "legb": Vector2i(0, 0),  "arm": Vector2i(-2, -8), "bob": 0 },
+	"mine2": { "legf": Vector2i(1, 0),  "legb": Vector2i(-1, 0), "arm": Vector2i(4, -2),  "bob": 0 },
+	"mine3": { "legf": Vector2i(1, 0),  "legb": Vector2i(-1, 0), "arm": Vector2i(5, 6),   "bob": 1 },
 }
 
 
