@@ -359,7 +359,8 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 
 		# Per-biome tree style: density, canopy material, trunk height, crown size, vines.
 		var biome := biome_at(bx)
-		var tree_chance := 0.12
+		var slot_chance := 0.4
+		var slot_w := 10                            # plains: sparse, wide spacing
 		var leaf_block := Blocks.LEAVES
 		var trunk_min := 4
 		var trunk_max := 7
@@ -369,26 +370,32 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 		var is_pine := false
 		match biome:
 			BIOME_FOREST:
-				tree_chance = 0.26                  # spaced like a Terraria wood (gaps + sky)
+				slot_chance = 0.85; slot_w = 6      # a real wood: trees ~every 7 cols, gaps of sky
 			BIOME_DESERT:
-				tree_chance = 0.0
+				slot_chance = 0.0
 			BIOME_CORRUPT:
-				tree_chance = 0.30                  # sparse twisted infected trees
+				slot_chance = 0.7; slot_w = 7       # twisted infected trees
 				leaf_block = Blocks.CORRUPT_LEAVES
 			BIOME_JUNGLE:
-				tree_chance = 0.62                  # dense, towering canopy
-				leaf_block = Blocks.LEAVES
+				slot_chance = 0.92; slot_w = 4      # dense lush canopy, but trunks still distinct
 				trunk_min = 6
 				trunk_max = 10
 				rad_min = 3
 				rad_max = 4
 				vines = true
 			BIOME_SNOW:
-				tree_chance = 0.18                  # scattered snowy conifers (let snow show)
+				slot_chance = 0.55; slot_w = 9      # scattered snowy conifers (let snow show)
 				trunk_min = 4
 				trunk_max = 6
 				is_pine = true
-		if rng.randf() > tree_chance:
+		# SEPARATED trees: a per-biome slot lattice allows at most ONE tree per slot_w-wide slot,
+		# at a deterministic central offset, so trunks never pack into a wall and sky shows
+		# between crowns. The slot decision is keyed only to the slot index (every chunk agrees).
+		var slot := floori(float(bx) / float(slot_w))
+		var slot_rng := RandomNumberGenerator.new()
+		slot_rng.seed = (hash(slot) * 2654435761) ^ (_seed * 92821) ^ (slot_w * 2246822519)
+		var tree_offset := 1 + (slot_rng.randi() % (slot_w - 2))
+		if slot_rng.randf() >= slot_chance or bx != slot * slot_w + tree_offset:
 			continue
 
 		var trunk_h := rng.randi_range(trunk_min, trunk_max)
@@ -424,13 +431,27 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 				for ddx in range(-half, half + 1):
 					_tree_set(data, base_bx, base_by, bx + ddx, wy, leaf_block, false)
 		else:
-			# Rounded leafy crown: a soft oval blob atop the trunk (corners rounded off).
+			# Varied leafy crown so no two trees look alike: a per-tree style stretches the
+			# oval tall / broad / compact, and a few edge cells drop out for an organic,
+			# non-identical silhouette. All draws use the per-column rng (deterministic, so
+			# every chunk that stamps this tree produces the exact same leaves).
+			var style := rng.randi() % 4
+			var sx := 1.0
+			var sy := 1.0
+			var thr := 1.15
+			match style:
+				1: sy = 0.72; thr = 1.06               # tall, narrow crown
+				2: sx = 0.72                           # broad, spreading crown
+				3: rad = maxi(rad - 1, 1); thr = 1.28  # small, dense bush
 			for ldy in range(-rad - 1, rad + 1):
 				for ldx in range(-rad - 1, rad + 2):
-					var nx := float(ldx) / float(rad + 1)
-					var ny := float(ldy) / float(rad + 1)
-					if nx * nx + ny * ny > 1.15:
+					var nx := (float(ldx) / float(rad + 1)) * sx
+					var ny := (float(ldy) / float(rad + 1)) * sy
+					var d2 := nx * nx + ny * ny
+					if d2 > thr:
 						continue                       # round the crown's corners off
+					if d2 > 0.72 and rng.randf() < 0.22:
+						continue                       # nibble the edge → organic, varied outline
 					_tree_set(data, base_bx, base_by, bx + ldx, canopy_cy + ldy, leaf_block, false)
 
 		# Jungle: vines dangling beside the trunk from the canopy down toward the ground.
