@@ -62,6 +62,9 @@ func _ready() -> void:
 	# hits on us through their existing target loops — but we never attack back.
 	add_to_group("enemies")
 	add_to_group("animals")
+	# Render in front of the world foreground (trees/blocks at z0) instead of behind
+	# tree trunks/canopies; matches Enemy and sits just under the player (z3).
+	z_index = 2
 	# Same collision setup as Enemy: live on layer 2, mask only the world/player
 	# (layer 1), so animals pass THROUGH each other instead of stacking.
 	collision_layer = 2

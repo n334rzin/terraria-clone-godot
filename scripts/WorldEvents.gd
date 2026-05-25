@@ -148,11 +148,13 @@ func _strike_meteor() -> void:
 	var fill := Blocks.OBSIDIAN if generator.biome_at(bx) == WorldGenerator.BIOME_SNOW else Blocks.HELLSTONE
 	# Carve/fill a small crater — but DON'T punch through built blocks (a house/structure
 	# the player or village made); the meteor respects walls instead of vaporising homes.
+	# Also skip ANY cell the player edited (see _is_player_modified) so a fort built from
+	# NATURAL blocks they mined (stone/dirt/sand/wood) is protected too, not only crafted ones.
 	for dy in range(-2, 3):
 		for dx in range(-3, 4):
 			if dx * dx + dy * dy <= 7:
 				var by := surf + dy
-				if _is_built(chunk_manager.get_block(bx + dx, by)):
+				if _is_built(chunk_manager.get_block(bx + dx, by)) or _is_player_modified(bx + dx, by):
 					continue
 				if dy < 0:
 					chunk_manager.set_block(bx + dx, by, Blocks.AIR)
@@ -180,3 +182,18 @@ const _BUILT := [Blocks.PLANK, Blocks.WINDOW, Blocks.ROOF, Blocks.DOOR_CLOSED, B
 	Blocks.DATA_TERMINAL, Blocks.RAIL, Blocks.MINECART, Blocks.FOSSIL]
 func _is_built(id: int) -> bool:
 	return id in _BUILT
+
+
+## True if the player has edited this world cell (placed or mined). Backed by
+## ChunkManager.changes — the per-cell edit log keyed by Vector2i(bx,by) that
+## set_block/set_block_silent write and the save system persists. This protects
+## player builds made from NATURAL blocks (a stone/dirt/wood fort) from the meteor
+## crater, without protecting untouched natural terrain. Guarded so a missing/odd
+## chunk_manager can't crash the strike.
+func _is_player_modified(bx: int, by: int) -> bool:
+	if chunk_manager == null:
+		return false
+	var edits = chunk_manager.changes
+	if edits == null:
+		return false
+	return edits.has(Vector2i(bx, by))

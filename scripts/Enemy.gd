@@ -8,6 +8,12 @@ class_name Enemy
 extends CharacterBody2D
 
 const GRAVITY := 700.0
+# Flyer homing/spread tuning (bat, fire_demon). Inside FLY_HOVER_RADIUS the homing
+# speed ramps toward 0 so they hover beside the player instead of overshooting +
+# snapping back; FLY_SEP_WEIGHT keeps the anti-stacking nudge a gentle fraction of
+# speed so it can never reverse the homing velocity. Grounded enemies ignore both.
+const FLY_HOVER_RADIUS := 24.0
+const FLY_SEP_WEIGHT    := 0.4
 
 var kind     : String = "slime"
 var hp       : int = 30
@@ -103,6 +109,9 @@ func _configure() -> void:
 
 func _ready() -> void:
 	add_to_group("enemies")
+	# Render in front of the world foreground (trees/blocks at z0) so we never get
+	# drawn behind a tree trunk/canopy; one below the player (z3) keeps them on top.
+	z_index = 2
 	# Collide with the WORLD + player (layer 1) but NOT with other enemies: enemies sit on
 	# their own layer (2) and don't mask it, so they pass THROUGH each other instead of
 	# standing on each other's heads and piling into vertical towers.
@@ -184,8 +193,17 @@ func _physics_process(dt: float) -> void:
 				velocity.y = -240.0
 			_handle_shoot(dt)
 		elif flies:
+			# Home toward the player, but EASE the speed down inside a small hover
+			# radius so we settle next to them instead of flying at full speed THROUGH
+			# the target and snapping back every frame (that overshoot, fighting with the
+			# separation nudge, was the jitter/seizure). Outside the radius: full speed.
 			var dir: Vector2 = _player.global_position - global_position
-			velocity = dir.normalized() * speed
+			var fdist: float = dir.length()
+			if fdist > 0.001:
+				var ramp: float = clampf(fdist / FLY_HOVER_RADIUS, 0.0, 1.0)
+				velocity = (dir / fdist) * speed * ramp
+			else:
+				velocity = Vector2.ZERO
 		else:
 			velocity.y += GRAVITY * dt
 			var dxp2: float = _player.global_position.x - global_position.x
@@ -211,7 +229,16 @@ func _physics_process(dt: float) -> void:
 	# the player instead of piling into one overlapping clump (works with the no-stack
 	# collision change). Skipped while staggered so a hit's knockback still reads.
 	if _hitstun <= 0.0:
-		velocity.x += _separation_push() * speed * 0.9
+		if flies:
+			# Flyers get only a GENTLE spread nudge (<= FLY_SEP_WEIGHT*speed) so two bats
+			# drift apart instead of the push exceeding and REVERSING the homing velocity
+			# every frame. Capped at a fraction of the current homing speed too, so when
+			# they've eased to a hover near the player the nudge can't fling them around.
+			var sep: float = _separation_push() * speed * FLY_SEP_WEIGHT
+			var cap: float = absf(velocity.x) + speed * FLY_SEP_WEIGHT
+			velocity.x += clampf(sep, -cap, cap)
+		else:
+			velocity.x += _separation_push() * speed * 0.9
 
 	move_and_slide()
 	_contact_damage()

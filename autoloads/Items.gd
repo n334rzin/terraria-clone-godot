@@ -927,7 +927,6 @@ func _build_items() -> void:
 
 	# ---- Crafting materials ----
 	_add({ "id": "wire", "name": "Fio Elétrico", "type": TYPE_MATERIAL, "stack": 50, "color": Color("#44cc44"), "bg": Color("#228822") })
-	_add({ "id": "trap", "name": "Armadilha",    "type": TYPE_SPECIAL,  "stack": 10, "color": Color("#cc4444"), "bg": Color("#882222") })
 	# --- ADDED: Surface animals wave --- loot hunted from passive surface fauna.
 	# Wool (from sheep) and feathers (from birds) are stacking craft materials;
 	# feathers craft into wooden arrows (mirror of the wood->arrow recipe).
@@ -993,7 +992,6 @@ func _build_items() -> void:
 	_add({ "id": "herb_blue",   "name": "Erva Azul",      "type": TYPE_MATERIAL, "stack": 50, "color": Color("#4488ff"), "bg": Color("#224488") })
 	_add({ "id": "herb_red",    "name": "Erva Vermelha",  "type": TYPE_MATERIAL, "stack": 50, "color": Color("#ff4444"), "bg": Color("#882222") })
 	_add({ "id": "mushroom",    "name": "Cogumelo",       "type": TYPE_MATERIAL, "stack": 50, "color": Color("#ddbb88"), "bg": Color("#886644") })
-	_add({ "id": "glowing_sap", "name": "Seiva Brilhante","type": TYPE_MATERIAL, "stack": 30, "color": Color("#ffee44"), "bg": Color("#886600") })
 
 	# ---- Mounts ----
 	_add({ "id": "log_cart",      "name": "Carrinho de Tronco", "type": TYPE_SPECIAL, "stack": 1, "mount_type": "log_cart", "color": Color("#8a5c2a"), "bg": Color("#5a3a14") })
@@ -1033,6 +1031,8 @@ func _build_recipes() -> void:
 	RECIPES["chest"]     = { "station": "", "materials": { "plank": 8 }, "yield": 1 }
 	RECIPES["log_cart"]  = { "station": "", "materials": { "wood": 8 }, "yield": 1 }
 	RECIPES["herb_green"]= { "station": "", "materials": { "leaves": 3 }, "yield": 1 }
+	RECIPES["herb_blue"] = { "station": "", "materials": { "leaves": 4 }, "yield": 1 }
+	RECIPES["herb_red"]  = { "station": "", "materials": { "leaves": 6 }, "yield": 1 }
 	RECIPES["mushroom"]  = { "station": "", "materials": { "dirt": 4, "coal_ore": 1 }, "yield": 1 }
 
 	# Workbench

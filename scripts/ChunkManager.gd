@@ -20,6 +20,9 @@ const StructureGen := preload("res://scripts/StructureGenerator.gd")
 
 # ── Node references ───────────────────────────────────────────────────────────
 var _tilemap     : TileMap
+var _liquid_tilemap : TileMap     # WATER/LAVA on their own layer so they can run a
+                                  # wave shader (see res://water.gdshader) — otherwise
+                                  # liquids read as flat static squares.
 var _tileset     : TileSet
 var _generator   : WorldGenerator
 var _structures  : StructureGen
@@ -71,6 +74,7 @@ const OVERLAY_LAYER   := 1
 const FRINGE_VARIANTS := 16
 var _edge_source_id   := -1
 var _fringe_source_id := -1
+var _water_surface_source_id := -1   # wavy bright crest drawn on top-exposed WATER cells
 
 # ── Glowing crystals (Lever: rewarding deep caves) ────────────────────────────
 # GLOW_CRYSTAL décor blocks each spawn a small additive cyan PointLight2D so the
@@ -502,6 +506,9 @@ func _build_tileset() -> void:
 	_fringe_source_id = next_id
 	next_id += 1
 	_tileset.add_source(_make_fringe_source(), _fringe_source_id)
+	_water_surface_source_id = next_id
+	next_id += 1
+	_tileset.add_source(_make_water_surface_source(), _water_surface_source_id)
 
 
 # Per-block texture variants. Each solid cell picks one by position hash, so
@@ -589,6 +596,43 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = block_id * 9301 + variant * 6151 + 49297
+
+	# Liquids: a watery/molten base (the wave shader on _liquid_tilemap animates it).
+	if block_id == Blocks.WATER:
+		for y in range(S):
+			for x in range(S):
+				var t := float(y) / float(S - 1)
+				var c := base.lerp(_shade(base, -0.14), t)   # deepen toward the bottom
+				c.a = base.a                                  # keep it translucent (~0.55)
+				img.set_pixel(x, y, c)
+		for _i in range(rng.randi_range(3, 5)):               # bright caustic streaks
+			var ry := rng.randi_range(1, S - 2)
+			for x in range(S):
+				if (x + ry) % 3 == 0:
+					img.set_pixel(x, ry, _shade(img.get_pixel(x, ry), 0.16))
+		for _i in range(rng.randi_range(2, 3)):               # sparkle glints
+			img.set_pixel(rng.randi_range(0, S - 1), rng.randi_range(0, S - 1), Color(0.72, 0.86, 1.0, base.a))
+		return img
+	if block_id == Blocks.LAVA:
+		var lop := Color(base.r, base.g, base.b, 0.95)        # near-opaque molten rock
+		for y in range(S):
+			for x in range(S):
+				img.set_pixel(x, y, _shade(lop, rng.randf_range(-0.10, 0.06)))
+		for _i in range(rng.randi_range(3, 5)):               # dark cooled crust
+			var cx := rng.randi_range(1, S - 3)
+			var cy := rng.randi_range(1, S - 3)
+			for yy in range(cy, mini(cy + 2, S)):
+				for xx in range(cx, mini(cx + 2, S)):
+					img.set_pixel(xx, yy, _shade(lop, -0.30))
+		for _i in range(rng.randi_range(2, 4)):               # bright molten cracks
+			var lx := rng.randi_range(1, S - 2)
+			var ly := rng.randi_range(1, S - 2)
+			for _s in range(rng.randi_range(2, 4)):
+				if lx >= 0 and ly >= 0 and lx < S and ly < S:
+					img.set_pixel(lx, ly, Color(1.0, 0.85, 0.32, 0.95))
+				lx += rng.randi_range(-1, 1)
+				ly += rng.randi_range(0, 1)
+		return img
 
 	# Base fill: pure grain noise, no borders → seamless when tiled.
 	var grain := 0.05
@@ -1164,6 +1208,20 @@ func _build_tilemap() -> void:
 	_tilemap.add_layer(-1)            # layer 1 = edge overlay, drawn above the base
 	add_child(_tilemap)
 
+	# Liquids live on their own TileMap (sharing the same TileSet) so we can drive
+	# them with an animated wave shader. z just behind the solid blocks (z0) and in
+	# front of the wall backdrop (z-50): a submerged block still occludes the liquid,
+	# but the liquid shows the cave wall through its translucency.
+	_liquid_tilemap = TileMap.new()
+	_liquid_tilemap.tile_set = _tileset
+	_liquid_tilemap.name     = "LiquidTileMap"
+	_liquid_tilemap.z_index  = -1
+	_liquid_tilemap.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var wmat := ShaderMaterial.new()
+	wmat.shader = load("res://water.gdshader")
+	_liquid_tilemap.material = wmat
+	add_child(_liquid_tilemap)
+
 
 # ── Wall tileset / tilemap construction (Lever 2) ─────────────────────────────
 
@@ -1387,6 +1445,45 @@ func _make_fringe_image(variant: int) -> Image:
 	return img
 
 
+## Water-surface crest atlas: a wavy bright waterline drawn at the TOP of a water
+## cell that has air above. Variants shift the wave phase so a long shoreline
+## ripples instead of repeating one stamp. Transparent below the thin crest.
+func _make_water_surface_source() -> TileSetAtlasSource:
+	var S := Blocks.BLOCK_SIZE
+	var strip := Image.create(S * FRINGE_VARIANTS, S, false, Image.FORMAT_RGBA8)
+	var region := Rect2i(0, 0, S, S)
+	for v in range(FRINGE_VARIANTS):
+		strip.blit_rect(_make_water_surface_image(v), region, Vector2i(v * S, 0))
+	var src := TileSetAtlasSource.new()
+	src.texture             = ImageTexture.create_from_image(strip)
+	src.texture_region_size = Vector2i(S, S)
+	for v in range(FRINGE_VARIANTS):
+		src.create_tile(Vector2i(v, 0))
+	return src
+
+
+func _make_water_surface_image(variant: int) -> Image:
+	var S := Blocks.BLOCK_SIZE
+	var img := Image.create(S, S, false, Image.FORMAT_RGBA8)   # transparent base
+	var phase := float(variant) * 0.7
+	var crest := Color(0.82, 0.94, 1.0)      # bright foam
+	var body  := Color(0.40, 0.66, 0.98)     # lighter water just under the crest
+	for x in range(S):
+		var w := sin(float(x) * 0.85 + phase) + 0.5 * sin(float(x) * 1.9 - phase * 1.3)
+		var hh := clampi(1 + int(round(1.3 + 0.9 * w)), 1, 4)
+		for y in range(hh):
+			if y == 0:
+				img.set_pixel(x, y, Color(crest.r, crest.g, crest.b, 0.92))
+			else:
+				var a := clampf(0.55 - 0.12 * float(y), 0.12, 0.55)
+				img.set_pixel(x, y, Color(body.r, body.g, body.b, a))
+	var srng := RandomNumberGenerator.new()
+	srng.seed = 7331 + variant * 131
+	for _i in range(srng.randi_range(1, 2)):
+		img.set_pixel(srng.randi_range(0, S - 1), 0, Color(1, 1, 1, 0.95))
+	return img
+
+
 func _fringe_grass(img: Image, rng: RandomNumberGenerator, tall: bool) -> void:
 	var S := Blocks.BLOCK_SIZE
 	var grass := Blocks.get_color(Blocks.GRASS)
@@ -1509,6 +1606,11 @@ func _set_overlay(bx: int, by: int) -> void:
 			_tilemap.erase_cell(OVERLAY_LAYER, cell)
 		else:
 			_tilemap.set_cell(OVERLAY_LAYER, cell, _edge_source_id, Vector2i(mask & 15, mask >> 4))
+	elif here == Blocks.WATER and get_block(bx, by - 1) == Blocks.AIR:
+		# Top of a water body → a wavy bright waterline crest, so the surface reads
+		# as a rippling edge instead of a hard flat block top.
+		var vw: int = absi(bx * 2654435761) % FRINGE_VARIANTS
+		_tilemap.set_cell(OVERLAY_LAYER, cell, _water_surface_source_id, Vector2i(vw, 0))
 	elif here == Blocks.AIR and get_block(bx, by + 1) == Blocks.GRASS:
 		var v: int = absi(bx * 2654435761) % FRINGE_VARIANTS
 		_tilemap.set_cell(OVERLAY_LAYER, cell, _fringe_source_id, Vector2i(v, 0))
@@ -1678,6 +1780,7 @@ func reload_with_changes(new_changes: Dictionary) -> void:
 	_data.clear()
 	_loaded.clear()
 	_tilemap.clear()
+	_liquid_tilemap.clear()
 	_wall_tilemap.clear()
 
 
@@ -1689,6 +1792,7 @@ func _unpaint_chunk(cp: Vector2i) -> void:
 			var cell := Vector2i(base_bx + local_x, base_by + local_y)
 			_tilemap.erase_cell(0, cell)
 			_tilemap.erase_cell(OVERLAY_LAYER, cell)
+			_liquid_tilemap.erase_cell(0, cell)
 			_wall_tilemap.erase_cell(0, cell)
 			_free_crystal_light(cell)
 			_free_lava_light(cell)
@@ -1728,10 +1832,17 @@ func _set_tile(bx: int, by: int, block_id: int) -> void:
 			_spawn_block_light(cell, block_id)
 	else:
 		_free_block_light(cell)
+	# Liquids paint to the shader-driven liquid tilemap; everything else to the base.
+	if block_id == Blocks.WATER or block_id == Blocks.LAVA:
+		_tilemap.erase_cell(0, cell)
+		var vl: int = (absi(bx * 73856093) ^ absi(by * 19349663)) % VARIANTS
+		_liquid_tilemap.set_cell(0, cell, _source_ids[block_id], Vector2i(vl, 0))
+		return
+	_liquid_tilemap.erase_cell(0, cell)
 	if block_id == Blocks.AIR:
 		_tilemap.erase_cell(0, cell)
 	elif _source_ids.has(block_id):
-		var v: int = (abs(bx * 73856093) ^ abs(by * 19349663)) % VARIANTS
+		var v: int = (absi(bx * 73856093) ^ absi(by * 19349663)) % VARIANTS
 		_tilemap.set_cell(0, cell, _source_ids[block_id], Vector2i(v, 0))
 	else:
 		_tilemap.erase_cell(0, cell)

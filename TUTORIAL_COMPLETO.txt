@@ -1,0 +1,587 @@
+================================================================================
+                    O ECO DE CORE-9  —  TUTORIAL COMPLETO
+              Guia de tudo o que dá para fazer no jogo (PT-BR)
+================================================================================
+
+Bem-vindo, colono. Sua nave de sucata caiu na crosta de CORE-9, uma antiga
+colonia mineradora da Aethel Corp. Eles cavaram fundo demais atras do AETHERIUM
+(um minerio senciente) e acordaram a CORRUPCAO PRIMAL. A unica saida e o
+ELEVADOR DE MASSA, no nucleo do planeta, selado por tres travas guardadas por
+chefes infectados. Cave, sobreviva, derrote os chefes e decida o destino de
+Core-9.
+
+Este arquivo cobre TUDO: controles, mineracao, construcao, crafting (todas as
+receitas), combate, armaduras, vida/mana, perigos, biomas, inimigos, chefes,
+NPCs, animais, eventos, montarias, historia e um roteiro recomendado.
+
+
+--------------------------------------------------------------------------------
+INDICE
+--------------------------------------------------------------------------------
+  1. Controles (tabela completa)
+  2. Primeiros passos (os 10 primeiros minutos)
+  3. Mineracao e ferramentas
+  4. Construcao (colocar blocos)
+  5. Arvores: cortar, plantar e cultivar
+  6. Crafting: como funciona + estacoes
+  7. RECEITAS COMPLETAS (por estacao)
+  8. Combate: armas corpo-a-corpo, a distancia e magia
+  9. Armaduras, acessorios e equipamento
+ 10. Vida, mana, buffs e consumiveis
+ 11. Perigos do ambiente (lava, agua, sufocamento)
+ 12. Iluminacao e o subsolo (profundidade, zonas, minerios)
+ 13. Biomas
+ 14. Inimigos
+ 15. Chefes (bosses) e o Modo Dificil
+ 16. NPCs e a loja
+ 17. Animais
+ 18. Eventos de mundo (meteoro, chuva, estrelas)
+ 19. Baus e armazenamento
+ 20. Montarias, Gancho, Espelho de Retorno e Mapa
+ 21. Historia, objetivos e finais
+ 22. Roteiro recomendado (do inicio ao fim)
+
+
+================================================================================
+ 1. CONTROLES
+================================================================================
+Movimento e acoes:
+
+   A  /  Seta Esquerda ....... andar para a esquerda
+   D  /  Seta Direita ........ andar para a direita
+   ESPACO / W / Seta Cima .... pular (segurar = pulo mais alto; soltar cedo
+                               corta a subida). NAO ha pulo duplo.
+   SHIFT (esquerdo) .......... DASH (avanco rapido com invencibilidade breve)
+   Botao ESQUERDO do mouse ... minerar / atacar (se a arma estiver na mao)
+   Botao DIREITO do mouse .... colocar o bloco/objeto selecionado
+   E ......................... abrir/fechar o INVENTARIO
+   Q ......................... USAR o item selecionado (pocao, comida, cristal,
+                               espelho, item de invocacao de chefe)
+   F ......................... INTERAGIR (falar com NPC, abrir bau, usar estacao)
+   T ......................... DROPAR (jogar no chao) 1 do item selecionado
+   R ......................... lancar o GANCHO DE ESCALADA (precisa ter o item)
+   G ......................... montar / desmontar a MONTARIA
+   M ......................... abrir o MAPA
+
+Hotbar (barra de itens, 10 slots):
+   Teclas 1 a 9 .............. selecionam os slots 1 a 9
+   Tecla 0 ................... seleciona o 10o slot
+   Roda do mouse ............. rola a selecao da hotbar para os lados
+
+Dica: o cursor do mouse define ONDE voce minera, coloca blocos, mira flechas
+e lanca o gancho. Mantenha o mouse sobre o alvo.
+
+
+================================================================================
+ 2. PRIMEIROS PASSOS (os 10 primeiros minutos)
+================================================================================
+Voce ja comeca equipado: PICARETA INICIAL, MACHADO INICIAL, ESPADA DE PEDRA,
+10 TOCHAS e 20 de TERRA na hotbar.
+
+  1) Corte arvores: mire no tronco e segure o botao esquerdo. Cortar UM tronco
+     derruba a arvore inteira e solta MADEIRA (+ as vezes uma BOLOTA).
+  2) Junte MADEIRA e PEDRA (minere a pedra cinza do chao).
+  3) Crie TABUAS (E para abrir o inventario -> aba de crafting): 1 Madeira = 4
+     Tabuas. Com 10 Tabuas crie uma BANCADA DE TRABALHO e coloque-a no chao.
+  4) Fique perto da Bancada para desbloquear receitas melhores (machado, arco,
+     fornalha, primeiras armaduras...).
+  5) Use suas TOCHAS iniciais para enxergar e crie mais (1 Carvao + 1 Terra):
+     o subsolo e MUITO escuro.
+  6) Antes de anoitecer, construa um abrigo simples (paredes de bloco + porta)
+     ou desca para minerar. A NOITE aparecem slimes e zumbis.
+
+Objetivo de longo prazo: minerar cada vez mais fundo, melhorar equipamento,
+derrotar os chefes e chegar ao nucleo. Veja a secao 22 (Roteiro).
+
+
+================================================================================
+ 3. MINERACAO E FERRAMENTAS
+================================================================================
+- Segure o BOTAO ESQUERDO mirando num bloco ao seu ALCANCE (~5 blocos).
+- A PICARETA quebra terra, pedra e minerios. O MACHADO e melhor para madeira.
+  Usar a ferramenta errada deixa a quebra ~2,5x mais lenta.
+- TIERS de picareta (cada minerio exige um tier minimo):
+     0 Inicial  ->  1 Cobre  ->  2 Ferro / Prata  ->  3 Ouro
+     ->  4 Mithril  ->  5 Adamantita
+  Se sua picareta for de tier abaixo do exigido, o bloco NAO quebra.
+- Velocidade de mineracao por ferramenta (maior = mais rapido):
+     Inicial 1.0 | Cobre 1.6 | Ferro 2.2 | Prata 2.6 | Ouro 3.0 |
+     Mithril 3.6 | Adamantita 4.2
+- SEM ferramenta (maos): muito lento e so quebra os blocos mais moles.
+- Quanto mais duro o bloco, mais tempo leva. Picareta melhor = mineracao rapida.
+
+Onde achar cada minerio: veja a secao 12 (profundidade).
+
+
+================================================================================
+ 4. CONSTRUCAO (COLOCAR BLOCOS)
+================================================================================
+- Selecione um bloco na hotbar e clique com o BOTAO DIREITO no espaco vazio
+  (so da para colocar em AR, ~5 blocos de alcance).
+- Voce NAO consegue colocar um bloco solido em cima do proprio corpo.
+- TOCHAS e FOGUEIRAS sao decorativas (nao bloqueiam passagem) e dao LUZ.
+- MUDAS (bolota) so podem ser plantadas em grama ou neve.
+- Casas para NPCs precisam ser FECHADAS, ter LUZ e MOBILIA (veja secao 16).
+
+
+================================================================================
+ 5. ARVORES: CORTAR, PLANTAR E CULTIVAR
+================================================================================
+- Os troncos NAO sao solidos: voce atravessa eles, igual em Terraria.
+- Cortar a base (ou qualquer tronco) DERRUBA a arvore toda e solta MADEIRA
+  (proporcional ao tamanho) e ~70% de chance de uma BOLOTA.
+- Plante a BOLOTA em grama/neve (botao direito) para criar uma MUDA.
+- A MUDA cresce sozinha com o tempo ate virar arvore adulta (madeira renovavel).
+- Estilos por bioma: floresta densa, selva alta com vinhas, pinheiros na neve,
+  arvores torcidas (folhagem corrompida) na Zona Corrompida.
+
+
+================================================================================
+ 6. CRAFTING: COMO FUNCIONA
+================================================================================
+- Abra o inventario (E). As receitas aparecem na lista de crafting.
+- Cada receita pede uma ESTACAO (ou nenhuma). As estacoes sao:
+     (nenhuma) "A mao"  |  BANCADA DE TRABALHO  |  FORNALHA  |  BIGORNA  |
+     MESA DE ALQUIMIA
+- Para craftar algo de uma estacao, fique PERTO dela (~4 blocos).
+- REGRA IMPORTANTE: depois que voce desbloqueia uma estacao (ja ficou perto
+  dela uma vez), as receitas dela podem ser feitas DE QUALQUER LUGAR do mapa.
+  Receita de estacao ainda nao descoberta aparece com um cadeado.
+- Cadeia de construcao das estacoes:
+     A mao  -> Bancada (10 Tabuas) e Bau (8 Tabuas)
+     Bancada -> Fornalha e Mesa de Alquimia
+     Fornalha -> Bigorna
+- Minerios viram BARRAS na FORNALHA (3 minerios = 1 barra). Muitas receitas
+  avancadas pedem barras, nao o minerio cru.
+
+
+================================================================================
+ 7. RECEITAS COMPLETAS (por estacao)
+================================================================================
+Formato:  RESULTADO (xQuantidade) = ingrediente xN + ingrediente xN
+
+----- A MAO (sem estacao) ------------------------------------------------------
+  Tocha (x1) ................. = Carvao x1 + Terra x1
+  Tabua (x4) ................. = Madeira x1
+  Bancada de Trabalho (x1) ... = Tabua x10
+  Bau (x1) ................... = Tabua x8
+  Carrinho de Tronco (x1) .... = Madeira x8        (montaria)
+  Erva Verde (x1) ............ = Folhas x3
+  Cogumelo (x1) .............. = Terra x4 + Carvao x1
+
+----- BANCADA DE TRABALHO ------------------------------------------------------
+  Machado Inicial (x1) ....... = Madeira x8 + Pedra x3
+  Fornalha (x1) .............. = Pedra x20 + Carvao x5 + Tabua x4
+  Picareta de Cobre (x1) ..... = Cobre x12 + Pedra x5
+  Espada de Cobre (x1) ....... = Cobre x10 + Pedra x3
+  Machado de Cobre (x1) ...... = Cobre x10 + Pedra x3
+  Elmo de Cobre (x1) ......... = Cobre x10
+  Peitoral de Cobre (x1) ..... = Cobre x15
+  Grevas de Cobre (x1) ....... = Cobre x12
+  Lamina de Osso (x1) ........ = Fragmento Fossil x12 + Madeira x8
+  Elmo Primal (x1) ........... = Fragmento Fossil x8
+  Peitoral Primal (x1) ....... = Fragmento Fossil x14   (+15 de vida maxima)
+  Grevas Primais (x1) ........ = Fragmento Fossil x10
+  Arco de Caca (x1) .......... = Madeira x14 + Tabua x6 + Fio Eletrico x2
+  Flecha de Madeira (x5) ..... = Madeira x1
+  Flecha Emplumada (x5) ...... = Pena x1 + Madeira x1
+  Fogueira (x1) .............. = Madeira x8 + Tocha x3
+  Varinha de Faisca (x1) ..... = Madeira x8 + Fragmento de Cristal x1 + Carvao x3
+  Pocao de Vida (x1) ......... = Fragmento de Cristal x1 + Carvao x3
+  Bateria Velha (x1) ......... = Cobre x10 + Carvao x5 + Fio Eletrico x3  (invoca chefe)
+  Mesa de Alquimia (x1) ...... = Tabua x20 + Fragmento de Cristal x3 + Carvao x5
+  Sela de Slime (x1) ......... = Tabua x15 + Carvao x5   (montaria)
+  Cristal de Mana (x1) ....... = Estrela Cadente x5
+
+----- FORNALHA -----------------------------------------------------------------
+  Bigorna (x1) ............... = Ferro x10 + Pedra x5
+  Picareta de Ferro (x1) ..... = Ferro x15 + Cobre x5
+  Espada de Ferro (x1) ....... = Ferro x12 + Cobre x3
+  Machado de Ferro (x1) ...... = Ferro x10 + Cobre x3
+  Elmo de Ferro (x1) ......... = Ferro x12
+  Peitoral de Ferro (x1) ..... = Ferro x18
+  Grevas de Ferro (x1) ....... = Ferro x15
+  Flecha de Ferro (x5) ....... = Barra de Ferro x1 + Madeira x1
+  Bala (x10) ................. = Barra de Ferro x1
+  Carne Assada (x1) .......... = Carne Crua x1
+  Barra de Cobre (x1) ........ = Cobre x3
+  Barra de Ferro (x1) ........ = Ferro x3
+  Barra de Prata (x1) ........ = Prata x3
+  Barra de Ouro (x1) ......... = Ouro x3
+  Barra de Mithril (x1) ...... = Mithril x3
+  Barra de Adamantita (x1) ... = Adamantita x3
+
+----- BIGORNA ------------------------------------------------------------------
+  Picareta de Prata (x1) ..... = Barra de Prata x5 + Ferro x3
+  Espada de Prata (x1) ....... = Barra de Prata x4 + Ferro x2
+  Picareta de Ouro (x1) ...... = Ouro x18 + Ferro x8
+  Espada de Ouro (x1) ........ = Ouro x15 + Ferro x5
+  Elmo de Ouro (x1) .......... = Ouro x15 + Ferro x5
+  Peitoral de Ouro (x1) ...... = Ouro x22 + Ferro x8
+  Grevas de Ouro (x1) ........ = Ouro x18 + Ferro x6
+  Arco de Ferro (x1) ......... = Barra de Ferro x6 + Madeira x8
+  Mosquete (x1) .............. = Barra de Ferro x10 + Fio Eletrico x3
+  Espada de Plasma (x1) ...... = Pedra Infernal x15 + Ferro Avancado x8 + Fragmento de Cristal x5
+  Cajado de Energia (x1) ..... = Ouro x10 + Fragmento de Cristal x4 + Ferro Avancado x3
+  Cajado de Gelo (x1) ........ = Ouro x8 + Fragmento de Cristal x5 + Barra de Prata x4
+  Escudo de Ferro (x1) ....... = Barra de Ferro x8           (acessorio)
+  Bracelete Arcano (x1) ...... = Ouro x6 + Fragmento de Cristal x3   (acessorio)
+  Trevo da Sorte (x1) ........ = Ouro x8 + Fragmento de Cristal x2   (acessorio)
+  Tornozeleira da Nuvem (x1) . = Barra de Prata x4 + Estrela Cadente x3  (acessorio)
+  Amuleto da Vitalidade (x1) . = Ouro x10 + Fragmento de Cristal x3   (acessorio)
+  Totem Primal (x1) .......... = Fragmento Fossil x15 + Barra de Ferro x4 + Fragmento de Cristal x2
+  Nucleo de Aetherium (x1) ... = Aetherium Bruto x12 + Fragmento de Cristal x4  (acessorio)
+  Emblema do Mundo (x1) ...... = Essencia do Mundo x3 + Barra de Adamantita x6  (acessorio)
+  Gancho de Escalada (x1) .... = Ferro x12
+  Espelho de Retorno (x1) .... = Barra de Ferro x5 + Fragmento de Cristal x3
+  Asa de Morcego (x1) ........ = Ferro x10 + Fragmento de Cristal x2   (montaria)
+  Sela do Golem (x1) ......... = Ouro x12 + Fragmento de Latao x3 + Ferro Avancado x2  (montaria)
+  Coracao Mecanico (x1) ...... = Ferro x15 + Ouro x10 + Ferro Avancado x3   (invoca chefe)
+  Invocador Profundo (x1) .... = Obsidiana x20 + Pedra Infernal x10 + Fragmento de Latao x5 + Fragmento de Cristal x3  (invoca chefe)
+  Idolo de Carne (x1) ........ = Pedra Infernal x25 + Obsidiana x15 + Alma Demoniaca x5 + Fragmento de Cristal x5  (invoca chefe)
+  -- Hardmode (so depois de derrotar o Devorador de Mundos): --
+  Picareta de Mithril (x1) ... = Barra de Mithril x8 + Ouro x4
+  Espada de Mithril (x1) ..... = Barra de Mithril x7
+  Cajado de Mithril (x1) ..... = Barra de Mithril x6 + Fragmento de Cristal x6
+  Elmo de Mithril (x1) ....... = Barra de Mithril x12
+  Peitoral de Mithril (x1) ... = Barra de Mithril x18
+  Grevas de Mithril (x1) ..... = Barra de Mithril x15
+  Picareta de Adamantita (x1)  = Barra de Adamantita x10 + Barra de Mithril x4
+  Espada de Adamantita (x1) .. = Barra de Adamantita x9 + Alma Demoniaca x3
+  Repetidor de Adamantita (x1) = Barra de Adamantita x8 + Alma Demoniaca x2
+  Elmo de Adamantita (x1) .... = Barra de Adamantita x14 + Alma Demoniaca x2
+  Peitoral de Adamantita (x1)  = Barra de Adamantita x20 + Alma Demoniaca x3
+  Grevas de Adamantita (x1) .. = Barra de Adamantita x16 + Alma Demoniaca x2
+
+----- MESA DE ALQUIMIA (pocoes de buff) ---------------------------------------
+  Elixir Veloz (x1) .......... = Erva Verde x3 + Cogumelo x1
+  Elixir de Escudo (x1) ...... = Erva Azul x3 + Pedra x5
+  Elixir do Minerador (x1) ... = Erva Vermelha x2 + Carvao x3
+  Elixir de Cura (x1) ........ = Erva Verde x2 + Erva Vermelha x1 + Fragmento de Cristal x1
+  Pocao de Arquearia (x1) .... = Erva Verde x2 + Madeira x5
+  Pocao de Magia (x1) ........ = Erva Azul x2 + Fragmento de Cristal x1
+  Pocao Pele de Ferro (x1) ... = Erva Azul x2 + Ferro x3
+  Pocao Vital (x1) ........... = Erva Vermelha x3 + Cogumelo x2 + Fragmento de Cristal x1
+
+
+================================================================================
+ 8. COMBATE: ARMAS
+================================================================================
+Selecione a arma na hotbar. Com uma arma na mao, o BOTAO ESQUERDO ataca.
+
+CORPO-A-CORPO (espadas): alcance curto (~2 blocos), precisa de LINHA DE VISAO
+livre (nao acerta atraves de paredes). Chance de critico base ~14% (dano x1.8).
+  Progressao de dano:
+    Espada de Pedra 15  -> Cobre 22  -> Lamina de Osso 26  -> Ferro 32
+    -> Prata 37  -> Ouro 42  -> Mithril 48  -> Plasma 55  -> Adamantita 62
+  (espadas melhores tambem atacam mais rapido)
+
+A DISTANCIA (arcos/armas de fogo): precisam de MUNICAO no inventario; sem
+municao aparece "Sem municao!". Mira no cursor.
+  - Arcos usam FLECHAS (Madeira, Ferro, Emplumada). Ex.: Arco de Caca, Arco de Ferro.
+  - Armas de fogo usam BALAS. Ex.: Mosquete, Repetidor de Adamantita.
+
+MAGIA (varinhas/cajados): gastam MANA; sem mana aparece "Mana insuficiente!".
+  - Varinha de Faisca (20 dano / 4 mana)
+  - Cajado de Energia (30 / 6)
+  - Cajado de Gelo (42 / 9)
+  - Cajado de Mithril (hardmode)
+
+MOBILIDADE EM COMBATE: o DASH (Shift) tem invencibilidade breve — use para
+atravessar projeteis e ataques telegrafados dos chefes.
+
+
+================================================================================
+ 9. ARMADURAS, ACESSORIOS E EQUIPAMENTO
+================================================================================
+6 SLOTS de equipamento: Cabeca, Peito, Pernas + 3 de ACESSORIO.
+Equipar: tenha a peca no inventario e equipe (troca com a peca antiga).
+A cor da armadura tinge o boneco — o visual muda conforme o que voce veste.
+A DEFESA reduz o dano sofrido (dano final = dano - defesa/2, minimo 1).
+
+Conjuntos (defesa por peca; somatorio do conjunto):
+  Cobre ........ Elmo 2 / Peitoral 3 / Grevas 2            (total 7)
+  Primal/Osso .. Elmo 2 / Peitoral 3 (+15 vida) / Grevas 2 (total 7)
+  Ferro ........ Elmo 4 (+min.) / Peitoral 5 / Grevas 3 (+mov.)   (total 12)
+  Ouro ......... Elmo 6 (+min.) / Peitoral 8 (+20 vida) / Grevas 5 (+mov.) (total 19)
+  Mithril ...... Elmo 8 / Peitoral 11 (+30 vida) / Grevas 7       (total 26)  [hardmode]
+  Adamantita ... Elmo 11 (+crit) / Peitoral 15 (+45 vida) / Grevas 10 (+mov.) (total 36) [hardmode]
+  (Obs.: os bonus sao por PECA e se somam; nao ha bonus extra de "set completo".)
+
+Acessorios (efeitos):
+  Botas de Vento ............. +velocidade
+  Amuleto do Minerador ....... +mineracao
+  Escudo de Ferro ............ +4 defesa
+  Bracelete Arcano ........... +20 mana, +regen de mana
+  Trevo da Sorte ............. +10% critico
+  Tornozeleira da Nuvem ...... +pulo, +um pouco de velocidade
+  Amuleto da Vitalidade ...... +25 vida maxima, +regen de vida
+  Totem Primal ............... +5 defesa, +20 vida, +regen
+  Nucleo de Aetherium ........ +30 mana, +regen de mana, +critico
+  Emblema do Mundo ........... +4 def, +crit, +mov, +20 vida (acessorio "top")
+
+
+================================================================================
+10. VIDA, MANA, BUFFS E CONSUMIVEIS
+================================================================================
+VIDA: comeca em 100. Sobe +8 por nivel, mais bonus de equipamento.
+  - CRISTAL DE VIDA: use (Q) para +20 de vida maxima PERMANENTE (ate 400).
+  - Voce so regenera vida sozinho com acessorios de regen ou perto de uma
+    FOGUEIRA (buff "fogo aconchegante" num raio de ~8 blocos).
+MANA: comeca em 20 (ate 200). Regenera sozinha (mais rapido parado).
+  - CRISTAL DE MANA: use (Q) para +20 de mana maxima PERMANENTE.
+NIVEL: matar inimigos da XP; subir de nivel cura tudo, da +8 de vida maxima,
+  +1 de dano e +1 de defesa a cada 2 niveis.
+MORTE: ao perder toda a vida voce renasce no ponto inicial; todos os buffs
+  ativos sao perdidos.
+
+Consumiveis (use com Q):
+  Pocao de Vida ....... cura 50
+  Carne Crua .......... cura 15
+  Carne Assada ........ cura 40 (asse a carne na Fornalha)
+  Elixires/Pocoes ..... aplicam buffs temporarios (veloz, escudo, minerador,
+                        cura, arquearia, magia, pele de ferro, vital)
+  (Nao cura se a vida ja estiver cheia.)
+
+
+================================================================================
+11. PERIGOS DO AMBIENTE
+================================================================================
+- LAVA: queima! Toma dano de fogo continuo (~7% da vida a cada 0,45s) e o buff
+  de queimadura persiste por um tempo mesmo depois de sair. Ignora invencibilidade.
+- AGUA / AFOGAMENTO: voce aguenta ~9s submerso (OXIGENIO). Sem ar, toma dano a
+  cada segundo (~8% da vida). Segure o pulo para nadar para cima; ha CORRENTE
+  que empurra de leve para os lados. Itens jogados boiam.
+- SUFOCAMENTO (AREIA): se um bloco solido entupir a celula da sua cabeca (areia
+  caindo em cima em lugar apertado), toma dano a cada 0,7s. Cave para sair.
+- QUEDA: nao ha dano de queda. Quedas muito altas so sacodem a camera.
+- OBSIDIANA: forma-se onde AGUA encosta em LAVA — util e seguro para atravessar.
+
+
+================================================================================
+12. ILUMINACAO E O SUBSOLO
+================================================================================
+- O subsolo e MUITO escuro. Leve TOCHAS e va colocando nas paredes (botao
+  direito) para enxergar. Cristais brilhantes e lava tambem iluminam.
+- O HUD mostra "Prof: N blocos" e o nome da zona atual.
+- ZONAS por profundidade (nomes que aparecem no HUD, do raso ao fundo):
+     Superficie de Ferro  ->  Cavernas de Ferro  ->  Jardins de Silicio
+     ->  Camaras de Carne  ->  O Abismo Senciente
+  No fundo de tudo fica a regiao tematica do INFERNO (Pedra Infernal, demonios
+  de fogo) — nao e um nome de zona separado no HUD; ainda aparece "O Abismo
+  Senciente".
+- MINERIOS por profundidade (cave mais fundo para os melhores):
+     Carvao .... raso
+     Cobre ..... raso/medio
+     Ferro ..... medio
+     Prata ..... medio/fundo
+     Ouro ...... fundo
+     Aetherium . cavernas profundas (cristais ciano)
+     Mithril / Adamantita . SO no Modo Dificil (apos o ultimo chefe)
+- TUNEIS: o mundo tem corredores sinuosos conectados (sistema de cavernas) alem
+  de bolsoes; explore-os para achar baus, fosseis, cristais e minerios.
+- INFERNO (fundo do mundo): Pedra Infernal (hellstone), demonios de fogo e
+  sentinelas. E onde se invoca o chefe final.
+
+
+================================================================================
+13. BIOMAS
+================================================================================
+A temperatura muda conforme voce anda para os lados (frio <-> quente). Andando
+o suficiente para a esquerda OU direita voce passa por todos. Sao 6:
+
+  PLANICIE .......... grama e terra, poucas arvores. Inicio tranquilo.
+  FLORESTA .......... arvores densas (muita madeira), grama/terra.
+  DESERTO ........... areia na superficie e raso; SEM arvores. Cuidado com areia
+                      caindo (sufocamento em buracos estreitos).
+  NEVE / TUNDRA ..... neve sobre terra congelada; pinheiros esparsos. Meteoros
+                      aqui viram OBSIDIANA (em vez de pedra infernal).
+  SELVA ............. vegetacao densa e alta, vinhas penduradas, grama de selva.
+  ZONA CORROMPIDA ... solo violeta e pedra de carne; arvores torcidas. E a
+                      "cicatriz" da Corrupcao na superficie; mais perigosa.
+
+
+================================================================================
+14. INIMIGOS
+================================================================================
+Formato: vida / dano / comportamento — onde aparece.
+
+  Slime .............. 30 / 8  / pula em sua direcao  — superficie, A NOITE
+  Zumbi .............. 45 / 12 / andarilho            — superficie, A NOITE
+  Morcego ............ 18 / 6  / voa direto em voce    — subsolo, qualquer hora
+  Aranha de Cristal .. 35 / 9  / deixa voce LENTO; nao queima de dia — superficie/cavernas
+  Saqueador c/ Elmo .. 64 / 14 / o elmo o protege do sol (anda de dia) — superficie
+  Infiltrador Ciber .. 50 / 11 / humanoide            — cavernas (e superficie no hardmode)
+  Conjurador ......... 40 / 10 / ATIRA projeteis e mantem distancia — cavernas
+  Demonio de Fogo .... 70 / 16 / voa e queima          — Inferno
+  Sentinela de Sucata  120 / 20 / tanque lento; guarda cofres — Inferno/cofres
+
+Regras:
+- A superficie so e perigosa A NOITE. A ameaca cresce da meia-noite (ate ~8
+  inimigos). Ao AMANHECER, os monstros noturnos PEGAM FOGO e somem.
+- De DIA so rondam os que "nao queimam" (Aranha de Cristal, Saqueador c/ Elmo).
+- Inimigos somem se voce se afastar muito (~46 blocos).
+- Em cofres selados, ao chegar perto, 2 Sentinelas de Sucata DESPERTAM.
+- No MODO DIFICIL os inimigos ficam bem mais fortes (~+80% de vida, ~+45% de
+  dano, ~+12% de velocidade) e ganham um tom avermelhado.
+
+
+================================================================================
+15. CHEFES (BOSSES) E O MODO DIFICIL
+================================================================================
+Cada chefe e INVOCADO usando (Q) um item especial que voce CRAFTA. Os ataques
+tem "wind-up" telegrafado — observe e use o DASH para desviar. Cada chefe muda
+de comportamento aos 66% e 33% de vida (fases).
+
+  VIGILANTE ENFERRUJADO (probe) — invocado com BATERIA VELHA
+     400 vida, voador. Investida + leque de lasers; rajada radial na fase 2.
+     Dropa: moedas, Ferro Avancado, Tabuleta Antiga.
+
+  MAE-PLACA (golem) — invocado com CORACAO MECANICO
+     800 vida, terrestre. Baque no chao com onda de choque + brasas em leque.
+     Dropa: moedas, Fragmento de Latao, Ouro, Tabuleta Antiga.
+
+  DIRETOR INFECTADO (eye) — invocado com INVOCADOR PROFUNDO
+     1200 vida, voador. Rajadas em anel, mergulho e invoca lacaios (morcegos).
+     Dropa: muitas moedas, Artefato de Luz.
+
+  DEVORADOR DE MUNDOS (flesh wall) — invocado com IDOLO DE CARNE
+     2400 vida, voador. SO pode ser invocado FUNDO no Inferno. Cuspe em arco,
+     feixes em cruz/anel, invoca demonios de fogo.
+     >>> Ao morrer, ATIVA O MODO DIFICIL <<< ("O mundo desperta...").
+     Dropa: muitas moedas, Alma Demoniaca, Essencia do Mundo, Pedra Infernal.
+
+MODO DIFICIL: libera os minerios MITHRIL e ADAMANTITA, deixa todos os inimigos
+mais fortes e abre as melhores receitas (armaduras/armas de fim de jogo).
+
+
+================================================================================
+16. NPCs E A LOJA
+================================================================================
+NPCs sao aliados que se mudam para perto do seu spawn quando voce cumpre certas
+condicoes. Cada um CONSTROI a propria casa tematica (paredes, luz, mobilia,
+porta) automaticamente ao chegar.
+
+  GUIA ............... ja vem no inicio; da dicas conforme seu progresso.
+  MERCADOR ........... chega com >= 50 moedas. Vende tochas, pocoes, ervas, madeira.
+  ENGENHEIRA ......... chega com ~80 blocos minerados OU 1o chefe. Vende picaretas,
+                       arco, e materiais (bancada/fornalha/fio).
+  ENFERMEIRA ......... chega apos o 1o chefe (ou vida-base > 100). CURA por moedas.
+  TRAFICANTE DE ARMAS  chega se voce tiver arco/municao. Vende municao, mosquete,
+                       arco de ferro.
+  MAGO ............... chega no hardmode (ou 2 chefes). Vende varinhas, cajado de
+                       gelo, pocoes/cristais de mana.
+
+Como negociar: aperte F perto do NPC para abrir o cartao de dialogo. Botoes:
+  CONVERSAR (nova fala) | NEGOCIAR (abre a loja; vira "Fechar Loja") | SAIR
+Na loja ha abas COMPRAR e VENDER. A ENFERMEIRA tem o botao CURAR (custo cresce
+conforme a vida que falta).
+REPUTACAO: comeca em 50. Subindo a reputacao (>=76) voce ganha ~25% de desconto.
+
+
+================================================================================
+17. ANIMAIS
+================================================================================
+Fauna passiva da superficie. Nunca atacam; vagueiam e FOGEM quando voce chega
+perto ou bate neles. Cace para conseguir recursos:
+
+  OVELHA ... 18 vida, terrestre. Dropa CARNE (1-2) + LA (1-3).
+  PASSARO .. 10 vida, voa. Dropa PENA (1-3, vira flechas) + as vezes carne.
+
+(Maximo de 5 vivos por perto; ovelhas sao comuns, passaros mais raros.)
+La e usada em receitas; pena vira FLECHA EMPLUMADA; carne vira comida (asse na
+Fornalha para curar mais).
+
+
+================================================================================
+18. EVENTOS DE MUNDO
+================================================================================
+  METEORO ............ de tempos em tempos cai perto de voce; abre uma cratera
+                       preenchida com Pedra Infernal (ou Obsidiana na tundra) e
+                       solta hellstone/cinzas. NAO destroi suas construcoes.
+                       Causa 25 de dano se voce estiver no ponto de impacto.
+  HORDA NOTURNA ...... ao anoitecer, as vezes surge um grupo extra de slimes/zumbis.
+  ESTRELAS CADENTES .. caem 5 por noite; pegue a ESTRELA CADENTE no chao (usada
+                       para craftar Cristal de Mana e alguns acessorios).
+  CHUVA / RELAMPAGOS . o clima alterna periodos secos e de chuva; durante a chuva
+                       podem cair relampagos perto da superficie.
+
+
+================================================================================
+19. BAUS E ARMAZENAMENTO
+================================================================================
+- Crie um BAU (8 Tabuas, a mao) e coloque no chao. Aperte F perto dele para abrir.
+- 20 espacos por bau. Clique num item para mover a pilha inteira entre o bau e o
+  inventario. SHIFT + clique move METADE da pilha.
+- O conteudo do bau e salvo no jogo. Se voce quebrar um bau cheio, os itens caem
+  no chao.
+
+
+================================================================================
+20. MONTARIAS, GANCHO, ESPELHO E MAPA
+================================================================================
+MONTARIAS (tecla G para montar/desmontar): cada uma da uma vantagem.
+  Carrinho de Tronco . veloz no chao
+  Sela de Slime ...... saltos altos / amortece quedas
+  Asa de Morcego ..... voo / planar
+  Sela do Golem ...... resistente e forte
+GANCHO DE ESCALADA (tecla R): mire e lance (alcance ~18 blocos). Ele te puxa
+  ate o ponto e voce fica pendurado (use A/D para balancar). ESPACO solta com um
+  pulinho; soltar R desprende. Otimo para subir paredes e atravessar abismos.
+ESPELHO DE RETORNO (use com Q): teleporta voce de volta ao ponto inicial. NAO e
+  consumido — pode reusar sempre. Essencial para voltar rapido depois de minerar.
+MAPA (tecla M): abre o mapa do mundo explorado.
+
+
+================================================================================
+21. HISTORIA, OBJETIVOS E FINAIS
+================================================================================
+PREMISSA: Core-9 era uma colonia da Aethel Corp que minerava AETHERIUM, um
+minerio senciente. Cavaram fundo demais e acordaram a CORRUPCAO PRIMAL, uma
+infeccao biomecanica que dominou as maquinas e os colonos. Voce caiu aqui e
+precisa chegar ao ELEVADOR DE MASSA, no nucleo, selado por tres travas.
+
+SAM (Sistema de Assistencia Modular): uma IA companheira danificada que te guia
+por transmissoes. (No momento, boa parte da historia e conduzida pelo GUIA e por
+cartoes de narrativa que aparecem conforme voce progride.)
+
+3 ATOS (ligados a profundidade):
+  ATO I — A Superficie de Ferro (0 a -300 m)
+     Fale com o Guia -> junte 12 Sucata de Ferro + 4 Aetherium Bruto ->
+     derrote o VIGILANTE ENFERRUJADO.
+  ATO II — Os Jardins de Silicio (-300 a -800 m)
+     Desca a -300 m -> ache 3 TERMINAIS DE DADOS -> derrote a MAE-PLACA.
+  ATO III — O Abismo Senciente (-800 a -1500 m)
+     Desca a -800 m -> colete 5 AETHERIUM PURO (forja a "chave viva") ->
+     derrote o DIRETOR INFECTADO -> escolha final no Elevador.
+
+FINAL (escolha no Elevador de Massa):
+  FUGA ........ ativa o elevador e escapa, mas destroi o nucleo vivo de Core-9.
+  SACRIFICIO .. funde-se ao nucleo com SAM, cura a infeccao e vira guardiao eterno.
+
+O jogo salva seu progresso (atos, chefes, NPCs, baus, profundidade, reputacao e
+o estado de Modo Dificil).
+
+
+================================================================================
+22. ROTEIRO RECOMENDADO (DO INICIO AO FIM)
+================================================================================
+  1. Corte arvores -> Tabuas -> BANCADA. Faca Machado, Tochas e um abrigo.
+  2. Minere COBRE -> Picareta/Espada/Armadura de Cobre. Faca a FORNALHA.
+  3. Minere FERRO -> Barras de Ferro -> BIGORNA. Faca arsenal de Ferro,
+     o GANCHO e o ESPELHO DE RETORNO (facilitam muito a exploracao).
+  4. Junte moedas e materiais para atrair NPCs (Mercador, Engenheira, Enfermeira).
+  5. Cristais de Vida: cada um da +20 de vida — colete varios antes dos chefes.
+  6. Invoque e derrote o VIGILANTE ENFERRUJADO (Bateria Velha).
+  7. Desca aos Jardins de Silicio: OURO -> equipamento de Ouro, primeiros cajados.
+     Ache os 3 Terminais de Dados -> derrote a MAE-PLACA.
+  8. Va mais fundo: AETHERIUM (conserta a antena de SAM, forja o Nucleo).
+     Colete 5 Aetherium Puro -> derrote o DIRETOR INFECTADO.
+  9. Prepare-se para o Inferno: Obsidiana (agua+lava), Pedra Infernal, Espada de
+     Plasma. Cuidado com lava e demonios de fogo.
+ 10. Invoque o DEVORADOR DE MUNDOS no fundo -> derrote-o -> MODO DIFICIL.
+ 11. Minere MITHRIL e ADAMANTITA -> melhor armadura/armas do jogo.
+ 12. Chegue ao Elevador de Massa e faca sua ESCOLHA FINAL.
+
+Boa sorte, colono. Core-9 esta ouvindo.
+================================================================================

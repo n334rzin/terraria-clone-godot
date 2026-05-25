@@ -111,6 +111,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "spread":
 		_run_spread(args)
 		return
+	if args.size() > 0 and args[0] == "wshow":
+		_run_wshow(args)
+		return
 	if args.size() > 0 and args[0] == "stack":
 		_run_stack(args)
 		return
@@ -131,6 +134,9 @@ func _ready() -> void:
 		return
 	if args.size() > 0 and args[0] == "animals":
 		_run_animals(args)
+		return
+	if args.size() > 0 and args[0] == "treez":
+		_run_treez(args)
 		return
 	if args.size() > 0 and args[0] == "lab":
 		_run_lab(args)
@@ -908,6 +914,102 @@ func _run_fell(args: Array) -> void:
 	get_tree().quit()
 
 
+## Z-ORDER test: finds a tree near spawn, freezes a zombie + a sheep against the trunk and
+## a bird up in the canopy, then screenshots. They MUST render in FRONT of the trunk/leaves
+## (z2 > world foreground z0). Prints each entity's z_index. Run WITHOUT --headless: -- treez [seed]
+func _run_treez(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	await _settle(20)
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var spawn_bx := int(player.global_position.x / bs)
+	# Find a column with a TALL trunk (>=5 tiles) so the entities clearly overlap real
+	# trunk, not just floating canopy. Surface scan as in -- fell, plus a height gate.
+	var tree_col := -1
+	var base_row := -1
+	var top_row  := -1
+	for r: int in range(0, 240):
+		for col: int in [spawn_bx + r, spawn_bx - r]:
+			var surf: int = gen.get_surface_row(col)
+			if cm.get_block(col, surf - 1) != Blocks.TREE_TRUNK:
+				continue
+			var lo := surf - 1
+			while cm.get_block(col, lo + 1) == Blocks.TREE_TRUNK:
+				lo += 1
+			var hi := lo
+			while cm.get_block(col, hi - 1) == Blocks.TREE_TRUNK:
+				hi -= 1
+			if lo - hi + 1 >= 5:
+				tree_col = col
+				base_row = lo
+				top_row  = hi
+				break
+		if tree_col >= 0:
+			break
+	if tree_col < 0:
+		print("TREEZ: no tall tree found near spawn (seed %d)" % seed_v)
+		get_tree().quit()
+		return
+	var am = _world._animals
+	# Spawn against the trunk: zombie mid-trunk, sheep at the foot, bird in the canopy.
+	_world._enemies._spawn("zombie", tree_col, base_row - 4)
+	if am != null:
+		am._spawn("sheep", tree_col, base_row - 1)
+		am._spawn("bird",  tree_col, top_row - 1)
+	await _settle(6)
+	# Freeze every spawned entity ONTO the trunk column so collision can't nudge it off
+	# the tree before the shot — we only care about draw order, not physics here.
+	var froze := []
+	var zlist := []
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if not is_instance_valid(e) or not ("kind" in e):
+			continue   # bosses share the "enemies" group but have no `kind`
+		var n := e as Node2D
+		var row := base_row - 3
+		if e.is_in_group("animals"):
+			row = base_row - 1 if e.kind == "sheep" else top_row - 1
+		n.global_position = Vector2(tree_col * bs + bs * 0.5, row * bs + bs * 0.5)
+		if n.has_method("set_physics_process"):
+			n.set_physics_process(false)
+		if "velocity" in n:
+			n.velocity = Vector2.ZERO
+		froze.append(n)
+		zlist.append("%s z=%d" % [str(e.kind), n.z_index])
+	# Frame: park the player a couple columns to the side so it doesn't occlude the trio,
+	# and let the camera follow it (setting camera.position directly gets overwritten by
+	# the follow each frame, which is why an explicit camera pos won't stick here).
+	player.global_position = Vector2((tree_col + 2) * bs + bs * 0.5, (base_row - 2) * bs)
+	player.velocity = Vector2.ZERO
+	if _world._camera:
+		_world._camera.zoom = Vector2(3.2, 3.2)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
+	# Hide any speech balloons (SAM intro / NPC chatter) so they don't cover the tree.
+	var stk: Array = [get_tree().root]
+	while not stk.is_empty():
+		var nd: Node = stk.pop_back()
+		var scr = nd.get_script()
+		if scr != null and String(scr.resource_path).ends_with("SpeechBubble.gd") and nd is CanvasItem:
+			(nd as CanvasItem).visible = false
+		for ch in nd.get_children():
+			stk.append(ch)
+	await _settle(16)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/treez.png")
+	print("TREEZ seed=%d tree=(%d,%d..%d) entities=%d [%s] player_z=%d abs=%s" % [
+		seed_v, tree_col, top_row, base_row, froze.size(), ", ".join(zlist),
+		player.z_index, ProjectSettings.globalize_path(dir + "/treez.png")])
+	get_tree().quit()
+
+
 ## Sapling-growth behavioural test: plants a sapling on grass near spawn, asserts it took
 ## root, then force-grows it and asserts a full tree (trunk + canopy) replaced it. Saves
 ## before/after shots. Run WITHOUT --headless: -- grow [seed]
@@ -1154,6 +1256,91 @@ func _run_spread(args: Array) -> void:
 ## Enemy-stacking behavioural test: spawns 6 zombies at ONE spot by the player, lets them
 ## run, then asserts they FANNED OUT horizontally (not piled into a vertical tower at one
 ## column). Daylight capture. Run WITHOUT --headless: -- stack [seed]
+## Water showcase: builds a daylight arena with a top reservoir draining through a
+## 1-wide spout into a lower pool, so you see BOTH a falling stream and a flat pool
+## surface. Player hidden, HUD/story cards hidden, zoomed in. Run WITHOUT --headless:
+## -- wshow [seed]
+func _run_wshow(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	await _settle(20)
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs)
+	var surf : int = gen.get_surface_row(px)
+	var left := px - 6
+	var right := px + 6
+	var topy := surf - 15
+	var floory := surf + 1
+	# Hollow the arena and wall it with stone so the pool is contained.
+	for y: int in range(topy - 1, floory + 1):
+		for x: int in range(left - 1, right + 2):
+			cm.set_block_silent(x, y, Blocks.AIR)
+	for x: int in range(left - 1, right + 2):
+		cm.set_block_silent(x, floory, Blocks.STONE)
+	for y: int in range(topy - 1, floory + 1):
+		cm.set_block_silent(left - 1, y, Blocks.STONE)
+		cm.set_block_silent(right + 1, y, Blocks.STONE)
+	# Reservoir shelf with a single 1-wide hole at the centre = the spout.
+	var shelfy := topy + 4
+	for x: int in range(left, right + 1):
+		if x != px:
+			cm.set_block_silent(x, shelfy, Blocks.STONE)
+	# Fill the reservoir above the shelf, and pre-fill a settled pool at the bottom.
+	for y: int in range(topy, shelfy):
+		for x: int in range(left, right + 1):
+			cm.set_block_silent(x, y, Blocks.WATER)
+			cm.queue_liquid(x, y)
+	for y: int in range(floory - 3, floory):
+		for x: int in range(left, right + 1):
+			cm.set_block_silent(x, y, Blocks.WATER)
+			cm.queue_liquid(x, y)
+	await get_tree().create_timer(2.0).timeout
+	# Keep the spout fed so a stream is mid-air for the shot.
+	for _r: int in range(3):
+		for x: int in range(left, right + 1):
+			for y: int in range(topy, topy + 2):
+				if cm.get_block(x, y) == Blocks.AIR:
+					cm.set_block_silent(x, y, Blocks.WATER)
+					cm.queue_liquid(x, y)
+		await get_tree().create_timer(0.4).timeout
+	# Frame: hide the player, centre the camera on the arena via the follow target.
+	player.global_position = Vector2(px * bs + bs * 0.5, (topy + floory) * 0.5 * bs)
+	player.velocity = Vector2.ZERO
+	player.visible = false
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.0, 2.0)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
+	var stk: Array = [get_tree().root]
+	while not stk.is_empty():
+		var nd: Node = stk.pop_back()
+		var scr = nd.get_script()
+		if scr != null:
+			var p := String(scr.resource_path)
+			if p.ends_with("StoryBeatUI.gd") or p.ends_with("SpeechBubble.gd"):
+				nd.queue_free()       # banner may be a CanvasLayer (no `visible`) → free it
+				continue
+		for ch in nd.get_children():
+			stk.append(ch)
+	await _settle(10)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/wshow.png")
+	# Second frame a beat later so the animated wave/caustic can be diffed against the first.
+	await get_tree().create_timer(0.6).timeout
+	get_viewport().get_texture().get_image().save_png(dir + "/wshow2.png")
+	print("WSHOW seed=%d arena=(%d..%d, %d..%d) frames=2 abs=%s" % [
+		seed_v, left, right, topy, floory, ProjectSettings.globalize_path(dir + "/wshow.png")])
+	get_tree().quit()
+
+
 func _run_stack(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 7
 	_on_start_requested(seed_v)

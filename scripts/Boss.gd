@@ -84,6 +84,10 @@ func _configure() -> void:
 func _ready() -> void:
 	add_to_group("enemies")
 	add_to_group("bosses")
+	# Same render layer as regular enemies/animals (z2): in FRONT of world tiles
+	# (trees/blocks at z0) and below the player (z3). Without this a boss draws
+	# behind tree canopies and behind its own minions.
+	z_index = 2
 	var shape := CircleShape2D.new()
 	shape.radius = radius
 	var col := CollisionShape2D.new()

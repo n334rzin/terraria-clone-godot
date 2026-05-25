@@ -30,6 +30,15 @@ const WORLD_HEIGHT := 512    # blocks
 const CHUNK_SIZE   := 16     # blocks per chunk side
 const SURFACE_ROW  := 80     # average surface row (0 = top)
 
+# ── Pot placement ───────────────────────────────────────────────────────────
+# Pots are placed PROPORTIONALLY to available cave floor: each candidate floor
+# slot rolls POT_SLOT_CHANCE, capped at POT_MAX_PER_CHUNK per chunk. This keeps
+# pot density stable when tunnel passes change how much floor area exists (a flat
+# 1-3 per chunk made pots explode as caves got denser). POT_SLOT_CHANCE is the
+# single tuning knob for overall pot density.
+const POT_SLOT_CHANCE  := 0.04   # per-floor-slot probability (4%)
+const POT_MAX_PER_CHUNK := 3     # hard cap per chunk
+
 # ── Biomes ────────────────────────────────────────────────────────────────────
 const BIOME_PLAINS  := 0
 const BIOME_DESERT  := 1
@@ -643,13 +652,18 @@ func place_pots(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 		data[(ly + 1) * CHUNK_SIZE + lx] = Blocks.POT  # pot on the floor below
 		return
 
-	# Place 1-3 pots on distinct random floor slots.
-	var count: int = min(rng.randi_range(1, 3), slots.size())
-	for i in range(count):
-		var pick := rng.randi_range(0, slots.size() - 1)
-		var s: Vector2i = slots[pick]
-		slots.remove_at(pick)
-		data[s.y * CHUNK_SIZE + s.x] = Blocks.POT
+	# Place pots PROPORTIONALLY to floor area: each slot independently rolls
+	# POT_SLOT_CHANCE, so denser caves get more pots and sparse ones fewer —
+	# without the old flat 1-3 per chunk that tripled density as tunnels grew.
+	# Capped at POT_MAX_PER_CHUNK. Uses the same per-chunk seeded `rng`, so the
+	# result stays deterministic per chunk+seed (no global randf()).
+	var placed := 0
+	for s: Vector2i in slots:
+		if placed >= POT_MAX_PER_CHUNK:
+			break
+		if rng.randf() < POT_SLOT_CHANCE:
+			data[s.y * CHUNK_SIZE + s.x] = Blocks.POT
+			placed += 1
 
 
 # --- ADDED: O Eco de Core-9 wave ────────────────────────────────────────────

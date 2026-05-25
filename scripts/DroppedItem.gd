@@ -44,6 +44,9 @@ func setup(mgr: DropManager, id: String, amount: int, pos: Vector2, vx: float, v
 
 func _ready() -> void:
 	_bob = randf() * TAU
+	# Sit on the entity layer (z2) like enemies/animals, in front of world tiles
+	# (z0). Otherwise loot at the default z0 gets hidden behind any enemy (z2).
+	z_index = 2
 
 	_sprite = Sprite2D.new()
 	_sprite.texture = Items.get_icon(item_id)
