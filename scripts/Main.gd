@@ -3422,9 +3422,13 @@ func _run_mountshow(args: Array) -> void:
 	var px := int(player.global_position.x / bs)
 	player.global_position = Vector2(px * bs + 8, (gen.get_surface_row(px) - 1) * bs)
 	player.velocity = Vector2.ZERO
-	var spr = (load("res://scripts/MountSprite.gd") as GDScript).new()
-	spr.setup(player)
+	var msrc := load("res://scripts/MountSprite.gd") as GDScript
+	var spr = msrc.new()
+	spr.setup(player, "back")
 	player.add_child(spr)
+	var spr_front = msrc.new()           # near wall layer (in front of the rider)
+	spr_front.setup(player, "front")
+	player.add_child(spr_front)
 	if _world._camera:
 		_world._camera.zoom = Vector2(4.0, 4.0)
 		_world._camera.position_smoothing_enabled = false
@@ -3445,6 +3449,7 @@ func _run_mountshow(args: Array) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	for t: String in ["log_cart", "slime", "bat", "golem"]:
 		spr.set_mount(t, 2)
+		spr_front.set_mount(t, 2)
 		await _settle(18)
 		get_viewport().get_texture().get_image().save_png(dir + "/mount_" + t + ".png")
 	print("MOUNTSHOW saved cart/slime/bat/golem abs=%s" % ProjectSettings.globalize_path(dir))

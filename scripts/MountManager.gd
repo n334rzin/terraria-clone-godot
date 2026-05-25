@@ -21,16 +21,31 @@ var _inventory : Inventory
 
 var active_type : String = ""
 var _xp : Dictionary = {}     # type → accumulated XP
-var _sprite                   # MountSprite — the visible mount drawn under/behind the player
+var _sprite                   # MountSprite (back) — drawn BEHIND the player
+var _sprite_front             # MountSprite (front) — drawn IN FRONT (cart near wall)
 
 
-## Lazily create the mount visual as a child of the player (so it follows + sorts with it).
+## Lazily create the mount visuals as children of the player (so they follow + sort with
+## it). Two layers so a cart can wrap the rider: a back half (wheels/interior, z=-1) and a
+## front half (near wall, z=+1) with the player's body sandwiched between them.
 func _ensure_sprite() -> void:
-	if is_instance_valid(_sprite):
+	if is_instance_valid(_sprite) and is_instance_valid(_sprite_front):
 		return
-	_sprite = (load("res://scripts/MountSprite.gd") as GDScript).new()
-	_sprite.setup(_player)
+	var src := load("res://scripts/MountSprite.gd") as GDScript
+	_sprite = src.new()
+	_sprite.setup(_player, "back")
 	_player.add_child(_sprite)
+	_sprite_front = src.new()
+	_sprite_front.setup(_player, "front")
+	_player.add_child(_sprite_front)
+
+
+## Push the current mount + level to BOTH layers.
+func _refresh_sprites() -> void:
+	if is_instance_valid(_sprite):
+		_sprite.set_mount(active_type, _level())
+	if is_instance_valid(_sprite_front):
+		_sprite_front.set_mount(active_type, _level())
 
 
 func setup(player: Player, inv: Inventory) -> void:
@@ -56,7 +71,7 @@ func _try_mount() -> void:
 	active_type = mtype
 	_apply()
 	_ensure_sprite()
-	_sprite.set_mount(active_type, _level())
+	_refresh_sprites()
 	Events.toast.emit("Montou: " + Items.item_name(id), Color("#aaffaa"))
 
 
@@ -68,6 +83,8 @@ func _dismount() -> void:
 	_player.mount_maxhp     = 0
 	if is_instance_valid(_sprite):
 		_sprite.set_mount("", 0)
+	if is_instance_valid(_sprite_front):
+		_sprite_front.set_mount("", 0)
 	Events.toast.emit("Desmontou", Color("#cccccc"))
 
 
