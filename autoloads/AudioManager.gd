@@ -50,6 +50,13 @@ var _in_combat := false
 var _underground := false
 var _in_game := false
 
+# --- ADDED: atmosphere wave --- a cave echo (reverb whose wetness rises underground) and
+# a surface wind layer (a synth wind loop that swells on the open surface, mute in caves).
+var _reverb : AudioEffectReverb
+var _cave_wet : float = 0.0
+var _wind_player : AudioStreamPlayer
+var _wind_vol : float = 0.0
+
 # Low-HP warning heartbeat (a soft pulsing sting while critically wounded).
 var _low_hp := false
 var _low_hp_t := 0.0
@@ -74,6 +81,28 @@ func _ready() -> void:
 	_build_sfx()
 	_build_music()
 	_connect_events()
+
+	# --- ADDED: atmosphere --- cave echo: a reverb on the SFX bus whose wetness is driven
+	# up while underground (mining/footstep/combat sounds gain a cavernous tail).
+	var sfx_idx := AudioServer.get_bus_index("SFX")
+	if sfx_idx >= 0:
+		_reverb = AudioEffectReverb.new()
+		_reverb.room_size = 0.85
+		_reverb.damping   = 0.55
+		_reverb.spread    = 1.0
+		_reverb.wet       = 0.0
+		_reverb.dry       = 1.0
+		AudioServer.add_bus_effect(sfx_idx, _reverb)
+
+	# --- ADDED: atmosphere --- surface wind: a synth wind loop on the Music bus that
+	# swells on the open surface and fades to silence underground.
+	_wind_player = AudioStreamPlayer.new()
+	_wind_player.stream = _build_wind()
+	_wind_player.bus = "Music"
+	_wind_player.volume_db = -80.0
+	add_child(_wind_player)
+	_wind_player.play()
+
 	set_process(true)
 
 
@@ -89,6 +118,19 @@ func _process(dt: float) -> void:
 	_update_fade(dt)
 	_update_music_state()
 	_update_low_hp(dt)
+	_update_atmosphere(dt)
+
+
+## Eases the cave-reverb wetness (up underground) and the surface-wind volume (up on the
+## open surface) toward their targets each frame.
+func _update_atmosphere(dt: float) -> void:
+	if _reverb:
+		_cave_wet = move_toward(_cave_wet, 0.5 if (_in_game and _underground) else 0.0, dt * 0.6)
+		_reverb.wet = _cave_wet
+		_reverb.dry = 1.0 - _cave_wet * 0.4
+	if _wind_player:
+		_wind_vol = move_toward(_wind_vol, 1.0 if (_in_game and not _underground) else 0.0, dt * 0.5)
+		_wind_player.volume_db = lerpf(-80.0, -25.0, _wind_vol)
 
 
 # ── Event wiring ──────────────────────────────────────────────────────────────
@@ -385,6 +427,33 @@ func _tone(f0: float, f1: float, dur: float, vol: float, noise: float, decay: fl
 		var env : float = exp(-t * decay)
 		bytes.encode_s16(i * 2, int(clampf(s * env * vol, -1.0, 1.0) * 32767.0))
 	return _wav(bytes, false, SR)
+
+
+## A looping wind bed: low-passed white noise modulated by slow gusts, with the tail
+## crossfaded into the head so it loops seamlessly. Cheap (synthesised at the music rate).
+func _build_wind() -> AudioStreamWAV:
+	var dur := 6.0
+	var n := int(MSR * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var lp := 0.0
+	for i in range(n):
+		var t := float(i) / MSR
+		var white := randf() * 2.0 - 1.0
+		lp = lp * 0.965 + white * 0.035                 # low-pass → airy rumble, not hiss
+		var gust : float = 0.45 + 0.35 * sin(t * 0.7) + 0.20 * sin(t * 1.9 + 1.3)
+		buf[i] = lp * clampf(gust, 0.1, 1.0) * 1.6
+	var fade := int(MSR * 0.4)                           # crossfade the tail into the head
+	for i in range(fade):
+		var a := float(i) / float(fade)
+		buf[i] = buf[i] * a + buf[n - fade + i] * (1.0 - a)
+	var bytes := PackedByteArray()
+	bytes.resize(n * 2)
+	for i in range(n):
+		bytes.encode_s16(i * 2, int(clampf(buf[i], -1.0, 1.0) * 32767.0))
+	var w := _wav(bytes, true, MSR)
+	w.loop_end = n - fade                                # loop over the crossfaded region
+	return w
 
 
 ## A quick rising arpeggio (level-up / victory / coin stings).
