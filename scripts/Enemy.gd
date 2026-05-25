@@ -180,10 +180,13 @@ func _physics_process(dt: float) -> void:
 		else:
 			velocity.y += GRAVITY * dt
 			var dxp2: float = _player.global_position.x - global_position.x
+			var dyp2: float = _player.global_position.y - global_position.y
 			# Advance until ADJACENT, then hold — don't keep charging into the player's exact
-			# column, so a pack lines up around the player (with the separation push below)
-			# instead of every enemy piling onto one spot.
-			if absf(dxp2) > 13.0:
+			# column, so a pack lines up around the player instead of all piling on one spot.
+			# BUT if the player is well BELOW us, keep advancing toward their column so we
+			# stride off the ledge and DROP down to them (otherwise the stop-at-adjacent
+			# parks us on the edge above and we never come down to attack).
+			if absf(dxp2) > 13.0 or dyp2 > 20.0:
 				velocity.x = signf(dxp2) * speed
 			else:
 				velocity.x = move_toward(velocity.x, 0.0, speed * 2.0 * dt)

@@ -91,6 +91,15 @@ func _process(dt: float) -> void:
 	if _age > LIFETIME - 8.0:
 		modulate.a = (LIFETIME - _age) / 8.0
 
+	# Burn up in lava — items shouldn't float on a lava lake.
+	if _mgr and _mgr.chunk_manager:
+		var lbs := Blocks.BLOCK_SIZE
+		if _mgr.chunk_manager.get_block(
+				floori(global_position.x / lbs), floori(global_position.y / lbs)) == Blocks.LAVA:
+			Events.hit_fx.emit(global_position, Color(1.0, 0.55, 0.15))
+			queue_free()
+			return
+
 	var player = _mgr.player if _mgr else null
 
 	# ── Magnetism ────────────────────────────────────────────────────────────

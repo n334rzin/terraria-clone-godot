@@ -352,6 +352,7 @@ func _physics_process(delta: float) -> void:
 	_update_cozy_fire(delta)   # --- ADDED: Combat & Classes wave ---
 	_passive_regen(delta)      # --- ADDED: Combat & Classes wave ---
 	_update_oxygen(delta)
+	_check_lava(delta)
 	# While the grappling hook is reeling/hanging it owns velocity; skip the
 	# normal gravity + ground movement so the rope can pull the player freely.
 	if grappling:
@@ -417,6 +418,36 @@ func _update_oxygen(delta: float) -> void:
 		_drown_t = 0.0
 		oxygen = minf(MAX_OXYGEN, oxygen + delta * OXY_REFILL)
 	Events.oxygen_changed.emit(oxygen, MAX_OXYGEN)
+
+
+# --- ADDED: lava burns ────────────────────────────────────────────────────────
+# Standing in lava sets the player on fire: a lingering burn DoT (the visible buff) plus
+# a stronger periodic fire tick that ignores i-frames (like drowning), so lava is a real
+# hazard you must scramble out of — it wasn't dealing any damage before.
+var _lava_t : float = 0.0
+const LAVA_TICK := 0.45
+
+func _check_lava(delta: float) -> void:
+	if _chunk_manager == null or is_dead:
+		return
+	var bs := Blocks.BLOCK_SIZE
+	var cx := floori(global_position.x / bs)
+	var top := floori(global_position.y / bs)
+	var bot := floori((global_position.y + H - 1) / bs)
+	var in_lava := false
+	for by: int in range(top, bot + 1):
+		if _chunk_manager.get_block(cx, by) == Blocks.LAVA:
+			in_lava = true
+			break
+	if not in_lava:
+		_lava_t = 0.0
+		return
+	if buffs != null:
+		buffs.apply("burn")                    # lingering fire that follows you out
+	_lava_t -= delta
+	if _lava_t <= 0.0:
+		_lava_t = LAVA_TICK
+		take_damage_raw(maxi(6, int(round(float(effective_max_hp()) * 0.07))))
 
 
 # --- ADDED: gamefeel (water) ──────────────────────────────────────────────────
@@ -962,13 +993,28 @@ func _try_attack() -> void:
 	var center := global_position + Vector2(W * 0.5 + _facing * 12.0, H * 0.4)
 	var landed := false
 	for e in get_tree().get_nodes_in_group("enemies"):
-		if e.global_position.distance_to(center) <= ATTACK_REACH:
+		if e.global_position.distance_to(center) <= ATTACK_REACH \
+				and _has_clear_los(center, e.global_position):
 			e.take_damage(dmg, global_position, crit)
 			landed = true
 	if landed:
 		_hit_stop()
 		if crit:   # --- ADDED: gamefeel ---
 			Events.player_crit.emit(center)
+
+
+## True if no solid block sits between `from` and `to` — so a melee swing can't connect
+## with an enemy on the far side of a wall (samples the segment at half-tile steps).
+func _has_clear_los(from: Vector2, to: Vector2) -> bool:
+	if _chunk_manager == null:
+		return true
+	var bs := Blocks.BLOCK_SIZE
+	var steps := maxi(1, int(ceil(from.distance_to(to) / (bs * 0.5))))
+	for i in range(1, steps):
+		var p := from.lerp(to, float(i) / float(steps))
+		if Blocks.is_solid(_chunk_manager.get_block(floori(p.x / bs), floori(p.y / bs))):
+			return false
+	return true
 
 
 func _fire_projectile(d: Dictionary, dmg: int, crit: bool, ammo_def: Dictionary = {}) -> void:
@@ -1159,14 +1205,22 @@ func _do_place(target: Vector2i) -> void:
 	if item_id == "" or not Items.is_block(item_id):
 		return
 
-	# Don't place inside the player's body
-	var pb := _player_block()
-	if target.x == pb.x and (target.y == pb.y or target.y == pb.y - 1):
-		return
-
 	var bid := Items.block_id_of(item_id)
 	if bid < 0:
 		return
+	# Don't place a SOLID block into any cell the player's body currently overlaps — it
+	# would trap them inside the block or shove them sideways. (The old check only covered
+	# the head cell, so placing at the FEET cell trapped you.) Non-solid décor (torch,
+	# sapling, rail…) may overlap the player harmlessly; you can still pillar-jump by
+	# placing under your feet WHILE airborne, since you no longer overlap that cell.
+	if Blocks.is_solid(bid):
+		var bs := Blocks.BLOCK_SIZE
+		var px0 := floori(global_position.x / bs)
+		var px1 := floori((global_position.x + W - 1) / bs)
+		var py0 := floori(global_position.y / bs)
+		var py1 := floori((global_position.y + H - 1) / bs)
+		if target.x >= px0 and target.x <= px1 and target.y >= py0 and target.y <= py1:
+			return
 	# A sapling only takes root on a grass-type top (like planting an acorn in Terraria).
 	if bid == Blocks.SAPLING:
 		var below := _chunk_manager.get_block(target.x, target.y + 1)

@@ -114,6 +114,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "stack":
 		_run_stack(args)
 		return
+	if args.size() > 0 and args[0] == "bugcheck":
+		_run_bugcheck(args)
+		return
 	if args.size() > 0 and args[0] == "lab":
 		_run_lab(args)
 		return
@@ -1187,6 +1190,108 @@ func _run_stack(args: Array) -> void:
 	print("STACK seed=%d enemies=%d span=%d max_per_col=%d RESULT=%s abs=%s" % [
 		seed_v, count, span, max_per_col, "PASS" if ok else "FAIL",
 		ProjectSettings.globalize_path(dir + "/stack.png")])
+	get_tree().quit()
+
+
+## Consolidated behavioural test for this batch's bug fixes: lava damage, item-burns-in-
+## lava, solid placement rejected inside the body, no melee through walls, enemies drop
+## down a ledge. Prints one PASS/FAIL line each. Run WITHOUT --headless: -- bugcheck [seed]
+func _run_bugcheck(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	await _settle(20)
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs)
+	var surf: int = gen.get_surface_row(px)
+
+	# 1) LAVA DAMAGES THE PLAYER -------------------------------------------------
+	var lx := px + 30
+	var ly := surf
+	cm.set_block_silent(lx, ly + 1, Blocks.STONE)     # floor
+	cm.set_block_silent(lx, ly, Blocks.LAVA)          # lava pool cell
+	cm.set_block_silent(lx, ly - 1, Blocks.AIR)
+	player.global_position = Vector2(lx * bs + 6, (ly - 1) * bs + 2)
+	player.velocity = Vector2.ZERO
+	player.hp = 100
+	var hp0: int = player.hp
+	await get_tree().create_timer(1.3).timeout
+	print("BUGCHECK | LAVA_DMG hp %d->%d  %s" % [hp0, player.hp, "PASS" if player.hp < hp0 else "FAIL"])
+
+	# 2) ITEM BURNS IN LAVA ------------------------------------------------------
+	var burned := "FAIL"
+	if player._drop_manager != null:
+		var dm = player._drop_manager
+		dm.spawn("wood", 1, Vector2(lx * bs + 6, (ly) * bs + 6))
+		var it = dm.get_child(dm.get_child_count() - 1) if dm.get_child_count() > 0 else null
+		await get_tree().create_timer(0.6).timeout
+		burned = "PASS" if (it == null or not is_instance_valid(it)) else "FAIL"
+	print("BUGCHECK | ITEM_LAVA_BURN  %s" % burned)
+	cm.set_block_silent(lx, ly, Blocks.AIR)
+
+	# 3) SOLID PLACEMENT REJECTED INSIDE THE BODY --------------------------------
+	var fx := px - 30
+	for yy: int in range(surf - 3, surf):
+		cm.set_block_silent(fx, yy, Blocks.AIR)
+	cm.set_block_silent(fx, surf, Blocks.STONE)
+	player.global_position = Vector2(fx * bs + 6, (surf - 2) * bs)   # standing on the floor
+	player.velocity = Vector2.ZERO
+	player.hp = 100
+	await _settle(6)
+	player.inventory.add_item("stone", 5)
+	var feet_cell := Vector2i(fx, surf - 1)                          # a cell the body overlaps
+	_select(player.inventory, "stone")
+	player._do_place(feet_cell)
+	var placed_blocked: bool = cm.get_block(feet_cell.x, feet_cell.y) == Blocks.AIR
+	print("BUGCHECK | PLACE_IN_BODY_BLOCKED  %s" % ["PASS" if placed_blocked else "FAIL"])
+
+	# 4) NO MELEE THROUGH WALLS --------------------------------------------------
+	var wx := px + 60
+	for yy: int in range(surf - 3, surf):
+		cm.set_block_silent(wx, yy, Blocks.AIR)
+		cm.set_block_silent(wx + 2, yy, Blocks.STONE)               # a wall 2 cells right
+		cm.set_block_silent(wx + 3, yy, Blocks.AIR)
+	cm.set_block_silent(wx, surf, Blocks.STONE)
+	cm.set_block_silent(wx + 3, surf, Blocks.STONE)
+	player.global_position = Vector2(wx * bs + 6, (surf - 2) * bs)
+	player.velocity = Vector2.ZERO
+	player._facing = 1
+	_world._enemies._spawn("zombie", wx + 3, surf - 1)              # behind the wall
+	await _settle(8)
+	var foe = null
+	for e in get_tree().get_nodes_in_group("enemies"):
+		foe = e
+	var ehp0: int = foe.hp if foe else -1
+	player._attack_cd = 0.0
+	_select(player.inventory, "pickaxe")
+	player._try_attack()
+	await _settle(4)
+	var ehp1: int = foe.hp if (foe and is_instance_valid(foe)) else -1
+	print("BUGCHECK | NO_HIT_THRU_WALL ehp %d->%d  %s" % [ehp0, ehp1, "PASS" if ehp1 == ehp0 else "FAIL"])
+
+	# 5) ENEMIES DROP DOWN A LEDGE ----------------------------------------------
+	var dxc := px - 60
+	for yy: int in range(surf - 8, surf + 6):                        # clear a tall shaft
+		for xx: int in range(dxc - 3, dxc + 4):
+			cm.set_block_silent(xx, yy, Blocks.AIR)
+	for xx: int in range(dxc - 3, dxc + 4):
+		cm.set_block_silent(xx, surf + 6, Blocks.STONE)              # floor at the bottom
+	cm.set_block_silent(dxc + 3, surf - 1, Blocks.STONE)            # a ledge up-right
+	player.global_position = Vector2(dxc * bs + 6, (surf + 5) * bs)  # player at the bottom
+	player.velocity = Vector2.ZERO
+	player.hp = 100
+	_world._enemies._spawn("zombie", dxc + 3, surf - 2)            # zombie up on the ledge
+	var drop_foe = null
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if int((e as Node2D).global_position.y / bs) < surf:
+			drop_foe = e
+	var fy0: float = (drop_foe as Node2D).global_position.y if drop_foe else 0.0
+	await get_tree().create_timer(2.0).timeout
+	var fy1: float = (drop_foe as Node2D).global_position.y if (drop_foe and is_instance_valid(drop_foe)) else fy0
+	print("BUGCHECK | ENEMY_DROPS_DOWN dy=%.0f  %s" % [fy1 - fy0, "PASS" if (fy1 - fy0) > 24.0 else "FAIL"])
 	get_tree().quit()
 
 
