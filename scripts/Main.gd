@@ -99,6 +99,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "biomescan":
 		_run_biomescan(args)
 		return
+	if args.size() > 0 and args[0] == "fell":
+		_run_fell(args)
+		return
 	if args.size() > 0 and args[0] == "lab":
 		_run_lab(args)
 		return
@@ -793,6 +796,85 @@ func _run_biomescan(args: Array) -> void:
 		cmax = maxf(cmax, c)
 	print("BIOMESCAN seed=%d corrupt_noise_range=[%.3f, %.3f] counts(plains/desert/forest/snow/jungle/corrupt)=%s"
 		% [seed_v, cmin, cmax, str([counts[0], counts[1], counts[2], counts[3], counts[4], counts[5]])])
+	get_tree().quit()
+
+
+## Tree-felling behavioural test: finds a tree near spawn, counts its trunk+canopy
+## tiles, chops the BASE trunk (via the real mining path), then asserts the whole tree
+## above the cut is gone. Saves before/after shots. Run WITHOUT --headless: -- fell [seed]
+func _run_fell(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	await _settle(20)
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var spawn_bx := int(player.global_position.x / bs)
+	# Find a column with a trunk just above its surface.
+	var tree_col := -1
+	var base_row := -1
+	for r: int in range(0, 200):
+		for col: int in [spawn_bx + r, spawn_bx - r]:
+			var surf: int = gen.get_surface_row(col)
+			if cm.get_block(col, surf - 1) == Blocks.TREE_TRUNK:
+				tree_col = col
+				# Walk DOWN to the lowest trunk tile (the base).
+				var ry := surf - 1
+				while cm.get_block(col, ry + 1) == Blocks.TREE_TRUNK:
+					ry += 1
+				base_row = ry
+				break
+		if tree_col >= 0:
+			break
+	if tree_col < 0:
+		print("FELL: no tree found near spawn (seed %d)" % seed_v)
+		get_tree().quit()
+		return
+	# Measure THIS tree by its trunk COLUMN (unambiguous — one tree) + the canopy leaves
+	# near it. A connected-component count would bleed across the dense forest where
+	# canopies touch, so we anchor on the trunk column and a tight canopy band.
+	var count_trunk := func() -> int:
+		var n := 0
+		for by: int in range(base_row - 30, base_row + 1):
+			if cm.get_block(tree_col, by) == Blocks.TREE_TRUNK:
+				n += 1
+		return n
+	var count_canopy := func() -> int:
+		var n := 0
+		for by: int in range(base_row - 30, base_row + 1):
+			for bx: int in range(tree_col - 5, tree_col + 6):
+				var b: int = cm.get_block(bx, by)
+				if b == Blocks.LEAVES or b == Blocks.CORRUPT_LEAVES:
+					n += 1
+		return n
+	var trunk_before: int = count_trunk.call()
+	var canopy_before: int = count_canopy.call()
+	# Frame the tree, hide HUD/SAM, shoot "before".
+	player.global_position = Vector2(tree_col * bs + bs * 0.5, (base_row - 2) * bs)
+	player.velocity = Vector2.ZERO
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.2, 2.2)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
+	await _settle(16)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/fell_before.png")
+	# Chop the base trunk through the REAL mining path (set_block AIR + _fell_tree).
+	player._do_mine(Vector2i(tree_col, base_row), Blocks.TREE_TRUNK)
+	await _settle(16)
+	var trunk_after: int = count_trunk.call()
+	var canopy_after: int = count_canopy.call()
+	get_viewport().get_texture().get_image().save_png(dir + "/fell_after.png")
+	var ok := trunk_after == 0 and canopy_after < canopy_before
+	print("FELL seed=%d base=(%d,%d) trunk=%d->%d canopy=%d->%d RESULT=%s abs=%s" % [
+		seed_v, tree_col, base_row, trunk_before, trunk_after, canopy_before, canopy_after,
+		"PASS" if ok else "FAIL", ProjectSettings.globalize_path(dir + "/fell_after.png")])
 	get_tree().quit()
 
 

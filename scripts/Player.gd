@@ -1009,6 +1009,12 @@ func _do_mine(target: Vector2i, block_id: int) -> void:
 			for entry in _roll_pot_loot(target.y):
 				_drop_manager.spawn(entry[0], entry[1], pos)
 		return
+	# --- ADDED: Terraria-style trees --- chopping a trunk fells the whole tree above the
+	# cut at once (the rest of the connected trunk+canopy collapses + drops its total wood),
+	# instead of mining the tree tile-by-tile and leaving the canopy floating.
+	if block_id == Blocks.TREE_TRUNK:
+		_fell_tree(target, pos)
+		return
 	var drop := Blocks.get_drop(block_id)
 	if drop != "" and _drop_manager != null:
 		_drop_manager.spawn(drop, 1, pos)
@@ -1017,6 +1023,53 @@ func _do_mine(target: Vector2i, block_id: int) -> void:
 		if drop != _last_mine_drop:
 			_last_mine_drop = drop
 			Events.floating_text.emit(pos, Items.item_name(drop), Items.rarity_color(drop))
+
+
+# --- ADDED: Terraria-style trees ─────────────────────────────────────────────
+## Fells the tree whose trunk was just cut at `origin` (already broken to AIR by the
+## caller) and drops its total wood at once. Removes (1) the rest of THIS tree's trunk —
+## the vertical run of TREE_TRUNK above the cut, unambiguously one tree — and (2) the
+## canopy LEAVES connected to that trunk, bounded near it. The leaf flood never traverses
+## a TREE_TRUNK, so in a dense forest where canopies touch it can't cascade into the
+## neighbouring trees' trunks. Everything below the cut stays as a stump (Terraria-style).
+const _FELL_REACH := 5   # canopy half-width to clear around the trunk column
+func _fell_tree(origin: Vector2i, pos: Vector2) -> void:
+	const NB := [
+		Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1),
+		Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(1, 1)]
+	var trunk_count := 1   # the origin trunk tile the caller already broke
+	# 1) Walk THIS tree's trunk straight up and remove it (these seed the canopy flood).
+	var seeds: Array[Vector2i] = [origin]
+	var ty := origin.y - 1
+	while _chunk_manager.get_block(origin.x, ty) == Blocks.TREE_TRUNK:
+		_chunk_manager.set_block_silent(origin.x, ty, Blocks.AIR)
+		trunk_count += 1
+		seeds.append(Vector2i(origin.x, ty))
+		ty -= 1
+	# 2) Flood the connected canopy LEAVES only (never step onto a neighbour's trunk).
+	var seen := {}
+	var stack: Array[Vector2i] = []
+	for s: Vector2i in seeds:
+		for d: Vector2i in NB:
+			stack.append(s + d)
+	var guard := 0
+	while not stack.is_empty() and guard < 600:
+		guard += 1
+		var c: Vector2i = stack.pop_back()
+		if seen.has(c) or c.y > origin.y or absi(c.x - origin.x) > _FELL_REACH:
+			continue
+		var b: int = _chunk_manager.get_block(c.x, c.y)
+		if b != Blocks.LEAVES and b != Blocks.CORRUPT_LEAVES:
+			continue                       # leaves only — leave neighbour trunks standing
+		seen[c] = true
+		_chunk_manager.set_block_silent(c.x, c.y, Blocks.AIR)
+		for d: Vector2i in NB:
+			if not seen.has(c + d):
+				stack.append(c + d)
+	if _drop_manager != null:
+		_drop_manager.spawn("wood", trunk_count, pos)
+	_last_mine_drop = "wood"
+	Events.floating_text.emit(pos, Items.item_name("wood"), Items.rarity_color("wood"))
 
 
 # --- ADDED: World & Exploration wave ────────────────────────────────────────
