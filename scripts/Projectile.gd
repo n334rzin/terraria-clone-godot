@@ -43,7 +43,7 @@ func _process(dt: float) -> void:
 
 	if hostile:
 		for p in get_tree().get_nodes_in_group("player"):
-			if p.is_dead:
+			if not is_instance_valid(p) or p.is_dead:
 				continue
 			# Test against the player's actual body box (origin is its TOP-LEFT corner,
 			# W×H), not a small circle from that corner — a fixed 16px radius missed the

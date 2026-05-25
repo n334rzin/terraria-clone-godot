@@ -170,13 +170,16 @@ func _physics_process(dt: float) -> void:
 
 	if _player == null and _mgr:
 		_player = _mgr.player
+	# is_instance_valid (not just == null) so a FREED player reference (e.g. the world
+	# subtree torn down on "back to menu") can't slip through to _player.is_dead and error.
+	var player_ok: bool = is_instance_valid(_player) and not _player.is_dead
 
 	if _hitstun > 0.0:
 		# Staggered: don't steer — let the hit's knockback actually fling it back
 		# (gravity still pulls grounded enemies down). This is what makes a hit land.
 		if not flies:
 			velocity.y += GRAVITY * dt
-	elif _player and not _player.is_dead:
+	elif player_ok:
 		if ranged:
 			velocity.y += GRAVITY * dt
 			var dxp: float = _player.global_position.x - global_position.x
@@ -266,7 +269,7 @@ func _separation_push() -> float:
 
 func _handle_shoot(dt: float) -> void:
 	_shoot_cd -= dt
-	if _shoot_cd > 0.0 or _player == null:
+	if _shoot_cd > 0.0 or not is_instance_valid(_player):
 		return
 	var to_player: Vector2 = _player.global_position - global_position
 	if to_player.length() > 340.0:
@@ -281,7 +284,7 @@ func _handle_shoot(dt: float) -> void:
 
 
 func _contact_damage() -> void:
-	if _player == null or _player.is_dead or _hit_cd > 0.0:
+	if not is_instance_valid(_player) or _player.is_dead or _hit_cd > 0.0:
 		return
 	if global_position.distance_to(_player.global_position) < (w * 0.5 + 12.0):
 		var hp_before: int = _player.hp

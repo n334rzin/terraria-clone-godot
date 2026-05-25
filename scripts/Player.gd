@@ -1335,6 +1335,10 @@ func take_damage_raw(amount: int) -> void:
 	if is_dead or amount <= 0:
 		return
 	hp = max(0, hp - amount)
+	# Show the tick so hazard DoT (lava/drown/suffocate) reads as damage instead of
+	# HP silently melting. These tick on intervals (~0.45–1s), so it isn't spammy;
+	# orange distinguishes it from the red of a direct hit.
+	Events.damage_number.emit(global_position + Vector2(W * 0.5, -2.0), amount, Color("#ff9a3a"))
 	Events.player_hp_changed.emit(hp, effective_max_hp())
 	if hp <= 0:
 		_die()
@@ -1361,8 +1365,20 @@ func respawn(spawn_pos: Vector2) -> void:
 	is_dead  = false
 	velocity = Vector2.ZERO
 	if buffs: buffs.clear_all()
+	# Clear hazard/combat timers and refill breath so respawning at a SAFE spot
+	# doesn't carry over drowning/burning damage, an empty air bar, or a buffered
+	# jump/knockback from the moment of death.
+	oxygen       = MAX_OXYGEN
+	_drown_t     = 0.0
+	_lava_t      = 0.0
+	_suffocate_t = 0.0
+	_invuln      = 0.0
+	_knockback_t = 0.0
+	_jump_buffer = 0.0
+	_coyote_timer = 0.0
 	global_position = spawn_pos
 	Events.player_hp_changed.emit(hp, effective_max_hp())
+	Events.oxygen_changed.emit(oxygen, MAX_OXYGEN)
 
 
 func _die() -> void:

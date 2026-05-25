@@ -106,7 +106,9 @@ func _physics_process(dt: float) -> void:
 	_hit_cd = max(0.0, _hit_cd - dt)
 	if _player == null and _mgr:
 		_player = _mgr.player
-	if _player == null or _player.is_dead:
+	# is_instance_valid (not just == null) so a FREED player reference (world torn down
+	# on "back to menu") can't reach _player.is_dead / _move's _player.global_position.
+	if not is_instance_valid(_player) or _player.is_dead:
 		queue_redraw()
 		return
 
@@ -224,8 +226,8 @@ func _begin_windup(which: String, dur: float, col: Color) -> void:
 func _fire_pending() -> void:
 	var which := _pending
 	_pending  = ""
-	if _player == null or _player.is_dead:
-		return                        # don't fire a telegraphed attack at a corpse
+	if not is_instance_valid(_player) or _player.is_dead:
+		return                        # don't fire a telegraphed attack at a corpse (or freed player)
 	match which:
 		"probe_dash":   _do_probe_dash()
 		"probe_fan":    _do_probe_fan()
@@ -419,7 +421,7 @@ func _summon_minion(kind: String) -> void:
 # ── Contact / damage ───────────────────────────────────────────────────────────
 
 func _contact_damage() -> void:
-	if _hit_cd > 0.0 or _player == null or _player.is_dead:
+	if _hit_cd > 0.0 or not is_instance_valid(_player) or _player.is_dead:
 		return
 	if global_position.distance_to(_player.global_position) < radius + 12.0:
 		_player.take_damage(damage)
