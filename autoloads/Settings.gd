@@ -16,6 +16,10 @@ var fullscreen : bool  = false
 const QUALITY_TIERS := ["low", "medium", "high", "extreme"]
 var graphics_quality : String = "high"
 signal graphics_quality_changed(quality: String)
+# --- ADDED: pacing --- multiplier on the day/night cycle length (1 = default 420s; 2 =
+# twice as long). Progression divides play_time's advance by this, so the whole cycle +
+# everything keyed on time-of-day slows uniformly. 1.0..3.0.
+var day_length_mult : float = 1.0
 
 # Set once the player beats the game; unlocks the seed picker in the main menu
 # (new games are random until then). Persisted across runs.
@@ -59,6 +63,11 @@ func set_seen_intro(on: bool) -> void:
 		return
 	seen_intro = on
 	_save()
+
+func set_day_length_mult(v: float) -> void:
+	day_length_mult = clampf(v, 1.0, 3.0)
+	_save()
+
 
 func set_graphics_quality(q: String) -> void:
 	if not QUALITY_TIERS.has(q):
@@ -116,6 +125,7 @@ func _load() -> void:
 	graphics_quality = q if QUALITY_TIERS.has(q) else "high"
 	game_beaten = bool(data.get("game_beaten", game_beaten))
 	seen_intro = bool(data.get("seen_intro", seen_intro))
+	day_length_mult = clampf(float(data.get("day_length_mult", day_length_mult)), 1.0, 3.0)
 
 
 func _save() -> void:
@@ -125,5 +135,5 @@ func _save() -> void:
 	f.store_string(JSON.stringify({
 		"master": master_vol, "music": music_vol, "sfx": sfx_vol, "fullscreen": fullscreen,
 		"graphics_quality": graphics_quality, "game_beaten": game_beaten,
-		"seen_intro": seen_intro,
+		"seen_intro": seen_intro, "day_length_mult": day_length_mult,
 	}))

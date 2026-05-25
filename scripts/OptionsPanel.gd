@@ -58,6 +58,7 @@ func _build() -> void:
 	vb.add_child(fs)
 
 	_add_quality_selector(vb)
+	_add_daylength_selector(vb)
 
 	var back := Button.new()
 	back.text = "VOLTAR"
@@ -106,6 +107,35 @@ func _add_quality_selector(parent: VBoxContainer) -> void:
 		b.button_pressed = (Settings.graphics_quality == tier)
 		b.custom_minimum_size = Vector2(74, 32)
 		b.pressed.connect(Settings.set_graphics_quality.bind(tier))
+		hb.add_child(b)
+	parent.add_child(row)
+
+
+## Day-length picker: three mutually-exclusive buttons setting Settings.day_length_mult
+## (Normal / Longo / Muito longo → 1×/1.5×/2× the day-night cycle).
+func _add_daylength_selector(parent: VBoxContainer) -> void:
+	var row := VBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	var lbl := Label.new()
+	lbl.text = "Duração do dia"
+	lbl.add_theme_font_size_override("font_size", 14)
+	lbl.add_theme_color_override("font_color", Color("#cfe0f0"))
+	row.add_child(lbl)
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 6)
+	row.add_child(hb)
+
+	var opts := [["Normal", 1.0], ["Longo", 1.5], ["Muito longo", 2.0]]
+	var bg := ButtonGroup.new()
+	for opt: Array in opts:
+		var b := Button.new()
+		b.text = str(opt[0])
+		b.toggle_mode = true
+		b.button_group = bg
+		b.button_pressed = is_equal_approx(Settings.day_length_mult, float(opt[1]))
+		b.custom_minimum_size = Vector2(96, 32)
+		b.pressed.connect(Settings.set_day_length_mult.bind(float(opt[1])))
 		hb.add_child(b)
 	parent.add_child(row)
 

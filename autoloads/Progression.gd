@@ -92,7 +92,9 @@ func stop_run() -> void:
 
 func _process(delta: float) -> void:
 	if _running:
-		play_time += delta
+		# Divide by the day-length setting so a higher multiplier lengthens the whole
+		# day/night cycle (and everything keyed on time-of-day) uniformly.
+		play_time += delta / maxf(1.0, Settings.day_length_mult)
 
 
 func record_death() -> void:
