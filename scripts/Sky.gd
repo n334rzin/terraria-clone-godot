@@ -26,6 +26,7 @@ var _cloud_x   : float = 0.0
 # --- ADDED: weather --- eases 0→1 while it rains; greys the sky + dims the sun.
 var _rain      : float = 0.0
 var _raining   : bool  = false
+var _corrupt   : bool  = false   # Lua Corrompida → recolours the moon blood-red
 
 var _stars  : Array = []   # [Vector2 uv, phase]
 var _clouds : Array = []   # [uv, scale, speed]
@@ -64,6 +65,7 @@ func _ready() -> void:
 		_clouds.append([Vector2(rng.randf(), rng.randf() * 0.4 + 0.05),
 						rng.randf() * 0.6 + 0.7, rng.randf() * 0.4 + 0.3])
 	Events.weather_changed.connect(func(r: bool): _raining = r)
+	Events.corrupt_moon_changed.connect(func(a: bool): _corrupt = a)
 
 
 func update_visual(day_light: float, cave: float, t: float) -> void:
@@ -161,13 +163,19 @@ func _draw_sky() -> void:
 		var mx := fmod(_t + 0.5, 1.0) * size.x
 		var my := size.y * (0.62 - 0.5 * sin(fmod(_t + 0.5, 1.0) * PI))
 		var ma := clampf((0.5 - _day_light) * 1.6, 0, 1) * sky_vis
-		_painter.draw_circle(Vector2(mx, my), 40, Color(0.7, 0.78, 1.0, ma * 0.10))
-		_painter.draw_circle(Vector2(mx, my), 27, Color(0.78, 0.84, 1.0, ma * 0.20))
-		_painter.draw_circle(Vector2(mx, my), 18, Color(0.92, 0.95, 1.05, ma))
+		# Lua Corrompida recolours the moon an ominous blood-red (HDR core blooms).
+		var halo := Color(1.0, 0.33, 0.30) if _corrupt else Color(0.7, 0.78, 1.0)
+		var mid  := Color(1.2, 0.36, 0.34) if _corrupt else Color(0.78, 0.84, 1.0)
+		var disc := Color(1.5, 0.42, 0.38) if _corrupt else Color(0.92, 0.95, 1.05)
+		var crat := Color(0.7, 0.16, 0.18) if _corrupt else Color(0.78, 0.82, 0.95)
+		var halo_r := 48.0 if _corrupt else 40.0
+		_painter.draw_circle(Vector2(mx, my), halo_r, Color(halo.r, halo.g, halo.b, ma * 0.12))
+		_painter.draw_circle(Vector2(mx, my), 27, Color(mid.r, mid.g, mid.b, ma * 0.20))
+		_painter.draw_circle(Vector2(mx, my), 18, Color(disc.r, disc.g, disc.b, ma))
 		# Faint craters for character.
-		_painter.draw_circle(Vector2(mx + 5, my - 3), 3.5, Color(0.78, 0.82, 0.95, ma * 0.7))
-		_painter.draw_circle(Vector2(mx - 4, my + 5), 2.5, Color(0.78, 0.82, 0.95, ma * 0.7))
-		_painter.draw_circle(Vector2(mx + 2, my + 6), 2.0, Color(0.78, 0.82, 0.95, ma * 0.6))
+		_painter.draw_circle(Vector2(mx + 5, my - 3), 3.5, Color(crat.r, crat.g, crat.b, ma * 0.7))
+		_painter.draw_circle(Vector2(mx - 4, my + 5), 2.5, Color(crat.r, crat.g, crat.b, ma * 0.7))
+		_painter.draw_circle(Vector2(mx + 2, my + 6), 2.0, Color(crat.r, crat.g, crat.b, ma * 0.6))
 
 	# ── Clouds ───────────────────────────────────────────────────────────────────
 	var cloud_a := clampf(_day_light * 0.6 * sky_vis, 0, 1)

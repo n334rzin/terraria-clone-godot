@@ -83,6 +83,8 @@ signal recall_requested()
 signal weather_changed(raining: bool)
 # --- ADDED: weather --- a lightning strike during a storm; ScreenFX flashes the screen.
 signal lightning()
+# --- ADDED: Lua Corrompida --- a rare blood-moon night: red moon + heavier spawns.
+signal corrupt_moon_changed(active: bool)
 
 # ── Story choice ──────────────────────────────────────────────────────────────
 # --- ADDED: endgame binary-choice flow ---

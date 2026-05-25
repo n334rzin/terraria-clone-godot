@@ -41,6 +41,11 @@ var _raining   : bool = false
 var _weather_t : float = 0.0
 var _lightning_t : float = 0.0
 
+# --- ADDED: Lua Corrompida --- a rare blood-moon night (gated behind the 1st boss):
+# the moon turns red (Sky) and surface monsters come harder + faster (EnemyManager).
+const CORRUPT_MOON_CHANCE := 0.14
+var _corrupt_moon : bool = false
+
 
 func setup(cm, plyr, gen: WorldGenerator, em, dm) -> void:
 	chunk_manager = cm
@@ -69,6 +74,9 @@ func _process(dt: float) -> void:
 		# --- ADDED: progression --- arm this night's batch of Fallen Stars.
 		_stars_left = STARS_PER_NIGHT
 		_star_t = randf_range(STAR_MIN_INTERVAL, STAR_MAX_INTERVAL)
+		_maybe_corrupt_moon()
+	elif not night and _was_night and _corrupt_moon:
+		_set_corrupt_moon(false)            # the corrupted night ends at dawn
 	_was_night = night
 
 	# --- ADDED: progression --- drip Fallen Stars onto the surface near the player.
@@ -120,6 +128,25 @@ func _try_horde() -> void:
 		var surf := generator.get_surface_row(bx)
 		if chunk_manager.get_block(bx, surf - 1) == Blocks.AIR:
 			enemy_manager._spawn(["slime", "zombie"][randi() % 2], bx, surf - 1)
+
+
+# --- ADDED: Lua Corrompida ---
+## Rolls (once per night) for a Corrupted Moon. Gated behind the first boss so it's a
+## mid-game+ surprise rather than something a fresh player hits on night one.
+func _maybe_corrupt_moon() -> void:
+	if _corrupt_moon or Progression.boss_count < 1:
+		return
+	if randf() < CORRUPT_MOON_CHANCE:
+		_set_corrupt_moon(true)
+
+
+func _set_corrupt_moon(on: bool) -> void:
+	_corrupt_moon = on
+	Events.corrupt_moon_changed.emit(on)
+	if on:
+		Events.toast.emit("A Lua Corrompida se ergue — a noite será longa.", Color("#ff5566"))
+	else:
+		Events.toast.emit("A Lua Corrompida se põe.", Color("#ff9090"))
 
 
 # --- ADDED: progression ---

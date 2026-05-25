@@ -31,6 +31,7 @@ var _triggered_vaults : Dictionary = {}   # Vector2i → true (woken; never re-w
 const DANGER_BLOCKS := 22
 var _combat_active := false
 var _was_night := false   # tracks the night→day edge so dawn cleanup runs once
+var _corrupt_moon := false   # Lua Corrompida → bigger cap + faster spawns this night
 
 
 func setup(cm, plyr, gen: WorldGenerator, dm) -> void:
@@ -40,6 +41,12 @@ func setup(cm, plyr, gen: WorldGenerator, dm) -> void:
 	drop_manager  = dm
 	if not Events.vault_guardian.is_connected(_on_vault_guardian):
 		Events.vault_guardian.connect(_on_vault_guardian)
+	if not Events.corrupt_moon_changed.is_connected(_on_corrupt_moon):
+		Events.corrupt_moon_changed.connect(_on_corrupt_moon)
+
+
+func _on_corrupt_moon(active: bool) -> void:
+	_corrupt_moon = active
 
 
 func _process(dt: float) -> void:
@@ -54,6 +61,8 @@ func _process(dt: float) -> void:
 		# rising pressure instead of a flat switch flipping on.
 		var np := _night_progress()
 		_timer = SPAWN_INTERVAL * (1.0 - 0.6 * np)   # 9s at dusk → ~3.6s at midnight
+		if _corrupt_moon:
+			_timer *= 0.65                            # Lua Corrompida: they come faster
 		_try_spawn(np)
 	_despawn_far()
 	_check_vaults()
@@ -115,6 +124,8 @@ func _try_spawn(np: float = 0.0) -> void:
 	# Surface cap grows with how deep into the night it is (4 at dusk → 8 at midnight);
 	# hardmode adds a few more on top for extra pressure.
 	var cap := MAX_ENEMIES + int(round(np * 4.0)) + (3 if Progression.hardmode else 0)
+	if _corrupt_moon:
+		cap += 5                                       # Lua Corrompida: a denser swarm
 	if _enemy_count() >= cap:
 		return
 

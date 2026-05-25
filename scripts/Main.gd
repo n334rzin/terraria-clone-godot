@@ -117,6 +117,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "bossshow":
 		_run_bossshow(args)
 		return
+	if args.size() > 0 and args[0] == "corruptmoon":
+		_run_corruptmoon(args)
+		return
 	if args.size() > 0 and args[0] == "stack":
 		_run_stack(args)
 		return
@@ -3149,6 +3152,48 @@ func _run_bossshow(args: Array) -> void:
 	var d1: int = dm.get_child_count() if dm else 0
 	print("BOSSSHOW id=%s drops=%d->%d abs=%s" % [
 		bid, d0, d1, ProjectSettings.globalize_path(dir + "/bossshow.png")])
+	get_tree().quit()
+
+
+## Lua Corrompida showcase: forces the event at midnight on the surface, captures the
+## blood-red moon, and confirms the flag reached the spawner. -- corruptmoon [seed]
+func _run_corruptmoon(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	var player = _world.get_player()
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs)
+	Progression.boss_count = maxi(Progression.boss_count, 1)
+	Progression.play_time = 0.0           # midnight → night sky, moon high
+	player.global_position = Vector2(px * bs + 8, (gen.get_surface_row(px) - 4) * bs)
+	player.velocity = Vector2.ZERO
+	await _settle(24)                       # let the lighting ease into night
+	Events.corrupt_moon_changed.emit(true)
+	await _settle(16)
+	if _world._camera:
+		_world._camera.zoom = Vector2(1.3, 1.3)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	var stk: Array = [get_tree().root]
+	while not stk.is_empty():
+		var nd: Node = stk.pop_back()
+		var scr = nd.get_script()
+		if scr != null:
+			var p := String(scr.resource_path)
+			if p.ends_with("StoryBeatUI.gd") or p.ends_with("SpeechBubble.gd"):
+				nd.queue_free()
+				continue
+		for ch in nd.get_children():
+			stk.append(ch)
+	await _settle(10)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/corruptmoon.png")
+	var em_flag: bool = _world._enemies._corrupt_moon
+	print("CORRUPTMOON em_corrupt=%s abs=%s" % [
+		str(em_flag), ProjectSettings.globalize_path(dir + "/corruptmoon.png")])
 	get_tree().quit()
 
 
