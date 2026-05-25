@@ -1016,7 +1016,10 @@ func _run_treez(args: Array) -> void:
 	var dir := "user://shots"
 	DirAccess.make_dir_recursive_absolute(dir)
 	get_viewport().get_texture().get_image().save_png(dir + "/treez.png")
-	print("TREEZ seed=%d tree=(%d,%d..%d) entities=%d [%s] player_z=%d abs=%s" % [
+	# Second frame a beat later so the foliage-sway shader can be diffed against the first.
+	await get_tree().create_timer(0.7).timeout
+	get_viewport().get_texture().get_image().save_png(dir + "/treez2.png")
+	print("TREEZ seed=%d tree=(%d,%d..%d) entities=%d [%s] player_z=%d frames=2 abs=%s" % [
 		seed_v, tree_col, top_row, base_row, froze.size(), ", ".join(zlist),
 		player.z_index, ProjectSettings.globalize_path(dir + "/treez.png")])
 	get_tree().quit()

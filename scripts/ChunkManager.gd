@@ -23,6 +23,8 @@ var _tilemap     : TileMap
 var _liquid_tilemap : TileMap     # WATER/LAVA on their own layer so they can run a
                                   # wave shader (see res://water.gdshader) — otherwise
                                   # liquids read as flat static squares.
+var _foliage_tilemap : TileMap    # LEAVES on their own layer so a wind-sway shader
+                                  # (res://foliage.gdshader) makes the canopy rustle.
 var _tileset     : TileSet
 var _generator   : WorldGenerator
 var _structures  : StructureGen
@@ -1222,6 +1224,18 @@ func _build_tilemap() -> void:
 	_liquid_tilemap.material = wmat
 	add_child(_liquid_tilemap)
 
+	# Foliage (leaves) on its own layer too, with a wind-sway shader. z1: in front of
+	# solid blocks (the canopy reads over the trunk) but behind entities (z2)/player (z3).
+	_foliage_tilemap = TileMap.new()
+	_foliage_tilemap.tile_set = _tileset
+	_foliage_tilemap.name     = "FoliageTileMap"
+	_foliage_tilemap.z_index  = 1
+	_foliage_tilemap.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var fmat := ShaderMaterial.new()
+	fmat.shader = load("res://foliage.gdshader")
+	_foliage_tilemap.material = fmat
+	add_child(_foliage_tilemap)
+
 
 # ── Wall tileset / tilemap construction (Lever 2) ─────────────────────────────
 
@@ -1781,6 +1795,7 @@ func reload_with_changes(new_changes: Dictionary) -> void:
 	_loaded.clear()
 	_tilemap.clear()
 	_liquid_tilemap.clear()
+	_foliage_tilemap.clear()
 	_wall_tilemap.clear()
 
 
@@ -1793,6 +1808,7 @@ func _unpaint_chunk(cp: Vector2i) -> void:
 			_tilemap.erase_cell(0, cell)
 			_tilemap.erase_cell(OVERLAY_LAYER, cell)
 			_liquid_tilemap.erase_cell(0, cell)
+			_foliage_tilemap.erase_cell(0, cell)
 			_wall_tilemap.erase_cell(0, cell)
 			_free_crystal_light(cell)
 			_free_lava_light(cell)
@@ -1832,13 +1848,21 @@ func _set_tile(bx: int, by: int, block_id: int) -> void:
 			_spawn_block_light(cell, block_id)
 	else:
 		_free_block_light(cell)
-	# Liquids paint to the shader-driven liquid tilemap; everything else to the base.
+	# Liquids → shader-driven liquid layer; leaves → wind-sway foliage layer; rest → base.
 	if block_id == Blocks.WATER or block_id == Blocks.LAVA:
 		_tilemap.erase_cell(0, cell)
+		_foliage_tilemap.erase_cell(0, cell)
 		var vl: int = (absi(bx * 73856093) ^ absi(by * 19349663)) % VARIANTS
 		_liquid_tilemap.set_cell(0, cell, _source_ids[block_id], Vector2i(vl, 0))
 		return
+	if block_id == Blocks.LEAVES or block_id == Blocks.CORRUPT_LEAVES:
+		_tilemap.erase_cell(0, cell)
+		_liquid_tilemap.erase_cell(0, cell)
+		var vf: int = (absi(bx * 73856093) ^ absi(by * 19349663)) % VARIANTS
+		_foliage_tilemap.set_cell(0, cell, _source_ids[block_id], Vector2i(vf, 0))
+		return
 	_liquid_tilemap.erase_cell(0, cell)
+	_foliage_tilemap.erase_cell(0, cell)
 	if block_id == Blocks.AIR:
 		_tilemap.erase_cell(0, cell)
 	elif _source_ids.has(block_id):
