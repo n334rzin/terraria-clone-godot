@@ -78,7 +78,11 @@ func _ready() -> void:
 	env.glow_strength      = 1.0
 	env.glow_bloom         = 0.12
 	env.glow_blend_mode    = Environment.GLOW_BLEND_MODE_SCREEN
-	env.glow_hdr_threshold = 1.0
+	# Only genuinely HDR-bright sources (sun core, lava, boss FX, the carry-light core)
+	# bloom — NOT ordinary torch-lit sprites. A low threshold made warm lamps blow nearby
+	# NPC faces into white blobs ("claridade na cara"). 1.5 keeps the bloom for the truly
+	# bright while leaving torch-lit characters clean.
+	env.glow_hdr_threshold = 1.5
 	env.glow_hdr_scale     = 2.0
 	env.set_glow_level(1, 1.0)
 	env.set_glow_level(3, 1.0)

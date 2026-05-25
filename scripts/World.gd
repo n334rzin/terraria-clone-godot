@@ -445,7 +445,9 @@ func _setup_glow() -> void:
 	env.glow_strength        = 0.9
 	env.glow_bloom           = 0.0
 	env.glow_blend_mode      = Environment.GLOW_BLEND_MODE_SCREEN
-	env.glow_hdr_threshold   = 1.2
+	# Raised so torch-lit sprites (NPC faces by a wall/lamp torch) stop blooming into white
+	# blobs; only genuinely HDR-bright sources bloom. Kept in sync with Lighting.gd's env.
+	env.glow_hdr_threshold   = 1.5
 	env.glow_hdr_scale       = 1.3
 	env.set_glow_level(2, 0.7)
 	env.set_glow_level(4, 0.4)

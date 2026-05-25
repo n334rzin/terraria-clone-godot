@@ -496,7 +496,8 @@ func _run_town(args: Array) -> void:
 	_on_start_requested(seed_v)
 	if args.size() > 3:
 		Settings.set_graphics_quality(str(args[3]))
-	Progression.play_time = 210.0
+	# Optional arg 4 = time-of-day (so torch glare can be reviewed at dusk/night).
+	Progression.play_time = float(args[4]) if args.size() > 4 else 210.0
 	# Unlock the townsfolk arrival conditions + wait by REAL time so the village
 	# populates for the shot. (Arrivals fire ~1 per 3.5s of GAME time; the harness
 	# runs uncapped, so a frame-count wait would accumulate far too little.)

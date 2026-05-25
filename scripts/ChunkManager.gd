@@ -184,8 +184,12 @@ func _spawn_block_light(cell: Vector2i, block_id: int) -> void:
 	var light := PointLight2D.new()
 	light.texture       = _crystal_light_tex
 	light.color         = Blocks.get_color(block_id).lerp(Color(1.0, 0.85, 0.5), 0.4)
-	light.energy        = clampf(1.1 + float(Blocks.get_light_emission(block_id)) * 0.07, 1.1, 2.1)
-	light.texture_scale = 1.5
+	# Gentle warm glow. Kept well under the bloom HDR threshold so a torch lights a room
+	# WITHOUT over-brightening a nearby sprite (an NPC standing by a wall/lamp torch) into
+	# a blown-out white blob — the recurring "claridade na cara" bug. The player's
+	# carry-light handles actual cave navigation; these placed lights are mood/decor.
+	light.energy        = clampf(0.55 + float(Blocks.get_light_emission(block_id)) * 0.025, 0.55, 0.9)
+	light.texture_scale = 1.3
 	light.blend_mode    = Light2D.BLEND_MODE_ADD
 	light.global_position = Vector2(cell.x * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5,
 		cell.y * Blocks.BLOCK_SIZE + Blocks.BLOCK_SIZE * 0.5)
