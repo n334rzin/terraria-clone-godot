@@ -117,6 +117,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "bugcheck":
 		_run_bugcheck(args)
 		return
+	if args.size() > 0 and args[0] == "meteor":
+		_run_meteor(args)
+		return
 	if args.size() > 0 and args[0] == "lab":
 		_run_lab(args)
 		return
@@ -1292,6 +1295,86 @@ func _run_bugcheck(args: Array) -> void:
 	await get_tree().create_timer(2.0).timeout
 	var fy1: float = (drop_foe as Node2D).global_position.y if (drop_foe and is_instance_valid(drop_foe)) else fy0
 	print("BUGCHECK | ENEMY_DROPS_DOWN dy=%.0f  %s" % [fy1 - fy0, "PASS" if (fy1 - fy0) > 24.0 else "FAIL"])
+	get_tree().quit()
+
+
+## Meteor behavioural test: (a) a plank platform across the strike zone survives repeated
+## strikes (meteor respects built blocks); (b) strikes on a SNOW column leave OBSIDIAN, not
+## hellstone. Prints PASS/FAIL lines. Run WITHOUT --headless: -- meteor [seed]
+func _run_meteor(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	await _settle(20)
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var we = null
+	for c in _world.get_children():
+		if c is WorldEvents:
+			we = c
+	if we == null:
+		print("METEOR: no WorldEvents node")
+		get_tree().quit()
+		return
+	var px := int(player.global_position.x / bs)
+
+	# (a) HOUSE RESPECT: lay a plank roof across the whole ±9 strike band, force many
+	# strikes, assert every plank survived.
+	for dx: int in range(-12, 13):
+		var sy: int = gen.get_surface_row(px + dx)
+		cm.set_block(px + dx, sy, Blocks.PLANK)
+	var count_planks := func() -> int:
+		var n := 0
+		for dx: int in range(-12, 13):
+			var sy: int = gen.get_surface_row(px + dx)
+			for yy: int in range(sy - 3, sy + 3):
+				if cm.get_block(px + dx, yy) == Blocks.PLANK:
+					n += 1
+		return n
+	var planks0: int = count_planks.call()
+	player.global_position = Vector2(px * bs + 6, (gen.get_surface_row(px) - 8) * bs)
+	for _i in range(16):
+		we._strike_meteor()
+	await _settle(6)
+	var planks1: int = count_planks.call()
+	print("METEOR | HOUSE_RESPECT planks %d->%d  %s" % [planks0, planks1, "PASS" if planks1 >= planks0 else "FAIL"])
+
+	# (b) SNOW -> OBSIDIAN: find a snow column with snow for ±10 around it, strike there,
+	# assert obsidian appears and no hellstone is left in the snow.
+	var snow_bx := -1
+	for r: int in range(0, 9000):
+		for c: int in [px + r, px - r]:
+			if c > 30 and c < WorldGenerator.WORLD_WIDTH - 30 and int(gen.biome_at(c)) == WorldGenerator.BIOME_SNOW \
+					and int(gen.biome_at(c - 10)) == WorldGenerator.BIOME_SNOW \
+					and int(gen.biome_at(c + 10)) == WorldGenerator.BIOME_SNOW:
+				snow_bx = c
+				break
+		if snow_bx >= 0:
+			break
+	if snow_bx < 0:
+		print("METEOR | SNOW_OBSIDIAN  SKIP (no wide snow band on seed %d)" % seed_v)
+		get_tree().quit()
+		return
+	player.global_position = Vector2(snow_bx * bs + 6, (gen.get_surface_row(snow_bx) - 8) * bs)
+	await _settle(8)
+	for _i in range(20):
+		we._strike_meteor()
+	await _settle(6)
+	var obsidian := 0
+	var hellstone := 0
+	for dx: int in range(-12, 13):
+		var c := snow_bx + dx
+		if int(gen.biome_at(c)) != WorldGenerator.BIOME_SNOW:
+			continue
+		var sy: int = gen.get_surface_row(c)
+		for yy: int in range(sy - 3, sy + 4):
+			var b: int = cm.get_block(c, yy)
+			if b == Blocks.OBSIDIAN: obsidian += 1
+			elif b == Blocks.HELLSTONE: hellstone += 1
+	print("METEOR | SNOW_OBSIDIAN obsidian=%d hellstone=%d  %s" % [
+		obsidian, hellstone, "PASS" if (obsidian > 0 and hellstone == 0) else "FAIL"])
 	get_tree().quit()
 
 

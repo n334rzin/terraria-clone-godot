@@ -140,19 +140,24 @@ func _spawn_fallen_star() -> void:
 
 func _strike_meteor() -> void:
 	var pbx := floori(player.global_position.x / Blocks.BLOCK_SIZE)
-	var bx := pbx + randi_range(-14, 14) * (1 if randf() < 0.5 else -1)
-	bx = clampi(bx, 4, WorldGenerator.WORLD_WIDTH - 4)
+	# Land closer to the player (less scatter across the map) than the old ±14.
+	var bx := clampi(pbx + randi_range(-9, 9), 4, WorldGenerator.WORLD_WIDTH - 4)
 	var surf := generator.get_surface_row(bx)
 
-	# Carve/fill a small crater of hellstone
+	# In the cold tundra the meteor freezes to OBSIDIAN instead of hot hellstone.
+	var fill := Blocks.OBSIDIAN if generator.biome_at(bx) == WorldGenerator.BIOME_SNOW else Blocks.HELLSTONE
+	# Carve/fill a small crater — but DON'T punch through built blocks (a house/structure
+	# the player or village made); the meteor respects walls instead of vaporising homes.
 	for dy in range(-2, 3):
 		for dx in range(-3, 4):
 			if dx * dx + dy * dy <= 7:
 				var by := surf + dy
+				if _is_built(chunk_manager.get_block(bx + dx, by)):
+					continue
 				if dy < 0:
 					chunk_manager.set_block(bx + dx, by, Blocks.AIR)
 				else:
-					chunk_manager.set_block(bx + dx, by, Blocks.HELLSTONE)
+					chunk_manager.set_block(bx + dx, by, fill)
 
 	var impact := Vector2(bx * Blocks.BLOCK_SIZE, surf * Blocks.BLOCK_SIZE)
 	if drop_manager:
@@ -164,3 +169,11 @@ func _strike_meteor() -> void:
 	# Hurt the player if caught in the blast
 	if player.global_position.distance_to(impact) < 5 * Blocks.BLOCK_SIZE:
 		player.take_damage(25)
+
+
+## Built/structure blocks the meteor must not vaporise (houses, village, player builds).
+const _BUILT := [Blocks.PLANK, Blocks.WINDOW, Blocks.ROOF, Blocks.DOOR_CLOSED, Blocks.DOOR_OPEN,
+	Blocks.CHEST, Blocks.WORKBENCH, Blocks.FURNACE, Blocks.ANVIL, Blocks.ALCHEMY_TABLE,
+	Blocks.METAL_HULL, Blocks.WOOD, Blocks.TORCH_BLOCK]
+func _is_built(id: int) -> bool:
+	return id in _BUILT

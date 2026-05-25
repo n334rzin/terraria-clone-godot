@@ -17,8 +17,8 @@ const TILE  := 16
 const W     := 96            # region width in tiles (wider than the screen at zoom 2)
 const H     := 64            # region height in tiles
 const RAMP  := 7.0           # tiles below a column's surface to reach full dark
-const MAX_DARK := 0.94       # near-black unlit underground → you MUST place torches to see
-const PLAYER_R := 5.0        # the carry-glow reveal radius (tiles) — small, so torches matter
+const MAX_DARK := 0.97       # all-but-black unlit underground → torches are REQUIRED to see
+const PLAYER_R := 4.0        # the carry-glow reveal radius (tiles) — just a small safety bubble
 const RECOMPUTE_DT := 0.08
 
 var _player
