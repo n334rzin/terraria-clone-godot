@@ -55,15 +55,33 @@ var _atk_cd       : float = 0.0
 var _help_interval: float = 14.0
 var _help_cd      : float = 6.0
 
-# ── Leash / anti-disappear tuning ──────────────────────────────────────────────
-# Villagers vanished because the soft leash only nudged the wander direction every
-# few seconds — between nudges (or when chasing a foe, or shoved by knockback) they
-# could keep drifting, walk off a ledge, or fall through unloaded terrain and never
-# come back. The leash is now HARD: past LEASH_SOFT the NPC walks straight home every
-# frame, and past LEASH_HARD (or if it falls well below its home surface, i.e. into
-# the void/a cave) it is rescued back onto its home column. home_bx is the anchor.
-const LEASH_SOFT  : float = 8.0     # blocks; beyond this, force a walk-back NOW
-const LEASH_HARD  : float = 18.0    # blocks; beyond this, snap back to home surface
+# ── Wander / leash tuning ──────────────────────────────────────────────────────
+# Townsfolk used to JITTER and grind against hut walls because the old loop re-rolled
+# a RAW direction every few seconds (so at the leash edge it could flip outward↔inward
+# every frame) AND, past LEASH_SOFT, FORCE-walked straight home EVERY frame at a fixed
+# velocity — if home sat across a wall or the NPC was already against a hut wall, that
+# just shoved it INTO the wall forever (visible vibration / stuck). There was also no
+# wall/ledge awareness, so they walked into walls and off cliffs.
+#
+# New model: pick a TARGET column within ±WANDER_RADIUS of home, amble toward it at a
+# calm pace, then PAUSE a beat and pick a fresh target — no per-frame direction flips.
+# A wall directly ahead or a 2+ tile drop ahead makes the NPC stop and re-target
+# instead of grinding. The leash just BIASES the next target back toward home; the
+# every-frame shove and the normal-case teleport are gone.
+const WANDER_RADIUS : int   = 6      # blocks each side of home the NPC ambles within
+const WALK_SPEED     : float = 32.0  # px/s — a calm stroll (was 35/40, felt frantic)
+const ARRIVE_EPS     : float = 6.0   # px; "reached" the target column within this
+const LEASH_SOFT     : float = 8.0   # blocks from home; beyond this, bias targets back
+var _wander_tx       : float = INF   # current target column centre, in WORLD px (INF = none)
+var _idle_t          : float = 0.0   # >0 while pausing at a reached target (no h-move)
+
+# ── Anti-disappear (last-resort rescue only) ────────────────────────────────────
+# The calm leash keeps a villager near home in normal play, so the rescue-teleport is
+# now a TRUE last resort: only if it fell well below its home surface (into the void /
+# a cave) or ended up absurdly far (knockback off the map, unloaded-terrain fall). The
+# generous LEASH_HARD threshold means ordinary ambling/steps never trip it, so there's
+# no snapping. home_bx is the anchor.
+const LEASH_HARD  : float = 40.0    # blocks; only an ABSURD distance triggers a reposition
 const LEASH_FALL  : int   = 14      # rows below home surface → rescue (fell off/into void)
 var _rescue_cd    : float = 0.0     # throttles surface lookups for the rescue check
 # The QA/screenshot harnesses (Main.gd `--` CLI modes) deliberately fling NPCs to a
@@ -364,43 +382,39 @@ func _physics_process(dt: float) -> void:
 
 	var foe = _nearest_enemy(_atk_range)
 
-	# ── Movement: face/hold near a foe, otherwise wander ────────────────────────
+	# ── Movement: face/hold near a foe, otherwise amble toward a wander target ───
 	if foe != null:
 		var dir := signf(foe.global_position.x - global_position.x)
-		# Keep a little distance so the villager kites rather than body-blocks.
+		# Keep a little distance so the villager kites rather than body-blocks. Still
+		# respect terrain so it never grinds a wall while side-stepping a foe.
 		var gap : float = absf(foe.global_position.x - global_position.x)
-		velocity.x = (dir if gap > 90.0 else -dir) * 30.0
-		_wander_dir = dir
+		var fdir : float = (dir if gap > 90.0 else -dir)
+		if not _path_clear(fdir):
+			fdir = 0.0
+		velocity.x = fdir * 30.0
+		_wander_dir = dir            # keep facing the foe even when holding ground
+		_wander_tx = INF             # drop any stale stroll target; re-pick after combat
 		if _atk_cd <= 0.0:
 			_atk_cd = _atk_interval
 			_fire_at(foe)
 	else:
-		# HARD leash: distance from home (in blocks) is checked EVERY frame, not just
-		# at the wander tick. Past LEASH_SOFT we override the wander and march straight
-		# back home right away, so an NPC can never keep drifting between nudges.
-		var from_home : float = (global_position.x / Blocks.BLOCK_SIZE) - float(home_bx)
-		if home_bx > -99999 and absf(from_home) > LEASH_SOFT:
-			_wander_dir = -signf(from_home)
-			_wander_t = randf_range(1.5, 4.0)   # don't let a stale tick flip us outward
-			velocity.x = _wander_dir * 40.0       # a touch quicker on the way home
-		else:
-			_wander_t -= dt
-			if _wander_t <= 0.0:
-				_wander_t = randf_range(1.5, 4.0)
-				# Within the leash: amble freely so villagers feel alive around home.
-				_wander_dir = [-1.0, 0.0, 1.0][randi() % 3]
-			velocity.x = _wander_dir * 35.0
+		_wander(dt)
 
 	move_and_slide()
-	if is_on_wall():
-		_wander_dir = 0.0
+	# Hit a wall mid-stroll (e.g. a freshly-placed block): drop the target and pause a
+	# beat so we re-pick instead of leaning into it. Open doors aren't walls (handled in
+	# _path_clear); this is the engine's own collision backstop.
+	if is_on_wall() and absf(velocity.x) > 1.0:
+		_wander_tx = INF
+		if _idle_t <= 0.0:
+			_idle_t = randf_range(0.3, 0.8)
 
-	# ── Anti-disappear rescue ───────────────────────────────────────────────────
-	# A backstop for the cases a walk-back can't fix: shoved far by knockback, walked
-	# off a cliff, or fell through terrain that wasn't loaded. If we end up past the
-	# HARD radius or well below our home surface, snap back onto the home column so a
-	# home villager is ALWAYS present near its camp. Throttled so the surface lookup
-	# isn't run every physics frame.
+	# ── Anti-disappear rescue (last resort only) ────────────────────────────────
+	# The calm leash (in _wander) handles normal drift, so this is now ONLY for cases a
+	# walk-back can't fix: fell into the void / a deep cave, or got flung an absurd
+	# distance (knockback off the map, unloaded-terrain fall). The generous thresholds
+	# mean ordinary ambling never trips it → no snapping. Throttled so the surface
+	# lookup isn't run every physics frame.
 	_rescue_cd -= dt
 	if home_bx > -99999 and _rescue_cd <= 0.0 and not _qa_run:
 		_rescue_cd = 0.4
@@ -426,15 +440,78 @@ func _physics_process(dt: float) -> void:
 		var anim := "walk" if moving else "idle"
 		if _sprite.animation != anim:
 			_sprite.play(anim)
-		if absf(velocity.x) > 1.0:
+		# Facing: while moving, face travel; while standing idle near the player (and not
+		# busy with a foe), gently turn to face them so a chatting villager looks at you.
+		if moving:
 			_sprite.flip_h = velocity.x < 0.0
+		elif foe == null and _player != null and not _player.is_dead \
+		   and _player.global_position.distance_to(global_position) < 110.0:
+			_sprite.flip_h = _player.global_position.x < global_position.x
 
 
-## Hard backstop for the soft walk-back: if the villager has been carried past the
-## HARD leash radius, or has dropped well below its home surface (fell off a ledge or
-## through unloaded terrain — the classic "they disappeared" case), set it back down
-## ON its home column at the surface. Velocity is zeroed so it doesn't keep its fall
-## speed. Uses the manager's generator for the surface row (no World.gd dependency).
+## Can the villager step one tile in direction `dir` without grinding a wall or
+## strolling off a cliff? Samples the column just ahead: a solid block at body height
+## blocks it; no ground within ~2 tiles below the foot ahead is a drop, also blocks.
+func _path_clear(dir: float) -> bool:
+	if dir == 0.0 or _chunk_manager == null:
+		return true
+	var bs : int = Blocks.BLOCK_SIZE
+	var step : int = 1 if dir > 0.0 else -1
+	var col : int = floori(global_position.x / float(bs))
+	var row : int = floori(global_position.y / float(bs))
+	var cx : int = col + step
+	if Blocks.is_solid(_chunk_manager.get_block(cx, row)) \
+	   or Blocks.is_solid(_chunk_manager.get_block(cx, row + 1)):
+		return false
+	if not (Blocks.is_solid(_chunk_manager.get_block(cx, row + 2)) \
+	   or Blocks.is_solid(_chunk_manager.get_block(cx, row + 3))):
+		return false   # a 2+ tile drop ahead → don't stroll off the edge
+	return true
+
+
+## Calm bounded ambling: walk toward a TARGET column within ±WANDER_RADIUS of home
+## (biased back home past LEASH_SOFT), pause on arrival, and stop + re-pick at a wall
+## or cliff — so a villager strolls its plot without per-frame flips or grinding walls.
+func _wander(dt: float) -> void:
+	if _idle_t > 0.0:
+		_idle_t -= dt
+		velocity.x = move_toward(velocity.x, 0.0, WALK_SPEED * 5.0 * dt)
+		return
+	var bs : float = float(Blocks.BLOCK_SIZE)
+	if _wander_tx == INF:
+		var from_home : float = (global_position.x / bs) - float(home_bx)
+		var lo : int = -WANDER_RADIUS
+		var hi : int = WANDER_RADIUS
+		if from_home > LEASH_SOFT:
+			hi = -1            # past the soft leash → aim the next target back toward home
+		elif from_home < -LEASH_SOFT:
+			lo = 1
+		if randf() < 0.30:     # sometimes just stand a beat instead of moving
+			_idle_t = randf_range(0.8, 2.4)
+			velocity.x = 0.0
+			return
+		_wander_tx = (float(home_bx) + float(randi_range(lo, hi))) * bs + bs * 0.5
+	var dir : float = signf(_wander_tx - global_position.x)
+	if absf(_wander_tx - global_position.x) <= ARRIVE_EPS:
+		_wander_tx = INF
+		_idle_t = randf_range(0.8, 2.4)
+		velocity.x = 0.0
+		return
+	if not _path_clear(dir):
+		_wander_tx = INF       # wall/cliff ahead → drop target, pause, re-pick (turn around)
+		_idle_t = randf_range(0.4, 1.0)
+		velocity.x = 0.0
+		return
+	velocity.x = dir * WALK_SPEED
+	_wander_dir = dir
+
+
+## LAST-RESORT backstop (normal drift is handled by the calm leash in _wander): if the
+## villager dropped well below its home surface (fell off a ledge or through unloaded
+## terrain — the classic "they disappeared" case) or got flung an ABSURD distance away,
+## set it back down ON its home column at the surface. Velocity is zeroed so it doesn't
+## keep its fall speed, and the stroll target is dropped so it re-picks cleanly (no
+## flicker loop). Uses the manager's generator for the surface row (no World.gd dep).
 func _enforce_leash() -> void:
 	var bs : float = float(Blocks.BLOCK_SIZE)
 	var from_home : float = (global_position.x / bs) - float(home_bx)
@@ -452,6 +529,8 @@ func _enforce_leash() -> void:
 		global_position = Vector2(hx, hy)
 		velocity = Vector2.ZERO
 		_wander_dir = 0.0
+		_wander_tx = INF
+		_idle_t = 0.0
 
 
 # ── Combat ─────────────────────────────────────────────────────────────────────

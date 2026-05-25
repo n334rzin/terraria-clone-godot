@@ -7,9 +7,11 @@ extends Node2D
 
 var mount_type : String = ""
 var level : int = 0
-# Evolution tier (0,1,2): a higher tier renders a BIGGER / more-equipped version of the
-# SAME mount. Tier 0 is byte-identical to the original art (no upgrades). MountManager
-# passes this based on the mount's level; it defaults to 0 so nothing breaks if unset.
+# Evolution tier (0,1,2,3): a higher tier renders a BIGGER / more-equipped / flashier
+# version of the SAME mount, so the rider clearly SEES the upgrade each time it ticks up.
+# Tier 0 is byte-identical to the original art (no upgrades). Tier 3 is the "maxed" look
+# with HDR glow accents (the project runs hdr_2d so >1.0 colours bloom). MountManager
+# passes this based on the PLAYER's level; it defaults to 0 so nothing breaks if unset.
 var tier : int = 0
 var _t : float = 0.0
 var _face : float = 1.0
@@ -34,7 +36,7 @@ func _ready() -> void:
 	z_index = 1 if layer == "front" else -1
 
 
-## Set the active mount. `new_tier` (0,1,2) selects the evolution look; it is optional and
+## Set the active mount. `new_tier` (0,1,2,3) selects the evolution look; it is optional and
 ## defaults to 0 so existing two-arg callers render exactly as before.
 func set_mount(t: String, lvl: int, new_tier: int = 0) -> void:
 	mount_type = t
@@ -44,7 +46,7 @@ func set_mount(t: String, lvl: int, new_tier: int = 0) -> void:
 	queue_redraw()
 
 
-## Update only the evolution tier (e.g. when the mount levels up mid-ride).
+## Update only the evolution tier (0,1,2,3) (e.g. when the player levels up mid-ride).
 func set_tier(new_tier: int) -> void:
 	tier = new_tier
 	queue_redraw()
@@ -61,9 +63,9 @@ func _process(dt: float) -> void:
 
 func _draw() -> void:
 	# (0,0) is the player's foot-centre: -y is up into the body, +y is the ground below.
-	# `tier` (0,1,2) is threaded into each per-mount draw so higher tiers add upgrades;
-	# tier 0 is the original art unchanged.
-	var t: int = clampi(tier, 0, 2)
+	# `tier` (0,1,2,3) is threaded into each per-mount draw so higher tiers add upgrades;
+	# tier 0 is the original art unchanged, tier 3 is the maxed/glowing look.
+	var t: int = clampi(tier, 0, 3)
 	match mount_type:
 		"log_cart":
 			if layer == "front": _draw_cart_front(t)
@@ -83,6 +85,10 @@ const _CART_WOOD_L := Color("#8f5c30")
 const _CART_STEEL  := Color("#8b9099")
 const _CART_STEEL_D:= Color("#52565e")
 const _CART_STEEL_L:= Color("#c6ccd4")
+# Tier-3 accents: warm gold trim + an HDR ember glow (values >1.0 bloom under hdr_2d).
+const _CART_GOLD   := Color("#e8b54a")
+const _CART_GOLD_L := Color("#ffe27a")
+const _CART_EMBER  := Color(1.7, 0.85, 0.35)   # HDR — blooms as a glowing rim/trim
 
 func _draw_cart_back(tier: int = 0) -> void:
 	# Lift the whole cart so the wheels sit on the ground line (the player's feet, at 0)
@@ -99,19 +105,28 @@ func _draw_cart_back(tier: int = 0) -> void:
 	draw_rect(Rect2(-9, 4.6, 18, 1.8), _CART_STEEL_D)
 	for wx: float in [-8.5, 8.5]:
 		_cart_wheel(Vector2(wx, 6.2), roll, tier)
-	# T2: a swinging lantern hung off the rear corner, casting a warm glow.
+	# T2+: a swinging lantern hung off the rear corner, casting a warm glow. At T3 the
+	# flame burns HDR-bright (blooms) with a wider halo — a beacon on a maxed war-cart.
 	if tier >= 2:
 		var sway: float = sin(_t * 2.4) * 1.6
 		var lc: Vector2 = Vector2(-15.5 + sway, -6.0)
 		draw_line(Vector2(-13.5, -11.0), lc + Vector2(0, -2.2), _CART_STEEL_D, 1.0)  # hook arm
-		Art.ellipse(self, lc, 4.2, 4.2, Color(1.0, 0.8, 0.35, 0.22))                 # glow halo
+		var halo_r: float = 4.2 if tier < 3 else 6.0
+		var halo: Color = Color(1.0, 0.8, 0.35, 0.22) if tier < 3 else Color(_CART_EMBER.r, _CART_EMBER.g, _CART_EMBER.b, 0.30)
+		var pane: Color = Color(1.0, 0.84, 0.4) if tier < 3 else _CART_EMBER
+		Art.ellipse(self, lc, halo_r, halo_r, halo)                                  # glow halo
 		draw_rect(Rect2(lc.x - 1.6, lc.y - 2.2, 3.2, 4.4), _CART_STEEL_D)            # lantern frame
-		draw_rect(Rect2(lc.x - 1.0, lc.y - 1.6, 2.0, 3.2), Color(1.0, 0.84, 0.4))    # flame pane
-		draw_rect(Rect2(lc.x - 1.6, lc.y - 2.6, 3.2, 0.7), _CART_STEEL_L)            # lantern cap
+		draw_rect(Rect2(lc.x - 1.0, lc.y - 1.6, 2.0, 3.2), pane)                     # flame pane
+		draw_rect(Rect2(lc.x - 1.6, lc.y - 2.6, 3.2, 0.7), _CART_STEEL_L if tier < 3 else _CART_GOLD_L)  # lantern cap
+	# T3: an ornate glowing under-frame trim spanning the wheels — the cart reads "maxed".
+	if tier >= 3:
+		draw_rect(Rect2(-13.5, 3.9, 27, 0.7), _CART_EMBER)        # hot glowing belly trim (blooms)
+		draw_rect(Rect2(-13.5, 2.2, 27, 0.6), _CART_GOLD)         # gold band above it
 
 ## One steel cart wheel: dark iron tyre, bright hub, four spokes spun by `roll`.
 ## At tier 1+ the wheel gains extra spokes (8) and a ring of rim bolts so the cart
-## reads as more heavily engineered; tier 0 is unchanged.
+## reads as more heavily engineered; at tier 3 the hub turns to glowing gold so the
+## maxed wheels catch the eye even while spinning. Tier 0 is unchanged.
 func _cart_wheel(c: Vector2, roll: float, tier: int = 0) -> void:
 	draw_circle(c, 4.3, _CART_STEEL_D)            # tyre rim
 	draw_circle(c, 3.4, Color("#26282e"))         # iron tread
@@ -122,14 +137,21 @@ func _cart_wheel(c: Vector2, roll: float, tier: int = 0) -> void:
 			draw_line(c, c + Vector2(cos(a), sin(a)) * 3.1, _CART_STEEL, 1.0)
 	else:
 		# T1+: eight spokes + a ring of rim bolts → a more heavily engineered wheel.
+		var spoke_col: Color = _CART_STEEL if tier < 3 else _CART_GOLD
 		for k in range(8):
 			var a := roll + float(k) * (PI * 0.25)
-			draw_line(c, c + Vector2(cos(a), sin(a)) * 3.1, _CART_STEEL, 1.0)
+			draw_line(c, c + Vector2(cos(a), sin(a)) * 3.1, spoke_col, 1.0)
 		for k in range(8):
 			var ba: float = roll * 0.5 + float(k) * (PI * 0.25)
-			draw_circle(c + Vector2(cos(ba), sin(ba)) * 3.8, 0.5, _CART_STEEL_L)
-	draw_circle(c, 1.7, _CART_STEEL)              # hub
-	draw_circle(c, 0.8, _CART_STEEL_L)            # hub shine
+			draw_circle(c + Vector2(cos(ba), sin(ba)) * 3.8, 0.5, _CART_STEEL_L if tier < 3 else _CART_GOLD_L)
+	if tier >= 3:
+		# T3: a glowing gold hub (HDR halo blooms) — the centrepiece of the maxed wheel.
+		draw_circle(c, 2.4, Color(_CART_EMBER.r, _CART_EMBER.g, _CART_EMBER.b, 0.30))
+		draw_circle(c, 1.7, _CART_GOLD)           # gold hub
+		draw_circle(c, 0.8, _CART_GOLD_L)         # bright hub shine
+	else:
+		draw_circle(c, 1.7, _CART_STEEL)          # hub
+		draw_circle(c, 0.8, _CART_STEEL_L)        # hub shine
 
 func _draw_cart_front(tier: int = 0) -> void:
 	draw_set_transform(Vector2(0, -5.0))   # match the back layer's lift (wheels on the ground)

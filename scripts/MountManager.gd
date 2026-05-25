@@ -26,17 +26,19 @@ var _sprite_front             # MountSprite (front) — drawn IN FRONT (cart nea
 var _shown_tier : int = -1    # player-level tier last pushed to the sprites (-1 = none yet)
 
 
-## Player-level → mount visual TIER. The mount sprite upgrades its look as the player
-## levels up (independent of the mount's own XP "level"): tier 0 below lvl 8, tier 1 for
-## levels 8–15, tier 2 from 16 up. Reads the player's level (Player.player_level, which
-## mirrors QuestSystem and is updated on Events.level_up / set_level).
+## Player-level → mount visual TIER (4 stages). Granular + reachable so the upgrade is
+## seen during normal play, not deep grinding: tier 0 (lv 1-3), tier 1 (lv 4-7),
+## tier 2 (lv 8-12), tier 3 (lv 13+). Reads Player.player_level (mirrors QuestSystem,
+## updated on Events.level_up / set_level).
 func _player_tier() -> int:
 	var lvl : int = 1
 	if _player != null:
 		lvl = int(_player.player_level)
-	if lvl >= 16:
-		return 2
+	if lvl >= 13:
+		return 3
 	if lvl >= 8:
+		return 2
+	if lvl >= 4:
 		return 1
 	return 0
 

@@ -3955,7 +3955,7 @@ func _run_mountshow(args: Array) -> void:
 	var dir := "user://shots"
 	DirAccess.make_dir_recursive_absolute(dir)
 	for t: String in ["log_cart", "slime", "bat", "golem"]:
-		for tier: int in [0, 1, 2]:
+		for tier: int in [0, 1, 2, 3]:
 			spr.set_mount(t, 2, tier)
 			spr_front.set_mount(t, 2, tier)
 			await _settle(16)
