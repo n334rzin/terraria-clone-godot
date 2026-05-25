@@ -3132,9 +3132,9 @@ func _run_blockart(args: Array) -> void:
 	await _settle(10)
 	var cm = _world._chunk_manager
 	var entries := [
-		["Tocha", Blocks.TORCH_BLOCK], ["Fogueira", Blocks.CAMPFIRE], ["Cacto", Blocks.CACTUS],
-		["Cama", Blocks.BED], ["Coletor", Blocks.RAIN_COLLECTOR], ["Alien grama", Blocks.ALIEN_GRASS],
-		["Alien pedra", Blocks.ALIEN_STONE], ["Alien cristal", Blocks.ALIEN_CRYSTAL],
+		["Pote", Blocks.POT], ["Tocha", Blocks.TORCH_BLOCK], ["Fogueira", Blocks.CAMPFIRE],
+		["Cacto", Blocks.CACTUS], ["Cama", Blocks.BED], ["Coletor", Blocks.RAIN_COLLECTOR],
+		["Alien grama", Blocks.ALIEN_GRASS], ["Alien cristal", Blocks.ALIEN_CRYSTAL],
 	]
 	var layer := CanvasLayer.new()
 	layer.layer = 50
@@ -3955,11 +3955,12 @@ func _run_mountshow(args: Array) -> void:
 	var dir := "user://shots"
 	DirAccess.make_dir_recursive_absolute(dir)
 	for t: String in ["log_cart", "slime", "bat", "golem"]:
-		spr.set_mount(t, 2)
-		spr_front.set_mount(t, 2)
-		await _settle(18)
-		get_viewport().get_texture().get_image().save_png(dir + "/mount_" + t + ".png")
-	print("MOUNTSHOW saved cart/slime/bat/golem abs=%s" % ProjectSettings.globalize_path(dir))
+		for tier: int in [0, 1, 2]:
+			spr.set_mount(t, 2, tier)
+			spr_front.set_mount(t, 2, tier)
+			await _settle(16)
+			get_viewport().get_texture().get_image().save_png(dir + "/mount_%s_t%d.png" % [t, tier])
+	print("MOUNTSHOW saved cart/slime/bat/golem x tiers 0/1/2 abs=%s" % ProjectSettings.globalize_path(dir))
 	get_tree().quit()
 
 

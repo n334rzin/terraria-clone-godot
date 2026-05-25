@@ -1262,6 +1262,36 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 				for x in range(off, S, 5):
 					for y in range(sy + 1, mini(sy + 3, S)):
 						img.set_pixel(x, y, _shade(base, -0.14))
+		Blocks.POT:
+			# A clay pot / urn (breakable loot pot): a rounded terracotta body with a
+			# flared rim, lit-left / shaded-right, a decorative band + sheen, drawn on a
+			# transparent tile. Fixes pots rendering as a plain coloured cube.
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			var pbody: Color = base
+			var plit: Color = _shade(base, 0.18)
+			var pdk: Color = _shade(base, -0.20)
+			var pdk2: Color = _shade(base, -0.42)
+			var pcx: int = S / 2
+			for y in range(5, 15):                       # rounded body (narrow neck → bulge → base)
+				var tt: float = float(y - 5) / 9.0
+				var halfw: int = int(round(2.4 + sin(tt * PI) * 3.3))
+				for x in range(pcx - halfw, pcx + halfw):
+					var c: Color = pbody
+					if x <= pcx - halfw + 1:
+						c = plit
+					elif x >= pcx + halfw - 2:
+						c = pdk
+					img.set_pixel(x, y, c)
+			for x in range(pcx - 2, pcx + 2):            # base shadow
+				img.set_pixel(x, 14, pdk2)
+			for x in range(pcx - 3, pcx + 3):            # flared rim
+				img.set_pixel(x, 3, plit)
+				img.set_pixel(x, 4, pdk)
+			for x in range(pcx - 3, pcx + 3):            # decorative band
+				img.set_pixel(x, 9, pdk)
+			img.set_pixel(pcx - 2, 7, plit)              # sheen glint
 		Blocks.CAMPFIRE:
 			# Polished campfire: a ring of grey hearth stones, three criss-cross logs with
 			# round end-grain, and a full 4-tone HDR flame (deep-orange tips -> orange ->
