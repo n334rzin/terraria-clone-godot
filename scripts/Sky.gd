@@ -27,6 +27,10 @@ var _cloud_x   : float = 0.0
 var _rain      : float = 0.0
 var _raining   : bool  = false
 var _corrupt   : bool  = false   # Lua Corrompida → recolours the moon blood-red
+# --- ADDED: biome weather --- eases 0→1 while a biome storm rages; tints the sky a
+# dusty tan (sandstorm) or a pale whiteout (blizzard). Driven by Events.biome_weather_changed.
+var _biome_wx  : String = ""
+var _bwx       : float  = 0.0
 
 var _stars  : Array = []   # [Vector2 uv, phase]
 var _clouds : Array = []   # [uv, scale, speed]
@@ -66,6 +70,7 @@ func _ready() -> void:
 						rng.randf() * 0.6 + 0.7, rng.randf() * 0.4 + 0.3])
 	Events.weather_changed.connect(func(r: bool): _raining = r)
 	Events.corrupt_moon_changed.connect(func(a: bool): _corrupt = a)
+	Events.biome_weather_changed.connect(func(k: String): _biome_wx = k)
 
 
 func update_visual(day_light: float, cave: float, t: float) -> void:
@@ -79,6 +84,11 @@ func update_visual(day_light: float, cave: float, t: float) -> void:
 	var overcast := Color(0.34, 0.37, 0.44)
 	top = top.lerp(overcast, _rain * 0.62 * (1.0 - cave))
 	bot = bot.lerp(overcast.lightened(0.08), _rain * 0.52 * (1.0 - cave))
+	# Biome weather: wash the sky toward a dusty tan (sandstorm) or pale whiteout
+	# (blizzard) while a storm rages (surface only). Eased via _bwx.
+	var bwx_col : Color = Color(0.78, 0.82, 0.90) if _biome_wx == "blizzard" else Color(0.74, 0.62, 0.40)
+	top = top.lerp(bwx_col, _bwx * 0.60 * (1.0 - cave))
+	bot = bot.lerp(bwx_col.lightened(0.10), _bwx * 0.55 * (1.0 - cave))
 	_grad.set_color(0, top)
 	_grad.set_color(1, bot)
 	_painter.queue_redraw()
@@ -87,6 +97,7 @@ func update_visual(day_light: float, cave: float, t: float) -> void:
 func _process(dt: float) -> void:
 	_cloud_x = fmod(_cloud_x + dt * 0.01, 1.0)
 	_rain = move_toward(_rain, 1.0 if _raining else 0.0, dt * 0.4)
+	_bwx = move_toward(_bwx, 1.0 if _biome_wx != "" else 0.0, dt * 0.5)
 
 
 func _draw_sky() -> void:

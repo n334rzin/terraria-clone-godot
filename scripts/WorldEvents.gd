@@ -46,6 +46,23 @@ var _lightning_t : float = 0.0
 const CORRUPT_MOON_CHANCE := 0.14
 var _corrupt_moon : bool = false
 
+# --- ADDED: biome weather --- surface weather tied to the player's biome: a sandstorm
+# in the desert, a blizzard in the snow. Mirrors the rain timer/state structure but is
+# gated by biome + surface presence. We periodically roll a chance to begin a storm,
+# run it for a spell, then clear. Atmosphere-first: the FX layers carry the weight; the
+# gameplay effect is a gentle, subtle periodic nudge (see _biome_weather_tick).
+const BIOME_WX_CHECK     := 18.0    # seconds between "should a storm start?" rolls
+const BIOME_WX_CHANCE    := 0.32    # chance per check when eligible (on-surface biome)
+const BIOME_WX_DUR_MIN   := 30.0    # a storm runs ~30–60s, then clears
+const BIOME_WX_DUR_MAX   := 60.0
+const BIOME_WX_TICK      := 2.5     # cadence of the gentle gameplay nudge while active
+var _biome_wx       : String = ""   # "" / "sandstorm" / "blizzard"
+var _biome_wx_check : float = 0.0   # countdown to the next start-roll
+var _biome_wx_left  : float = 0.0   # remaining duration of the active storm
+var _biome_wx_tick  : float = 0.0   # countdown to the next gentle gameplay nudge
+var _biome_wx_forced : bool = false # set when force_biome_weather started it; exempts the
+									 # storm from the biome/surface auto-clear (for testing)
+
 
 func setup(cm, plyr, gen: WorldGenerator, em, dm) -> void:
 	chunk_manager = cm
@@ -58,6 +75,7 @@ func setup(cm, plyr, gen: WorldGenerator, em, dm) -> void:
 func _ready() -> void:
 	_meteor_t = randf_range(60.0, 120.0)
 	_weather_t = randf_range(WEATHER_CLEAR_MIN, WEATHER_CLEAR_MAX)   # start clear; first rain later
+	_biome_wx_check = randf_range(BIOME_WX_CHECK, BIOME_WX_CHECK * 2.0)   # first biome-weather roll later
 
 
 func _is_night() -> bool:
@@ -112,6 +130,99 @@ func _process(dt: float) -> void:
 			if floori(player.global_position.y / Blocks.BLOCK_SIZE) - generator.get_surface_row(lpbx) < 12:
 				Events.lightning.emit()
 				Events.camera_shake.emit(2.5)
+
+	# --- ADDED: biome weather --- drive the sandstorm/blizzard state machine.
+	_update_biome_weather(dt)
+
+
+# --- ADDED: biome weather ---
+## True when the player is at/near the surface (not deep underground), so biome
+## weather only kicks in where it can actually be seen (it's a sky/surface event).
+func _on_surface() -> bool:
+	var pbx := floori(player.global_position.x / Blocks.BLOCK_SIZE)
+	var pby := floori(player.global_position.y / Blocks.BLOCK_SIZE)
+	return pby - generator.get_surface_row(pbx) < 8
+
+
+## Maps the player's current biome to the storm kind it produces ("" if neither).
+func _biome_weather_kind() -> String:
+	var pbx := floori(player.global_position.x / Blocks.BLOCK_SIZE)
+	var biome := generator.biome_at(pbx)
+	if biome == WorldGenerator.BIOME_DESERT:
+		return "sandstorm"
+	if biome == WorldGenerator.BIOME_SNOW:
+		return "blizzard"
+	return ""
+
+
+## Sandstorm/blizzard state machine. While clear, periodically roll to start a storm
+## (only when the player is on the surface in a desert/snow biome). While active, run
+## the duration down, apply a gentle gameplay nudge, and end the storm if the player
+## leaves the surface or the timer expires.
+func _update_biome_weather(dt: float) -> void:
+	if _biome_wx != "":
+		_biome_wx_left -= dt
+		# A subtle gameplay nudge so the storm is felt, not just seen. Kept tiny on
+		# purpose (atmosphere first): a sliver of damage only while truly exposed.
+		_biome_wx_tick -= dt
+		if _biome_wx_tick <= 0.0:
+			_biome_wx_tick = BIOME_WX_TICK
+			_biome_weather_nudge()
+		# End when the spell runs out. A naturally-started storm also ends if the player
+		# descends or walks out of its biome; a force-triggered one (test/harness) ignores
+		# those so the forced visuals persist for capture, clearing only on its timer.
+		var ended := _biome_wx_left <= 0.0
+		if not _biome_wx_forced and (not _on_surface() or _biome_weather_kind() != _biome_wx):
+			ended = true
+		if ended:
+			_set_biome_weather("")
+		return
+
+	# Clear: count down to the next start-roll, then maybe begin a storm.
+	_biome_wx_check -= dt
+	if _biome_wx_check <= 0.0:
+		_biome_wx_check = randf_range(BIOME_WX_CHECK, BIOME_WX_CHECK * 2.0)
+		if _on_surface() and randf() < BIOME_WX_CHANCE:
+			var kind := _biome_weather_kind()
+			if kind != "":
+				_set_biome_weather(kind)
+
+
+## Apply/clear a biome-weather state: update the flag, arm timers on start, emit the
+## signal so the FX layers react, and toast the player (PT-BR). Mirrors _set_corrupt_moon.
+func _set_biome_weather(kind: String) -> void:
+	if kind == _biome_wx:
+		return
+	_biome_wx = kind
+	if kind != "":
+		_biome_wx_left = randf_range(BIOME_WX_DUR_MIN, BIOME_WX_DUR_MAX)
+		_biome_wx_tick = BIOME_WX_TICK
+	else:
+		_biome_wx_forced = false   # cleared → forget the forced exemption
+	Events.biome_weather_changed.emit(kind)
+	if kind == "sandstorm":
+		Events.toast.emit("Uma tempestade de areia se ergue.", Color("#e0c089"))
+	elif kind == "blizzard":
+		Events.toast.emit("Uma nevasca cai sobre a tundra.", Color("#cfe4ff"))
+	else:
+		Events.toast.emit("O céu se acalma.", Color("#cfd6e0"))
+
+
+## A gentle, optional gameplay effect while a storm rages — a tiny chip of damage only
+## while the player is exposed on the surface. Deliberately subtle so the weather reads
+## as atmosphere, not a hazard. Guarded so it never fires underground.
+func _biome_weather_nudge() -> void:
+	if not _on_surface() or player.is_dead:
+		return
+	player.take_damage(1)
+
+
+## PUBLIC: force a biome-weather state for testing/harness capture. Pass "sandstorm",
+## "blizzard", or "" to clear. Bypasses the biome/surface gate so the visuals can be
+## triggered on demand; the normal timer-driven path still clears it when conditions end.
+func force_biome_weather(kind: String) -> void:
+	_biome_wx_forced = kind != ""
+	_set_biome_weather(kind)
 
 
 func _try_horde() -> void:

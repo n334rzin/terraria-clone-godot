@@ -85,6 +85,11 @@ signal weather_changed(raining: bool)
 signal lightning()
 # --- ADDED: Lua Corrompida --- a rare blood-moon night: red moon + heavier spawns.
 signal corrupt_moon_changed(active: bool)
+# --- ADDED: biome weather --- surface weather tied to the biome the player stands in:
+# "" (clear) / "sandstorm" (desert) / "blizzard" (snow). FX layers (AmbientFX particles,
+# ScreenFX wash, Sky overcast) react. Distinct from weather_changed so rain and a
+# sandstorm/blizzard can be reasoned about independently.
+signal biome_weather_changed(kind: String)
 
 # ── Story choice ──────────────────────────────────────────────────────────────
 # --- ADDED: endgame binary-choice flow ---

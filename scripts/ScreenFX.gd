@@ -32,6 +32,12 @@ var _rain     : float = 0.0
 # --- ADDED: weather --- a brief bright flash on a lightning strike, decays fast.
 var _flash_rect : ColorRect
 var _flash      : float = 0.0
+# --- ADDED: biome weather --- a full-screen colour wash that eases in while a biome
+# storm rages: warm sandy haze for a sandstorm, a pale-white whiteout for a blizzard.
+# Surface-only, like the rain dim. _biome_wx is the kind; _bwx eases 0→1.
+var _bwx_rect : ColorRect
+var _biome_wx : String = ""
+var _bwx      : float = 0.0
 
 const DISTORT_CODE := """
 shader_type canvas_item;
@@ -120,6 +126,14 @@ func _ready() -> void:
 	_flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_flash_rect)
 	Events.lightning.connect(func(): _flash = 1.0)
+	# Biome-weather wash — a plain coloured rect (no shader) above the overcast dim whose
+	# colour + alpha are driven each frame from the eased _bwx. Tint is chosen by kind.
+	_bwx_rect = ColorRect.new()
+	_bwx_rect.color = Color(0.80, 0.68, 0.42, 0.0)
+	_bwx_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_bwx_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_bwx_rect)
+	Events.biome_weather_changed.connect(func(k: String): _biome_wx = k)
 
 
 func _apply_shader_quality() -> void:
@@ -190,6 +204,15 @@ func _process(dt: float) -> void:
 	_rain_dim.color = Color(0.10, 0.13, 0.22, _rain * 0.22 * (1.0 - cave))
 	_flash = move_toward(_flash, 0.0, dt * 5.0)   # fast decay
 	_flash_rect.color = Color(0.85, 0.90, 1.0, _flash * 0.55 * (1.0 - cave))
+	# Biome-weather wash: ease in/out, surface-only (1 - cave). Sandstorm = warm sandy
+	# haze; blizzard = a pale whiteout. This haze is the dominant "a storm is raging" cue
+	# (more than the particles), so it's pushed fairly strong while staying playable.
+	_bwx = move_toward(_bwx, 1.0 if _biome_wx != "" else 0.0, dt * 0.7)
+	if _biome_wx == "blizzard":
+		_bwx_rect.color = Color(0.90, 0.94, 1.0, _bwx * 0.42 * (1.0 - cave))
+	else:
+		# Sandstorm (and the fade-out of either) uses the warm sandy tint.
+		_bwx_rect.color = Color(0.82, 0.66, 0.38, _bwx * 0.48 * (1.0 - cave))
 
 	_distort_mat.set_shader_parameter("time", _time)
 	_distort_mat.set_shader_parameter("heat", _heat)

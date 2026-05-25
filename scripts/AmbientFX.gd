@@ -13,7 +13,10 @@ var _embers    : CPUParticles2D
 var _motes      : CPUParticles2D   # drifting cave dust caught in the carry-light
 var _pollen     : CPUParticles2D   # daytime surface pollen/spores drifting in the sun
 var _rain       : CPUParticles2D   # surface rain streaks, toggled by the weather state
+var _sand       : CPUParticles2D   # fast wind-blown tan grit, toggled by a sandstorm
+var _snow       : CPUParticles2D   # heavy drifting snow, toggled by a blizzard
 var _raining    : bool = false
+var _biome_wx   : String = ""      # "" / "sandstorm" / "blizzard", cached from the signal
 var _particle_scale : float = 1.0  # density multiplier from the graphics-quality tier
 
 
@@ -46,14 +49,36 @@ func _ready() -> void:
 	_rain.initial_velocity_max = 440.0
 	_rain.position = Vector2(0, -180)      # emit above the player
 	_rain.emission_rect_extents = Vector2(440, 24)
+	# Sandstorm: dense, fast tan grit blown nearly horizontally across the view. Emitted
+	# from a tall band to the LEFT of the player so it sweeps in on the wind. Short
+	# lifetime + high velocity reads as stinging, low-visibility sand.
+	_sand = _make_emitter(Color(0.86, 0.71, 0.45, 0.72), 340, Vector2(40, 26), 1.7, 2.6)
+	_sand.direction = Vector2(1.0, 0.16)   # blown left→right with a slight downdraft
+	_sand.spread = 14.0
+	_sand.initial_velocity_min = 320.0
+	_sand.initial_velocity_max = 560.0
+	_sand.position = Vector2(-380, -40)    # emit from the upwind (left) edge
+	_sand.emission_rect_extents = Vector2(24, 320)
+	# Blizzard: heavy white snow drifting down with a strong wind slant. Slower and far
+	# wider-spread than rain so it reads as fat, tumbling flakes, not streaks.
+	_snow = _make_emitter(Color(0.97, 0.99, 1.0, 0.92), 300, Vector2(28, 120), 3.0, 3.0)
+	_snow.direction = Vector2(0.5, 1.0)    # wind-driven diagonal fall
+	_snow.spread = 28.0
+	_snow.initial_velocity_min = 60.0
+	_snow.initial_velocity_max = 150.0
+	_snow.position = Vector2(0, -180)      # emit above the player like rain
+	_snow.emission_rect_extents = Vector2(460, 24)
 	add_child(_fireflies)
 	add_child(_embers)
 	add_child(_motes)
 	add_child(_pollen)
 	add_child(_rain)
+	add_child(_sand)
+	add_child(_snow)
 	_apply_particle_quality()
 	Settings.graphics_quality_changed.connect(func(_q): _apply_particle_quality())
 	Events.weather_changed.connect(func(r: bool): _raining = r)
+	Events.biome_weather_changed.connect(func(k: String): _biome_wx = k)
 
 
 ## Scales emitter density by the graphics-quality tier (0 on Low → off in _process).
@@ -65,6 +90,8 @@ func _apply_particle_quality() -> void:
 		_motes.amount     = maxi(1, int(round(22 * _particle_scale)))
 		_pollen.amount    = maxi(1, int(round(20 * _particle_scale)))
 		_rain.amount      = maxi(1, int(round(200 * _particle_scale)))
+		_sand.amount      = maxi(1, int(round(340 * _particle_scale)))
+		_snow.amount      = maxi(1, int(round(300 * _particle_scale)))
 
 
 func _make_emitter(col: Color, amount: int, gravity: Vector2, lifetime: float, scale: float) -> CPUParticles2D:
@@ -95,6 +122,8 @@ func _process(_dt: float) -> void:
 		_motes.emitting = false
 		_pollen.emitting = false
 		_rain.emitting = false
+		_sand.emitting = false
+		_snow.emitting = false
 		return
 	var t := fmod(Progression.play_time / Lighting.DAY_DURATION, 1.0)
 	var day_light := 0.5 - 0.5 * cos(t * TAU)
@@ -114,3 +143,9 @@ func _process(_dt: float) -> void:
 	_motes.emitting     = below > 8 and pby <= underworld_row
 	# Rain only reads on/near the surface (it falls from the sky); off underground.
 	_rain.emitting      = _raining and below < 8
+	# Biome weather: a sandstorm (desert) or blizzard (snow) sweeps the surface. Like
+	# rain these are sky events, so they're gated to on/near the surface. The state is
+	# driven by WorldEvents via Events.biome_weather_changed (cached in _biome_wx).
+	var on_surface := below < 8
+	_sand.emitting      = on_surface and _biome_wx == "sandstorm"
+	_snow.emitting      = on_surface and _biome_wx == "blizzard"
