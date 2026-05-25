@@ -126,6 +126,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "biomewx":
 		_run_biomewx(args)
 		return
+	if args.size() > 0 and args[0] == "fish":
+		_run_fish(args)
+		return
 	if args.size() > 0 and args[0] == "stack":
 		_run_stack(args)
 		return
@@ -271,11 +274,27 @@ func _run_invui(args: Array) -> void:
 	inv.add_item("recall_mirror", 1)
 	for bp in ["bone_helmet", "bone_chest", "bone_legs"]:
 		inv.add_item(bp, 1)
+	# Fishing-wave items, so the rod/fish/boot icons read in the review.
+	for fid in ["fishing_rod", "peixe", "peixe_assado", "peixe_dourado", "bota_velha"]:
+		inv.add_item(fid, 1)
 	var ui = _world._inv_ui
 	ui._toggle()                       # open the panel
 	await _settle(6)
 	ui._show_tooltip("primal_totem", Vector2(940, 560))   # force the accessory tooltip (defense/HP/regen + lore)
 	await _settle(6)
+	# Clear the act-intro banner + welcome speech bubble so they don't cover the grid.
+	var stk: Array = [get_tree().root]
+	while not stk.is_empty():
+		var nd: Node = stk.pop_back()
+		var scr = nd.get_script()
+		if scr != null:
+			var sp := String(scr.resource_path)
+			if sp.ends_with("StoryBeatUI.gd") or sp.ends_with("SpeechBubble.gd"):
+				nd.queue_free()
+				continue
+		for ch in nd.get_children():
+			stk.append(ch)
+	await _settle(4)
 	var dir := "user://shots"
 	DirAccess.make_dir_recursive_absolute(dir)
 	var path := dir + "/invui.png"
@@ -3230,6 +3249,74 @@ func _run_biomewx(args: Array) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	get_viewport().get_texture().get_image().save_png(dir + "/biomewx_" + kind + ".png")
 	print("BIOMEWX kind=%s at_bx=%d abs=%s" % [kind, bx, ProjectSettings.globalize_path(dir + "/biomewx_" + kind + ".png")])
+	get_tree().quit()
+
+
+## Fishing behavioural + visual test: carves a guaranteed pool beside the player, hands
+## them a rod, casts, and asserts a catch lands in the pack. Captures the bobber mid-cast
+## (fish_cast.png) and the result (fish.png). Run WITHOUT --headless: -- fish [seed]
+func _run_fish(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 90.0   # bright daylight on the water
+	await _settle(12)
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var inv = _world._inventory
+	var bs := Blocks.BLOCK_SIZE
+	var cx : int = int(_world.get_player().global_position.x / bs) + 6
+	var surf : int = int(gen.get_surface_row(cx))
+	# Carve a small open-topped basin and fill it with water; the surrounding natural
+	# terrain holds it. set_block_silent so the dig spawns no debris/drops in the pool.
+	for dx in range(-3, 4):
+		for dy in range(0, 4):
+			cm.set_block_silent(cx + dx, surf + dy, Blocks.AIR)
+	for dx in range(-3, 4):
+		for dy in range(1, 4):
+			cm.set_block_silent(cx + dx, surf + dy, Blocks.WATER)
+	await get_tree().create_timer(2.0).timeout   # let the liquid settle
+	# Park the player on the dry left lip, next to the water, and give them a rod.
+	var py : int = int(gen.get_surface_row(cx - 5))
+	_world.get_player().global_position = Vector2(float(cx - 5) * bs, float(py - 2) * bs)
+	_world.get_player().velocity = Vector2.ZERO
+	inv.add_item("fishing_rod", 1)
+	await _settle(20)
+	var catch_ids := ["peixe", "peixe_dourado", "bota_velha", "coin"]
+	var before : int = 0
+	for cid: String in catch_ids:
+		before += int(inv.count_item(cid))
+	Events.fishing_cast.emit()                    # cast the line
+	await get_tree().create_timer(0.9).timeout    # bobber drops + ripples
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	if _world._camera:
+		_world._camera.zoom = Vector2(2.0, 2.0)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	# Clear the act-intro banner + welcome speech bubble so they don't cover the pool.
+	var stk: Array = [get_tree().root]
+	while not stk.is_empty():
+		var nd: Node = stk.pop_back()
+		var scr = nd.get_script()
+		if scr != null:
+			var sp := String(scr.resource_path)
+			if sp.ends_with("StoryBeatUI.gd") or sp.ends_with("SpeechBubble.gd"):
+				nd.queue_free()
+				continue
+		for ch in nd.get_children():
+			stk.append(ch)
+	await _settle(4)
+	get_viewport().get_texture().get_image().save_png(dir + "/fish_cast.png")
+	await get_tree().create_timer(8.0).timeout    # wait out the bite (2.5–6s) + auto-reel
+	var after : int = 0
+	for cid2: String in catch_ids:
+		after += int(inv.count_item(cid2))
+	await _settle(4)
+	get_viewport().get_texture().get_image().save_png(dir + "/fish.png")
+	print("FISH caught_delta=%d RESULT=%s abs=%s" % [
+		after - before, ("PASS" if after > before else "FAIL"),
+		ProjectSettings.globalize_path(dir + "/fish.png")])
 	get_tree().quit()
 
 
