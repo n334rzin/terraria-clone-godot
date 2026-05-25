@@ -34,6 +34,7 @@ const SURFACE_ROW  := 80     # average surface row (0 = top)
 const BIOME_PLAINS := 0
 const BIOME_DESERT := 1
 const BIOME_FOREST := 2
+const BIOME_SNOW   := 3   # --- ADDED: surface biomes wave --- cold Tundra (snow surface)
 
 # ── Noise objects ─────────────────────────────────────────────────────────────
 var _terrain_noise  : FastNoiseLite
@@ -101,14 +102,16 @@ func _setup_noise() -> void:
 	_liquid_noise.frequency  = 0.06
 
 
-## Biome at a column: PLAINS / DESERT / FOREST.
+## Biome at a column, as a cold→hot climate gradient: SNOW / PLAINS / FOREST / DESERT.
 func biome_at(bx: int) -> int:
-	var n := _biome_noise.get_noise_1d(float(bx))
-	if n < -0.28:
-		return BIOME_DESERT
-	if n > 0.30:
+	var n := _biome_noise.get_noise_1d(float(bx))   # –1 (cold) .. +1 (hot)
+	if n < -0.42:
+		return BIOME_SNOW
+	if n < -0.02:
+		return BIOME_PLAINS
+	if n < 0.42:
 		return BIOME_FOREST
-	return BIOME_PLAINS
+	return BIOME_DESERT
 
 
 ## Public surface-row accessor (used by the lighting system).
@@ -171,7 +174,11 @@ func _get_block(bx: int, by: int) -> int:
 	var biome := biome_at(bx)
 
 	if depth == 0:
-		return Blocks.SAND if biome == BIOME_DESERT else Blocks.GRASS
+		if biome == BIOME_DESERT:
+			return Blocks.SAND
+		if biome == BIOME_SNOW:
+			return Blocks.SNOW
+		return Blocks.GRASS
 
 	if depth <= 4:
 		# Carve caves near surface only rarely
@@ -179,6 +186,8 @@ func _get_block(bx: int, by: int) -> int:
 			return Blocks.AIR
 		if biome == BIOME_DESERT:
 			return Blocks.SAND if depth <= 3 else Blocks.STONE
+		if biome == BIOME_SNOW:
+			return Blocks.SNOW if depth <= 2 else Blocks.DIRT   # snow crust over frozen dirt
 		return Blocks.DIRT
 
 	# ── Stone layer ───────────────────────────────────────────────────────────

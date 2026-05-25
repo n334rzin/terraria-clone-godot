@@ -494,6 +494,11 @@ func _draw_block(id: String, img: Image, col: Color, bg: Color, lite: Color) -> 
 				_disc(img, rng.randi_range(8, 24), rng.randi_range(12, 24), 1, dk)
 			for _i in range(3):
 				_setp(img, rng.randi_range(8, 24), rng.randi_range(12, 24), lt)
+		"snow":                                   # sparkle flecks + faint blue shadows
+			for _i in range(7):
+				_setp(img, rng.randi_range(8, 25), rng.randi_range(10, 22), lt)
+			for _i in range(4):
+				_setp(img, rng.randi_range(8, 25), rng.randi_range(18, 25), dk)
 		"grass":                                  # green sod cap + blades
 			_rect(img, 6, 9, 21, 4, Color("#5c8038"))
 			_rect(img, 6, 9, 21, 1, Color("#76a850"))
@@ -764,6 +769,7 @@ func _build_items() -> void:
 	_add({ "id": "grass",      "name": "Grama",     "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.GRASS,      "color": Color("#4a8f2a"), "bg": Color("#3a6f1a") })
 	_add({ "id": "stone",      "name": "Pedra",     "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.STONE,      "color": Color("#6e6e6e"), "bg": Color("#4e4e4e") })
 	_add({ "id": "sand",       "name": "Areia",     "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.SAND,       "color": Color("#c8b560"), "bg": Color("#a89540") })
+	_add({ "id": "snow",       "name": "Neve",      "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.SNOW,       "color": Color("#e9f1fb"), "bg": Color("#9fb8d0") })
 	_add({ "id": "coal_ore",   "name": "Carvão",    "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.COAL,       "color": Color("#3a3a3a"), "bg": Color("#1a1a1a") })
 	_add({ "id": "copper_ore", "name": "Cobre",     "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.COPPER_ORE, "color": Color("#c47030"), "bg": Color("#8a4a20") })
 	_add({ "id": "iron_ore",   "name": "Ferro",     "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.IRON_ORE,   "color": Color("#a07850"), "bg": Color("#806040") })

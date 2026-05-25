@@ -93,6 +93,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "camp":
 		_run_camp(args)
 		return
+	if args.size() > 0 and args[0] == "biome":
+		_run_biome(args)
+		return
 	if args.size() > 0 and args[0] == "lab":
 		_run_lab(args)
 		return
@@ -707,6 +710,56 @@ func _run_structure(args: Array) -> void:
 	var path := dir + "/structure.png"
 	get_viewport().get_texture().get_image().save_png(path)
 	print("STRUCTURE seed=%d -> house (%d,%d) abs=%s" % [seed_v, center.x, center.y, ProjectSettings.globalize_path(path)])
+	get_tree().quit()
+
+
+## Surface-biome showcase — finds the nearest column of the given biome (snow/desert/
+## forest/plains), teleports there in daylight, captures it.  -- biome <name> [seed]
+func _run_biome(args: Array) -> void:
+	var which := String(args[1]) if args.size() > 1 else "snow"
+	var seed_v : int = int(args[2]) if args.size() > 2 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	var player = _world.get_player()
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var target := WorldGenerator.BIOME_SNOW
+	match which:
+		"desert": target = WorldGenerator.BIOME_DESERT
+		"forest": target = WorldGenerator.BIOME_FOREST
+		"plains": target = WorldGenerator.BIOME_PLAINS
+		_:        target = WorldGenerator.BIOME_SNOW
+	var spawn_bx := int(player.global_position.x / bs)
+	var found := -1
+	for r: int in range(0, 9000):
+		for bx: int in [spawn_bx + r, spawn_bx - r]:
+			if bx > 20 and bx < WorldGenerator.WORLD_WIDTH - 20 and int(gen.biome_at(bx)) == target:
+				found = bx
+				break
+		if found >= 0:
+			break
+	if found < 0:
+		print("BIOME: no '%s' biome found (seed %d)" % [which, seed_v])
+		get_tree().quit()
+		return
+	var col := found + 16
+	var sy: int = gen.get_surface_row(col)
+	player.global_position = Vector2(col * bs + 8, (sy - 4) * bs)
+	player.velocity = Vector2.ZERO
+	await _settle(36)
+	if _world._camera:
+		_world._camera.zoom = Vector2(1.4, 1.4)
+		_world._camera.position_smoothing_enabled = false
+	if _world._hud:
+		_world._hud.visible = false
+	if StoryManager._sam_entity:
+		StoryManager._sam_entity.visible = false
+	await _settle(20)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir + "/biome_%s.png" % which
+	get_viewport().get_texture().get_image().save_png(path)
+	print("BIOME seed=%d which=%s at bx=%d -> %s" % [seed_v, which, found, ProjectSettings.globalize_path(path)])
 	get_tree().quit()
 
 

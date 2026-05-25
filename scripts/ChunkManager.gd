@@ -589,6 +589,18 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 				img.set_pixel(rng.randi_range(0, S - 1), rng.randi_range(0, S - 1), _shade(base, 0.16))
 			for fx in range(S):                           # faint top rim-light
 				img.set_pixel(fx, 0, _shade(base, 0.10))
+		Blocks.SNOW:
+			# Crisp snow: a bright sunlit crust, sparkle glints, and faint blue-grey
+			# dimples so stacked snow reads with depth instead of a flat white fill.
+			for x in range(S):
+				img.set_pixel(x, 0, _shade(base, 0.16))
+				img.set_pixel(x, 1, _shade(base, 0.08))
+			for _i in range(rng.randi_range(5, 8)):
+				img.set_pixel(rng.randi_range(0, S - 1), rng.randi_range(2, S - 1), _shade(base, 0.22))
+			for _i in range(rng.randi_range(3, 5)):
+				var sdx := rng.randi_range(1, S - 2)
+				var sdy := rng.randi_range(4, S - 2)
+				img.set_pixel(sdx, sdy, _shade(base, -0.12))
 		Blocks.DOOR_CLOSED:
 			# A real framed wooden door, not a plain plank block.
 			var dframe := _shade(base, -0.30)
