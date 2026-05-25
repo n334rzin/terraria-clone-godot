@@ -488,6 +488,63 @@ func _tree_set(data: PackedByteArray, base_bx: int, base_by: int, wx: int, wy: i
 	data[ly * CHUNK_SIZE + lx] = block
 
 
+# --- ADDED: foraging wave ────────────────────────────────────────────────────
+## Sprinkles forageable berry bushes (Blocks.BERRY_BUSH) on temperate grass surfaces,
+## giving the surface a renewable-feeling food source to gather. A bush is a single
+## non-solid décor cell in the air directly above a grass top.
+##
+## CROSS-CHUNK SAFETY: a bush occupies exactly ONE column (unlike trees, whose canopies
+## span columns), so it can only ever land in the chunk that owns that column — there is
+## no inter-chunk overlap to reconcile. We still seed the RNG PER ABSOLUTE COLUMN (never
+## global randf), so the decision for column bx is identical no matter which chunk asks,
+## matching place_trees' deterministic style. Runs AFTER place_trees, so the air cell of a
+## tree-trunk column is already TREE_TRUNK and the AIR check below skips it automatically.
+func place_berry_bushes(chunk_pos: Vector2i, data: PackedByteArray) -> void:
+	var base_bx := chunk_pos.x * CHUNK_SIZE
+	var base_by := chunk_pos.y * CHUNK_SIZE
+
+	for local_x in range(CHUNK_SIZE):
+		var bx := base_bx + local_x
+		if bx <= 0 or bx >= WORLD_WIDTH - 1:
+			continue
+
+		# Temperate biomes only: forests, plains and jungle. No desert/corrupt/snow.
+		var biome := biome_at(bx)
+		var bush_chance := 0.0
+		match biome:
+			BIOME_FOREST:
+				bush_chance = 0.10   # lush undergrowth → bushes most common here
+			BIOME_PLAINS:
+				bush_chance = 0.08   # open grassland with scattered bushes
+			BIOME_JUNGLE:
+				bush_chance = 0.09   # dense greenery, plenty of fruit
+			_:
+				continue             # desert / corrupt / snow: no berry bushes
+
+		# The surface cell holds grass; the bush stands in the air directly above it.
+		var surf := _surface_row_at(bx)
+		var surf_block := _get_block(bx, surf)
+		if surf_block != Blocks.GRASS and surf_block != Blocks.JUNGLE_GRASS:
+			continue                 # plains/forest write GRASS; jungle writes JUNGLE_GRASS
+
+		var above := surf - 1        # air row the bush occupies
+		var ly := above - base_by
+		if ly < 0 or ly >= CHUNK_SIZE:
+			continue                 # the grass top + its air cell aren't both in this chunk
+		# Only on a genuinely empty cell: skips tree-trunk columns (trunk wrote here) and
+		# anything else (liquids/structures run later, so this is plain AIR at this stage).
+		if data[ly * CHUNK_SIZE + local_x] != Blocks.AIR:
+			continue
+
+		# Per-COLUMN deterministic RNG (every chunk that evaluates this column agrees).
+		var rng := RandomNumberGenerator.new()
+		rng.seed = (hash(bx) * 2654435761) ^ (_seed * 374761393)
+		if rng.randf() >= bush_chance:
+			continue
+
+		data[ly * CHUNK_SIZE + local_x] = Blocks.BERRY_BUSH
+
+
 # --- ADDED: World & Exploration wave ────────────────────────────────────────
 ## Places water pools and lava lakes as STATIC tiles, then runs the classic
 ## Terraria obsidian post-pass where the two touch.  Rather than relying on rare

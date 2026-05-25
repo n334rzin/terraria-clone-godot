@@ -963,6 +963,42 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 			img.set_pixel(cx + 2, S - 6, _shade(leaf, -0.08))
 			img.set_pixel(cx - 1, S - 7, _shade(leaf, 0.10))
 			img.set_pixel(cx + 1, S - 7, _shade(leaf, 0.10))
+		Blocks.BERRY_BUSH:
+			# --- ADDED: foraging wave --- a low leafy mound of green foliage hugging the
+			# ground with a few bright red berries dotted on. Transparent tile (non-solid
+			# décor): clear it, stamp a rounded gappy bush in the lower-centre, then berries.
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			var bush := Blocks.get_color(block_id)              # green foliage tint
+			var bcx := S >> 1
+			var bcy := S - 5                                    # mound centred low (sits on ground)
+			var bh := 5.0                                       # vertical radius
+			var bw := 6.0                                       # horizontal radius (wider than tall)
+			for y in range(S):
+				for x in range(S):
+					var ndx := float(x - bcx) / bw
+					var ndy := float(y - bcy) / bh
+					if ndx * ndx + ndy * ndy > 1.0:
+						continue                                # round the mound
+					var rr2 := rng.randf()
+					if rr2 < 0.12:
+						continue                                # leafy gaps along the edge
+					var sh := 0.12 if rr2 < 0.34 else (-0.14 if rr2 < 0.5 else 0.0)
+					img.set_pixel(x, y, _shade(bush, sh))
+			# Bright red berries scattered over the foliage.
+			var berry := Color("#d23a4a")
+			for _i in range(rng.randi_range(3, 5)):
+				var brx := bcx + rng.randi_range(-4, 4)
+				var bry := bcy + rng.randi_range(-3, 2)
+				if brx < 0 or bry < 0 or brx >= S or bry >= S:
+					continue
+				if img.get_pixel(brx, bry).a < 0.5:
+					continue                                    # keep berries on the leaves
+				img.set_pixel(brx, bry, berry)
+				if brx + 1 < S:
+					img.set_pixel(brx + 1, bry, _shade(berry, -0.18))
+				img.set_pixel(brx, bry, _shade(berry, 0.10))   # tiny top highlight
 		Blocks.DOOR_CLOSED:
 			# A real framed wooden door, not a plain plank block.
 			var dframe := _shade(base, -0.30)
@@ -1775,6 +1811,7 @@ func _refresh_loaded_neighbor_borders(cp: Vector2i) -> void:
 func _generate_chunk(cp: Vector2i) -> void:
 	var chunk_data := _generator.generate_chunk(cp)
 	_generator.place_trees(cp, chunk_data)
+	_generator.place_berry_bushes(cp, chunk_data)   # --- ADDED: foraging wave (after trees: skips trunk columns) ---
 	_generator.place_liquids(cp, chunk_data)   # --- ADDED: World & Exploration wave ---
 	_generator.place_pots(cp, chunk_data)       # --- ADDED: World & Exploration wave ---
 	_generator.place_data_terminals(cp, chunk_data)   # --- ADDED: O Eco de Core-9 wave ---

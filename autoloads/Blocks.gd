@@ -100,6 +100,10 @@ const JUNGLE_GRASS       = 49   # deep saturated jungle topsoil
 # --- ADDED: Terraria-style trees --- a planted sapling that grows into a full tree over
 # time (placed from an acorn onto a grass-type top; ChunkManager runs the growth tick).
 const SAPLING            = 50   # non-solid young sprout; matures into a tree
+# --- ADDED: foraging wave --- a forageable surface berry bush. Non-solid décor that
+# sits on grass; mined instantly by hand and drops an edible "berry" (renewable-feeling
+# surface food source). Placed sparsely by WorldGenerator in temperate biomes.
+const BERRY_BUSH         = 51   # non-solid leafy bush with red berries; drops "berry"
 
 const BLOCK_SIZE := 16  # pixels per block tile
 
@@ -196,10 +200,14 @@ const DATA: Dictionary = {
 	JUNGLE_GRASS:       { "name": "Grama da Selva",           "color": Color("#3f7a2a"), "hardness": 3,  "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "dirt",           "emissive": false },
 	# --- ADDED: Terraria-style trees ---
 	SAPLING:            { "name": "Muda",                     "color": Color("#5fae3c"), "hardness": 1,  "solid": false, "light": 0, "min_tier": 0, "tool": "axe",     "drop": "acorn",          "emissive": false },
+	# --- ADDED: foraging wave --- forageable berry bush. Non-solid décor, hardness 0 so
+	# it pops instantly by hand (any tool); drops one edible "berry". Green foliage tint
+	# with red fruit drawn on top in ChunkManager._make_block_image.
+	BERRY_BUSH:         { "name": "Arbusto de Frutas",        "color": Color("#3f7a32"), "hardness": 0,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "berry",          "emissive": false },
 }
 
 # Blocks that don't block light
-const TRANSPARENT := [AIR, WATER, LEAVES, CORRUPT_LEAVES, TORCH_BLOCK, LAVA, POT, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART, TREE_TRUNK, SAPLING]
+const TRANSPARENT := [AIR, WATER, LEAVES, CORRUPT_LEAVES, TORCH_BLOCK, LAVA, POT, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART, TREE_TRUNK, SAPLING, BERRY_BUSH]
 
 
 func _field(id: int, key: String, fallback):

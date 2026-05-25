@@ -894,6 +894,10 @@ func _build_items() -> void:
 	# turns it into a roast that heals more. Mirrors Terraria's hunt-and-cook loop.
 	_add({ "id": "carne",        "name": "Carne Crua",   "type": TYPE_CONSUMABLE, "stack": 30, "heal": 15, "color": Color("#d76a72"), "bg": Color("#8a3a40") })
 	_add({ "id": "carne_assada", "name": "Carne Assada",  "type": TYPE_CONSUMABLE, "stack": 30, "heal": 40, "color": Color("#b5703a"), "bg": Color("#73431e") })
+	# --- ADDED: foraging wave --- wild berries foraged from surface berry bushes
+	# (Blocks.BERRY_BUSH). Eaten via the same heal path as carne/potions; a light snack
+	# that heals a little, so the surface offers a renewable-feeling food source.
+	_add({ "id": "berry",        "name": "Fruta Silvestre", "type": TYPE_CONSUMABLE, "stack": 30, "heal": 12, "color": Color("#d23a4a"), "bg": Color("#7a1f2a") })
 	_add({ "id": "coin",          "name": "Moeda",         "type": TYPE_MATERIAL,   "stack": 999, "color": Color("#ffdd44"), "bg": Color("#aa9922") })
 
 	# ---- Ammo ----
