@@ -252,16 +252,20 @@ func set_block(bx: int, by: int, block_id: int) -> void:
 ## Like set_block but emits NO block_broken/placed signal — so no debris/FX/quest
 ## side-effects. For bulk edits (dev harness carving, future tools) where the
 ## particle storm from hundreds of set_block calls would swamp the view.
-func set_block_silent(bx: int, by: int, block_id: int) -> void:
+## Returns true if the write landed (false if the target chunk isn't loaded) — the liquid
+## sim uses this so it only clears a source cell once the destination actually accepted the
+## fluid, instead of deleting liquid at the edge of ungenerated chunks.
+func set_block_silent(bx: int, by: int, block_id: int) -> bool:
 	var cp  := Vector2i(floori(float(bx) / CHUNK_SIZE), floori(float(by) / CHUNK_SIZE))
 	var lx  := bx - cp.x * CHUNK_SIZE
 	var ly  := by - cp.y * CHUNK_SIZE
 	if not _data.has(cp):
-		return
+		return false
 	_data[cp][ly * CHUNK_SIZE + lx] = block_id
 	changes[Vector2i(bx, by)] = block_id
 	_set_tile(bx, by, block_id)
 	_refresh_overlay_around(bx, by)
+	return true
 
 
 # ── Liquid physics (water/lava fall + obsidian) ───────────────────────────────
@@ -315,10 +319,10 @@ func _flow_cell(bx: int, by: int) -> void:
 				return
 	# 1. Fall straight down into air.
 	if get_block(bx, by + 1) == Blocks.AIR:
-		set_block_silent(bx, by + 1, id)
-		set_block_silent(bx, by, Blocks.AIR)
-		queue_liquid(bx, by + 1)   # may keep falling
-		queue_liquid(bx, by - 1)   # liquid above can follow
+		if set_block_silent(bx, by + 1, id):       # only clear the source if it landed
+			set_block_silent(bx, by, Blocks.AIR)
+			queue_liquid(bx, by + 1)   # may keep falling
+			queue_liquid(bx, by - 1)   # liquid above can follow
 		return
 	# 2. Can't fall → spread sideways. Flow one step toward the nearest reachable DROP so
 	# water seeks lower ground and pours into openings. If there's no drop within reach,
@@ -343,8 +347,7 @@ func _flow_cell(bx: int, by: int) -> void:
 			dir = -1
 		elif ro:
 			dir = 1
-	if dir != 0 and get_block(bx + dir, by) == Blocks.AIR:
-		set_block_silent(bx + dir, by, id)
+	if dir != 0 and get_block(bx + dir, by) == Blocks.AIR and set_block_silent(bx + dir, by, id):
 		set_block_silent(bx, by, Blocks.AIR)
 		queue_liquid(bx + dir, by)
 		queue_liquid(bx + dir, by + 1)
@@ -382,7 +385,12 @@ func _tick_saplings(dt: float) -> void:
 		return
 	_sapling_t = 0.0
 	var found: Array[Vector2i] = []
-	for cp: Vector2i in _data.keys():
+	# Scan only the chunks currently PAINTED around the player (bounded ~RENDER_DISTANCE²),
+	# not the whole _data cache — which grows as you explore and would make this an
+	# ever-slower full-world scan every tick (and saplings only grow near the player anyway).
+	for cp: Vector2i in _loaded.keys():
+		if not _data.has(cp):
+			continue
 		var d: PackedByteArray = _data[cp]
 		var base_bx := cp.x * CHUNK_SIZE
 		var base_by := cp.y * CHUNK_SIZE

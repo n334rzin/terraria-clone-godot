@@ -27,8 +27,8 @@ var _font : Font
 
 
 func _ready() -> void:
-	z_index = 50
-	z_as_relative = false            # always render above world tiles / other NPCs
+	z_index = 90                     # ABOVE the DarknessOverlay (z80) so dialogue stays
+	z_as_relative = false            # readable underground/at night, not buried in black
 	# UNSHADED so the dynamic 2D lights (torches, windows, the player's carry-light)
 	# can NOT additively push the parchment fill past the bloom threshold (1.0) and
 	# blow the balloon out into a glowing white blob inside a lit house. The bubble

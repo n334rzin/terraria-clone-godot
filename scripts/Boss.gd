@@ -205,6 +205,8 @@ func _begin_windup(which: String, dur: float, col: Color) -> void:
 func _fire_pending() -> void:
 	var which := _pending
 	_pending  = ""
+	if _player == null or _player.is_dead:
+		return                        # don't fire a telegraphed attack at a corpse
 	match which:
 		"probe_dash":   _do_probe_dash()
 		"probe_fan":    _do_probe_fan()
@@ -364,7 +366,7 @@ func _summon_minion(kind: String) -> void:
 # ── Contact / damage ───────────────────────────────────────────────────────────
 
 func _contact_damage() -> void:
-	if _hit_cd > 0.0:
+	if _hit_cd > 0.0 or _player == null or _player.is_dead:
 		return
 	if global_position.distance_to(_player.global_position) < radius + 12.0:
 		_player.take_damage(damage)

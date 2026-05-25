@@ -18,6 +18,7 @@ const W     := 96            # region width in tiles (wider than the screen at z
 const H     := 64            # region height in tiles
 const RAMP  := 7.0           # tiles below a column's surface to reach full dark
 const MAX_DARK := 0.97       # all-but-black unlit underground → torches are REQUIRED to see
+const UNDERWORLD_DARK := 0.55  # the molten hell layer stays dimly self-lit, not a black void
 const PLAYER_R := 4.0        # the carry-glow reveal radius (tiles) — just a small safety bubble
 const RECOMPUTE_DT := 0.08
 
@@ -84,14 +85,19 @@ func _recompute(ptile: Vector2i) -> void:
 	for cx in range(W):
 		surf[cx] = int(_generator.get_surface_row(_origin.x + cx))
 
+	# The hell layer glows from its own lava/hellstone, so cap its darkness much lower than
+	# the pitch-black caves above — otherwise the Abismo reads as a featureless black void
+	# instead of the molten underworld.
+	var underworld_row := int(WorldGenerator.WORLD_HEIGHT * 0.82)
 	# 1) Base darkness: 0 at/above each column's surface, ramping to MAX_DARK below.
 	for cy in range(H):
 		var by := _origin.y + cy
+		var maxd := UNDERWORLD_DARK if by >= underworld_row else MAX_DARK
 		for cx in range(W):
 			var d := by - surf[cx] - 1
 			var a := 0.0
 			if d > 0:
-				a = clampf(float(d) / RAMP, 0.0, 1.0) * MAX_DARK
+				a = clampf(float(d) / RAMP, 0.0, 1.0) * maxd
 			_img.set_pixel(cx, cy, Color(0, 0, 0, a))
 
 	# 2) Carve light: the player's carry-glow always reveals a pocket...

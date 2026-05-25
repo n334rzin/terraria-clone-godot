@@ -697,5 +697,8 @@ func _on_craft(recipe_id: String) -> void:
 	if leftover > 0 and _drop_manager != null:
 		_drop_manager.spawn(recipe_id, leftover, _player.global_position)
 	AudioManager.play_sfx("craft")   # --- ADDED: UX polish wave (audio hook) ---
-	Events.toast.emit("Fabricado: " + Items.item_name(recipe_id), Color("#88ff88"))
+	if leftover > 0:
+		Events.toast.emit("Inventário cheio — o item caiu no chão!", Color("#ffcc55"))
+	else:
+		Events.toast.emit("Fabricado: " + Items.item_name(recipe_id), Color("#88ff88"))
 	_refresh()

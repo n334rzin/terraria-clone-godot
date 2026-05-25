@@ -41,6 +41,7 @@ const BIOME_CORRUPT := 5   # --- ADDED: surface biomes wave --- Core-9 surface-c
 # ── Noise objects ─────────────────────────────────────────────────────────────
 var _terrain_noise  : FastNoiseLite
 var _cave_noise     : FastNoiseLite
+var _worm_noise     : FastNoiseLite   # --- ADDED: ridged "worm" field → connected tunnels
 var _ore_noise      : FastNoiseLite
 var _vein_noise     : FastNoiseLite   # tighter, per-ore clusters (decorrelated samples)
 var _scatter_noise  : FastNoiseLite   # tiny lone-nugget pockets that reward exploring
@@ -69,6 +70,15 @@ func _setup_noise() -> void:
 	_cave_noise.noise_type     = FastNoiseLite.TYPE_PERLIN
 	_cave_noise.frequency      = 0.018
 	_cave_noise.fractal_octaves = 3
+
+	# "Worm" field: thin winding TUNNELS carved where this noise is near its zero contour
+	# (a continuous line), so the underground reads as a connected cave SYSTEM you can
+	# travel through, not just isolated Perlin-threshold blobs.
+	_worm_noise = FastNoiseLite.new()
+	_worm_noise.seed            = _seed + 7
+	_worm_noise.noise_type      = FastNoiseLite.TYPE_PERLIN
+	_worm_noise.frequency       = 0.013
+	_worm_noise.fractal_octaves = 2
 
 	# Ore cluster variation
 	_ore_noise = FastNoiseLite.new()
@@ -217,8 +227,9 @@ func _get_block(bx: int, by: int) -> int:
 	if from_bottom <= 20:
 		return _hellstone_or_deepstone(bx, by)
 
-	# Cave carving
-	if _is_cave(bx, by, 0.65):
+	# Cave carving: blob pockets (Perlin threshold) OR winding worm TUNNELS that connect
+	# them into a navigable system. Tunnels start a bit below the surface crust.
+	if _is_cave(bx, by, 0.65) or (depth > 8 and from_bottom > 22 and _is_tunnel(bx, by)):
 		return Blocks.AIR
 
 	# Ore veins
@@ -246,6 +257,12 @@ func _get_block(bx: int, by: int) -> int:
 func _is_cave(bx: int, by: int, threshold: float) -> bool:
 	var n := _cave_noise.get_noise_2d(float(bx), float(by))
 	return n > threshold
+
+
+## A winding tunnel: the worm field's near-zero contour forms continuous lines through the
+## rock, so carving |noise| < width yields connected corridors (not isolated blobs).
+func _is_tunnel(bx: int, by: int) -> bool:
+	return absf(_worm_noise.get_noise_2d(float(bx), float(by))) < 0.045
 
 
 func _hellstone_or_deepstone(bx: int, by: int) -> int:

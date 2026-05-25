@@ -174,6 +174,9 @@ func _strike_meteor() -> void:
 ## Built/structure blocks the meteor must not vaporise (houses, village, player builds).
 const _BUILT := [Blocks.PLANK, Blocks.WINDOW, Blocks.ROOF, Blocks.DOOR_CLOSED, Blocks.DOOR_OPEN,
 	Blocks.CHEST, Blocks.WORKBENCH, Blocks.FURNACE, Blocks.ANVIL, Blocks.ALCHEMY_TABLE,
-	Blocks.METAL_HULL, Blocks.WOOD, Blocks.TORCH_BLOCK]
+	Blocks.METAL_HULL, Blocks.WOOD, Blocks.TORCH_BLOCK,
+	# structure shells/décor too, so a meteor can't punch through a surface ship/temple/lab
+	Blocks.OBSIDIAN, Blocks.SILICON_STONE, Blocks.FLESH_STONE, Blocks.GLOW_CRYSTAL,
+	Blocks.DATA_TERMINAL, Blocks.RAIL, Blocks.MINECART, Blocks.FOSSIL]
 func _is_built(id: int) -> bool:
 	return id in _BUILT

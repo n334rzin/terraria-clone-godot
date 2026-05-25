@@ -112,6 +112,7 @@ func save_game() -> void:
 			"reputation": Progression.reputation, "boss_count": Progression.boss_count,
 			"max_depth": Progression.max_depth, "blocks_mined": Progression.blocks_mined,
 			"play_time": Progression.play_time, "hardmode": Progression.hardmode,
+			"unlocked_stations": Progression.unlocked_stations.keys(),
 		},
 		"quests": { "current": _quests.current_id, "level": _quests.level, "xp": _quests.xp },
 		# Core-9 narrative progress (act / quest index / flags) so the story round-trips.
@@ -127,12 +128,13 @@ func save_game() -> void:
 func apply_save(data: Dictionary) -> void:
 	var inv: Array = data.get("inventory", [])
 	for i in range(_inventory.slots.size()):
-		if i < inv.size() and inv[i] is Dictionary:
-			_inventory.slots[i]["id"]    = inv[i].get("id", "")
-			_inventory.slots[i]["count"] = int(inv[i].get("count", 0))
-		else:
-			_inventory.slots[i]["id"]    = ""   # clear stale starter items
-			_inventory.slots[i]["count"] = 0
+		var sid: String = String(inv[i].get("id", "")) if (i < inv.size() and inv[i] is Dictionary) else ""
+		# Drop ids that no longer exist (the item set changes between builds) so an old
+		# save doesn't restore dead magenta stacks.
+		if sid != "" and Items.get_item(sid).is_empty():
+			sid = ""
+		_inventory.slots[i]["id"]    = sid
+		_inventory.slots[i]["count"] = int(inv[i].get("count", 0)) if (sid != "" and i < inv.size()) else 0
 	_inventory.selected = clampi(int(data.get("selected", 0)), 0, _inventory.slots.size() - 1)
 
 	var eq: Dictionary = data.get("equipment", {})
@@ -147,6 +149,10 @@ func apply_save(data: Dictionary) -> void:
 	Progression.play_time    = float(pr.get("play_time", 0.0))
 	# Hardmode defaults false for pre-hardmode saves.
 	Progression.hardmode     = bool(pr.get("hardmode", false))
+	# Restore discovered crafting stations so craft-anywhere persists across save/load.
+	Progression.unlocked_stations = {}
+	for st in pr.get("unlocked_stations", []):
+		Progression.unlock_station(String(st))
 
 	var q: Dictionary = data.get("quests", {})
 	_quests.current_id = q.get("current", "first_ore")
