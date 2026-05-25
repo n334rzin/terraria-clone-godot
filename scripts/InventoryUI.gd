@@ -622,10 +622,11 @@ func _refresh_crafting() -> void:
 		if not groups.has(station):
 			continue
 		any = true
-		var near : bool = station == "" or stations.has(station)
+		# Craftable if you're near the station OR have unlocked it (stood near it once).
+		var near : bool = station == "" or stations.has(station) or Progression.station_unlocked(station)
 		var hdr : String = STATION_LABELS.get(station, station.capitalize())
 		if not near:
-			hdr += "  🔒 (fique perto)"
+			hdr += "  🔒 (descubra a estação)"
 		_craft_list.add_child(_group_header(hdr))
 		for recipe_id in groups[station]:
 			_craft_list.add_child(_make_recipe_row(recipe_id, Items.RECIPES[recipe_id], near))
@@ -684,10 +685,10 @@ func _on_craft(recipe_id: String) -> void:
 	var materials: Dictionary = recipe.get("materials", {})
 	if not _inventory.has_materials(materials):
 		return
-	# Re-check station (player may have moved)
+	# Re-check station: must be near it OR have unlocked it (discovered it once).
 	var station: String = recipe.get("station", "")
-	if station != "" and not _player.nearby_stations().has(station):
-		Events.toast.emit("Estação necessária: " + station, Color("#ffaa44"))
+	if station != "" and not _player.nearby_stations().has(station) and not Progression.station_unlocked(station):
+		Events.toast.emit("Descubra a estação primeiro: " + station, Color("#ffaa44"))
 		return
 
 	_inventory.consume_materials(materials)

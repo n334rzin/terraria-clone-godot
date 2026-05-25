@@ -120,6 +120,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "meteor":
 		_run_meteor(args)
 		return
+	if args.size() > 0 and args[0] == "feat1":
+		_run_feat1(args)
+		return
 	if args.size() > 0 and args[0] == "lab":
 		_run_lab(args)
 		return
@@ -1375,6 +1378,66 @@ func _run_meteor(args: Array) -> void:
 			elif b == Blocks.HELLSTONE: hellstone += 1
 	print("METEOR | SNOW_OBSIDIAN obsidian=%d hellstone=%d  %s" % [
 		obsidian, hellstone, "PASS" if (obsidian > 0 and hellstone == 0) else "FAIL"])
+	get_tree().quit()
+
+
+## Behavioural test for the first feature batch: drop item, sand suffocation, craft-anywhere
+## station unlock. Prints PASS/FAIL lines. Run WITHOUT --headless: -- feat1 [seed]
+func _run_feat1(args: Array) -> void:
+	var seed_v : int = int(args[1]) if args.size() > 1 else 7
+	_on_start_requested(seed_v)
+	Progression.play_time = 210.0
+	await _settle(20)
+	var player = _world.get_player()
+	var cm = _world._chunk_manager
+	var gen = _world._generator
+	var bs := Blocks.BLOCK_SIZE
+	var px := int(player.global_position.x / bs)
+	var surf: int = gen.get_surface_row(px)
+	player.global_position = Vector2(px * bs + 6, (surf - 2) * bs)
+	player.velocity = Vector2.ZERO
+	await _settle(6)
+
+	# DROP ITEM ------------------------------------------------------------------
+	player.inventory.add_item("stone", 5)
+	_select(player.inventory, "stone")
+	var c0: int = player.inventory.count_item("stone")
+	var dm = player._drop_manager
+	var dn0: int = dm.get_child_count()
+	player._drop_selected()
+	await _settle(4)
+	var c1: int = player.inventory.count_item("stone")
+	var dn1: int = dm.get_child_count()
+	print("FEAT1 | DROP_ITEM stone %d->%d drops %d->%d  %s" % [
+		c0, c1, dn0, dn1, "PASS" if (c1 == c0 - 1 and dn1 > dn0) else "FAIL"])
+
+	# SAND SUFFOCATION -----------------------------------------------------------
+	var sx := px + 20
+	var sy := surf - 2
+	cm.set_block_silent(sx, sy + 1, Blocks.STONE)
+	player.global_position = Vector2(sx * bs + 6, sy * bs)
+	player.velocity = Vector2.ZERO
+	player.hp = 100
+	await _settle(4)
+	var hp0: int = player.hp
+	var hcx := floori(player.global_position.x / bs)
+	var hcy := floori(player.global_position.y / bs)
+	cm.set_block_silent(hcx, hcy, Blocks.SAND)         # bury the head cell
+	await get_tree().create_timer(1.6).timeout
+	print("FEAT1 | SUFFOCATE hp %d->%d  %s" % [hp0, player.hp, "PASS" if player.hp < hp0 else "FAIL"])
+	cm.set_block_silent(hcx, hcy, Blocks.AIR)
+	player.hp = 100
+
+	# CRAFT-ANYWHERE STATION UNLOCK ----------------------------------------------
+	Progression.unlocked_stations = {}
+	cm.set_block_silent(px + 1, surf - 1, Blocks.FURNACE)
+	player.global_position = Vector2(px * bs + 6, (surf - 2) * bs)
+	player.nearby_stations()                            # standing near → should unlock
+	var was_unlocked: bool = Progression.station_unlocked("furnace")
+	player.global_position = Vector2((px + 200) * bs, (surf - 2) * bs)   # walk far away
+	var still_unlocked: bool = Progression.station_unlocked("furnace")
+	print("FEAT1 | CRAFT_UNLOCK near=%s far=%s  %s" % [
+		str(was_unlocked), str(still_unlocked), "PASS" if (was_unlocked and still_unlocked) else "FAIL"])
 	get_tree().quit()
 
 

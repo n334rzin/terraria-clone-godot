@@ -353,6 +353,7 @@ func _physics_process(delta: float) -> void:
 	_passive_regen(delta)      # --- ADDED: Combat & Classes wave ---
 	_update_oxygen(delta)
 	_check_lava(delta)
+	_check_suffocate(delta)
 	# While the grappling hook is reeling/hanging it owns velocity; skip the
 	# normal gravity + ground movement so the rope can pull the player freely.
 	if grappling:
@@ -448,6 +449,27 @@ func _check_lava(delta: float) -> void:
 	if _lava_t <= 0.0:
 		_lava_t = LAVA_TICK
 		take_damage_raw(maxi(6, int(round(float(effective_max_hp()) * 0.07))))
+
+
+# --- ADDED: sand suffocation ──────────────────────────────────────────────────
+# If a solid block fills the player's head cell (sand/ash settled onto them in a tight
+# space they can't be pushed out of), they suffocate — periodic raw damage until freed.
+var _suffocate_t : float = 0.0
+const SUFFOCATE_TICK := 0.7
+
+func _check_suffocate(delta: float) -> void:
+	if _chunk_manager == null or is_dead:
+		return
+	var bs := Blocks.BLOCK_SIZE
+	var hx := floori(global_position.x / bs)
+	var hy := floori(global_position.y / bs)
+	if Blocks.is_solid(_chunk_manager.get_block(hx, hy)):
+		_suffocate_t -= delta
+		if _suffocate_t <= 0.0:
+			_suffocate_t = SUFFOCATE_TICK
+			take_damage_raw(maxi(4, int(round(float(effective_max_hp()) * 0.05))))
+	else:
+		_suffocate_t = 0.0
 
 
 # --- ADDED: gamefeel (water) ──────────────────────────────────────────────────
@@ -587,6 +609,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event.is_action_pressed("use_item"):
 		_use_selected_consumable()
+	if event.is_action_pressed("drop_item"):
+		_drop_selected()
 
 
 ## Stations within reach (radius 4 blocks). Keys: workbench/furnace/anvil/alchemy.
@@ -602,7 +626,26 @@ func nearby_stations() -> Dictionary:
 				Blocks.FURNACE:       res["furnace"]   = true
 				Blocks.ANVIL:         res["anvil"]     = true
 				Blocks.ALCHEMY_TABLE: res["alchemy"]   = true
+	# Standing near a station unlocks it forever — its recipes then craft from anywhere.
+	for st in res:
+		Progression.unlock_station(st)
 	return res
+
+
+## Drop one of the selected hotbar item into the world (tossed forward, with a longer
+## grace before it can be re-collected so it doesn't snap straight back to you).
+func _drop_selected() -> void:
+	if inventory == null or _drop_manager == null:
+		return
+	if Events.is_modal_open():
+		return
+	var id := inventory.selected_item()
+	if id == "":
+		return
+	inventory.consume_slot(inventory.selected)
+	var pos := global_position + Vector2(W * 0.5 + _facing * 8.0, H * 0.35)
+	_drop_manager.toss(id, 1, pos, float(_facing))
+	Events.floating_text.emit(pos, Items.item_name(id), Items.rarity_color(id))
 
 
 func _use_selected_consumable() -> void:

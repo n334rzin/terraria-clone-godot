@@ -208,3 +208,13 @@ class DropManager extends Node2D:
 		var vy := randf_range(-120.0, -60.0)
 		d.setup(self, item_id, count, pos, vx, vy)
 		add_child(d)
+
+	## Player-thrown drop: tossed FORWARD (dir = -1/+1) and given a longer pickup grace so
+	## it travels away and doesn't immediately magnetise back into the inventory.
+	func toss(item_id: String, count: int, pos: Vector2, dir: float) -> void:
+		if item_id == "" or count <= 0:
+			return
+		var d := DroppedItem.new()
+		d.setup(self, item_id, count, pos, (dir if dir != 0.0 else 1.0) * 115.0, -95.0)
+		d._age = -1.2   # ~1.6s before it can be re-collected (PICKUP_DELAY is 0.45)
+		add_child(d)

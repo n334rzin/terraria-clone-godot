@@ -15,7 +15,21 @@ var reputation  : int   = 50    # 0–100, affects NPC prices
 # ore generation, stronger enemy variants, and gates top-tier crafting.
 var hardmode    : bool  = false
 
+# Crafting stations the player has stood near at least once. Once unlocked, that station's
+# recipes can be crafted from ANYWHERE (you don't have to run back to the furnace) — you
+# just need to have discovered/built it once.
+var unlocked_stations : Dictionary = {}
+
 var _running := false
+
+
+func unlock_station(name: String) -> void:
+	if name != "" and not unlocked_stations.has(name):
+		unlocked_stations[name] = true
+
+
+func station_unlocked(name: String) -> bool:
+	return unlocked_stations.has(name)
 
 
 func start_run(seed: int) -> void:
@@ -27,6 +41,7 @@ func start_run(seed: int) -> void:
 	blocks_mined = 0
 	reputation   = 50
 	hardmode     = false
+	unlocked_stations = {}
 	_running     = true
 
 
