@@ -21,6 +21,16 @@ var _inventory : Inventory
 
 var active_type : String = ""
 var _xp : Dictionary = {}     # type → accumulated XP
+var _sprite                   # MountSprite — the visible mount drawn under/behind the player
+
+
+## Lazily create the mount visual as a child of the player (so it follows + sorts with it).
+func _ensure_sprite() -> void:
+	if is_instance_valid(_sprite):
+		return
+	_sprite = (load("res://scripts/MountSprite.gd") as GDScript).new()
+	_sprite.setup(_player)
+	_player.add_child(_sprite)
 
 
 func setup(player: Player, inv: Inventory) -> void:
@@ -45,6 +55,8 @@ func _try_mount() -> void:
 		return
 	active_type = mtype
 	_apply()
+	_ensure_sprite()
+	_sprite.set_mount(active_type, _level())
 	Events.toast.emit("Montou: " + Items.item_name(id), Color("#aaffaa"))
 
 
@@ -54,6 +66,8 @@ func _dismount() -> void:
 	_player.mount_jump_mult = 1.0
 	_player.mount_defense   = 0.0
 	_player.mount_maxhp     = 0
+	if is_instance_valid(_sprite):
+		_sprite.set_mount("", 0)
 	Events.toast.emit("Desmontou", Color("#cccccc"))
 
 
@@ -81,4 +95,6 @@ func _process(dt: float) -> void:
 		_xp[active_type] = float(_xp.get(active_type, 0.0)) + dt * 12.0
 		if _level() != before:
 			_apply()
+			if is_instance_valid(_sprite):
+				_sprite.set_mount(active_type, _level())
 			Events.toast.emit("Montaria evoluiu para nível %d!" % (_level() + 1), Color("#ffe566"))
