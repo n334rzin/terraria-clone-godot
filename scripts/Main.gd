@@ -63,6 +63,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "heroes2":
 		_run_heroes2(args)
 		return
+	if args.size() > 0 and args[0] == "ronin":
+		_run_ronin(args)
+		return
 	if args.size() > 0 and args[0] == "recall":
 		_run_recall(args)
 		return
@@ -3018,6 +3021,56 @@ func _run_icons(args: Array) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	get_viewport().get_texture().get_image().save_png(dir + "/icons.png")
 	print("ICONS done abs=%s" % ProjectSettings.globalize_path(dir + "/icons.png"))
+	get_tree().quit()
+
+
+## Ronin-protagonist gallery — renders the KOF-inspired hero (HeroRonin) in a few
+## palettes beside one NPC for scale. Run WITHOUT --headless: -- ronin
+func _run_ronin(args: Array) -> void:
+	var HR = load("res://scripts/HeroRonin.gd")
+	var HS = load("res://scripts/HeroSprite.gd")
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var bg := ColorRect.new()
+	bg.color = Color(0.12, 0.13, 0.16)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(bg)
+	var title := Label.new()
+	title.text = "HEROI estilo KOF (mesmo tamanho do NPC)"
+	title.position = Vector2(40, 22)
+	title.add_theme_font_size_override("font_size", 24)
+	layer.add_child(title)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 30)
+	grid.position = Vector2(50, 80)
+	layer.add_child(grid)
+	var add_card := func(tex: Texture2D, label_text: String) -> void:
+		var cell := VBoxContainer.new()
+		cell.alignment = BoxContainer.ALIGNMENT_END
+		var tr := TextureRect.new()
+		tr.texture = tex
+		tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		tr.custom_minimum_size = Vector2(168, 238)   # 24x34 * 7
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		cell.add_child(tr)
+		var lbl := Label.new()
+		lbl.text = label_text
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 16)
+		cell.add_child(lbl)
+		grid.add_child(cell)
+	for kit in HR.kits():
+		add_card.call(HR.texture(kit), String(kit.get("label", kit.get("id", ""))))
+	var npc_kit := { "face": true, "pack": false, "suit": Color(0.5, 0.32, 0.22), "scarf": Color(0.3, 0.5, 0.6) }
+	var npc_parts: Dictionary = HS.compose(npc_kit)
+	add_card.call(npc_parts["idle"], "NPC (escala)")
+	await _settle(10)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/ronin.png")
+	print("RONIN done abs=%s" % ProjectSettings.globalize_path(dir + "/ronin.png"))
 	get_tree().quit()
 
 
