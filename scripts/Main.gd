@@ -879,6 +879,7 @@ func _run_biome(args: Array) -> void:
 		"plains":  target = WorldGenerator.BIOME_PLAINS
 		"jungle":  target = WorldGenerator.BIOME_JUNGLE
 		"corrupt": target = WorldGenerator.BIOME_CORRUPT
+		"alien":   target = WorldGenerator.BIOME_ALIEN
 		_:         target = WorldGenerator.BIOME_SNOW
 	var spawn_bx := int(player.global_position.x / bs)
 	var found := -1
@@ -3131,8 +3132,9 @@ func _run_blockart(args: Array) -> void:
 	await _settle(10)
 	var cm = _world._chunk_manager
 	var entries := [
-		["Tocha", Blocks.TORCH_BLOCK], ["Fogueira", Blocks.CAMPFIRE], ["Escada", Blocks.LADDER],
-		["Madeira", Blocks.WOOD], ["Pedra", Blocks.STONE],
+		["Tocha", Blocks.TORCH_BLOCK], ["Fogueira", Blocks.CAMPFIRE], ["Cacto", Blocks.CACTUS],
+		["Cama", Blocks.BED], ["Coletor", Blocks.RAIN_COLLECTOR], ["Alien grama", Blocks.ALIEN_GRASS],
+		["Alien pedra", Blocks.ALIEN_STONE], ["Alien cristal", Blocks.ALIEN_CRYSTAL],
 	]
 	var layer := CanvasLayer.new()
 	layer.layer = 50

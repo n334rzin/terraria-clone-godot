@@ -46,6 +46,10 @@ const BIOME_FOREST  := 2
 const BIOME_SNOW    := 3   # --- ADDED: surface biomes wave --- cold Tundra (snow surface)
 const BIOME_JUNGLE  := 4   # --- ADDED: surface biomes wave --- lush dense jungle
 const BIOME_CORRUPT := 5   # --- ADDED: surface biomes wave --- Core-9 surface-corruption scar
+const BIOME_ALIEN   := 6   # --- ADDED: alien-biome wave --- rare sci-fi Core-9 region:
+                           # teal ALIEN_GRASS over ALIEN_DIRT / ALIEN_STONE, glowing ALIEN_CRYSTAL.
+                           # Carved as occasional zones by a decorrelated biome-noise sample (like the
+                           # CORRUPT scar), so it appears at certain x-ranges regardless of climate.
 
 # ── Underground regions ("cave biomes") ───────────────────────────────────────
 # --- ADDED: underground-variety wave --- low-frequency REGIONAL theming so different
@@ -148,6 +152,13 @@ func biome_at(bx: int) -> int:
 	# NOTE: FastNoiseLite.get_noise_1d samples Perlin on the y=0 lattice line, so its
 	# practical range is a compressed, slightly asymmetric ~[-0.50, +0.43] (measured via
 	# `-- biomescan`), NOT [-1, 1]. All thresholds below are fitted to that real range.
+	# --- ADDED: alien-biome wave --- a rare ALIEN scar, sampled from another decorrelated
+	# offset of the biome field and gated near its high extreme so it carves only OCCASIONAL
+	# zones (rarer than CORRUPT), independent of the climate gradient. Checked first so an
+	# alien zone wins the column outright (its terrain is fully self-contained).
+	var a := _biome_noise.get_noise_1d(float(bx) - 21000.0)
+	if a > 0.36:
+		return BIOME_ALIEN
 	var c := _biome_noise.get_noise_1d(float(bx) + 9000.0)
 	if c > 0.32:
 		return BIOME_CORRUPT
@@ -254,6 +265,8 @@ func _get_block(bx: int, by: int) -> int:
 			return Blocks.CORRUPT_GRASS
 		if biome == BIOME_JUNGLE:
 			return Blocks.JUNGLE_GRASS
+		if biome == BIOME_ALIEN:
+			return Blocks.ALIEN_GRASS   # --- ADDED: alien-biome wave --- teal alien topsoil cap
 		return Blocks.GRASS
 
 	if depth <= 4:
@@ -266,6 +279,8 @@ func _get_block(bx: int, by: int) -> int:
 			return Blocks.SNOW if depth <= 2 else Blocks.DIRT   # snow crust over frozen dirt
 		if biome == BIOME_CORRUPT:
 			return Blocks.FLESH_STONE if depth <= 3 else Blocks.STONE   # flesh-infected crust
+		if biome == BIOME_ALIEN:
+			return Blocks.ALIEN_DIRT if depth <= 3 else Blocks.ALIEN_STONE   # alien subsoil → alien rock
 		return Blocks.DIRT   # plains/forest/jungle share earthy subsurface
 
 	# ── Stone layer ───────────────────────────────────────────────────────────
@@ -298,6 +313,19 @@ func _get_block(bx: int, by: int) -> int:
 		return Blocks.FLESH_STONE
 	if by >= 179 and by < 317 and tn > 0.64:
 		return Blocks.SILICON_STONE
+
+	# --- ADDED: alien-biome wave --- alien underground. In an ALIEN column the whole rock
+	# column below the subsoil reads as ALIEN_STONE (so the biome is a complete, cohesive
+	# vertical zone — its own ground/colour top-to-bottom — not a surface recolour). Gated to
+	# the upper-mid underground (by < 179) so the deep narrative bands (Jardins de Silício /
+	# Abismo) keep their identity below; placed BEFORE the region re-skin so alien wins its
+	# columns outright. Glowing ALIEN_CRYSTAL clusters are embedded in the wall via a
+	# decorrelated VALUE-ish sample of the vein field, so they appear in any chunk pipeline
+	# (no reliance on place_crystals) yet stay sparse — clusters, not a crystal wall.
+	if biome == BIOME_ALIEN and depth > 0 and by < 179:
+		if _vein_noise.get_noise_2d(float(bx) - 6400.0, float(by) + 6400.0) > 0.55:
+			return Blocks.ALIEN_CRYSTAL
+		return Blocks.ALIEN_STONE
 
 	# --- ADDED: underground-variety wave --- regional ("cave biome") stone re-skin.
 	# A bounded, PATCHY fraction of the remaining plain stone is recoloured to match the
@@ -411,6 +439,21 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 		# neighbouring chunks can be evaluated without their data array; depth-0 is never
 		# cave-carved and trees run before liquids/structures, so this is exact).
 		var surf_block := _get_block(bx, surf)
+
+		# --- ADDED: desert + alien-biome surface décor ---
+		# Single-COLUMN surface props placed here (in the tree pass, which both chunk
+		# pipelines call) so non-temperate biomes aren't bare. Each prop occupies only its
+		# own column, so — unlike tree canopies — there is no cross-chunk spill: _decor_set
+		# writes a cell only when it falls inside THIS chunk and lands on AIR, and every
+		# chunk evaluates the same per-column deterministic RNG, so neighbours agree. Done
+		# before the grass gate below (which `continue`s on non-grass surfaces).
+		if surf_block == Blocks.SAND:
+			_place_desert_surface(data, base_bx, base_by, bx, surf)
+			continue   # desert has no trees; décor handled above
+		if surf_block == Blocks.ALIEN_GRASS:
+			_place_alien_surface(data, base_bx, base_by, bx, surf)
+			continue   # alien biome has no normal trees; crystals handled above
+
 		if surf_block != Blocks.GRASS and surf_block != Blocks.CORRUPT_GRASS \
 				and surf_block != Blocks.JUNGLE_GRASS and surf_block != Blocks.SNOW:
 			continue
@@ -548,6 +591,57 @@ func _tree_set(data: PackedByteArray, base_bx: int, base_by: int, wx: int, wy: i
 		if cell != Blocks.AIR and cell != Blocks.TREE_TRUNK:
 			return
 	data[ly * CHUNK_SIZE + lx] = block
+
+
+# --- ADDED: desert + alien-biome surface décor ---
+## Single-cell décor writer: writes (wx,wy) only when it lies in THIS chunk AND the cell is
+## empty AIR. Mirrors _tree_set(force=false) but is used for the single-column surface props
+## of the desert/alien passes — anything off-chunk is left to the chunk that owns it (which
+## runs the identical deterministic pass). Returns whether it wrote, so callers can stop a
+## stacked column the moment it leaves the chunk or hits something.
+func _decor_set(data: PackedByteArray, base_bx: int, base_by: int, wx: int, wy: int, block: int) -> bool:
+	var lx := wx - base_bx
+	var ly := wy - base_by
+	if lx < 0 or lx >= CHUNK_SIZE or ly < 0 or ly >= CHUNK_SIZE:
+		return false
+	if data[ly * CHUNK_SIZE + lx] != Blocks.AIR:
+		return false
+	data[ly * CHUNK_SIZE + lx] = block
+	return true
+
+
+## Desert surface life: scatters CACTUS columns (1–3 tall) on the sand, plus the very
+## occasional surface ROCK (a lone STONE resting on the sand). Per-COLUMN deterministic RNG
+## so every chunk that evaluates this column agrees; sparse so the desert stays open, not
+## crowded. Each prop is a single column (cross-chunk-safe via _decor_set). The cactus
+## stands in the air rows directly above the sand top (`surf`).
+func _place_desert_surface(data: PackedByteArray, base_bx: int, base_by: int, bx: int, surf: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = ((hash(bx) * 2654435761) ^ (_seed * 40503)) ^ 0xCAC7
+	var roll := rng.randf()
+	if roll < 0.08:
+		# Cactus column: grow upward from the sand surface.
+		var h := rng.randi_range(1, 3)
+		for dy in range(1, h + 1):
+			if not _decor_set(data, base_bx, base_by, bx, surf - dy, Blocks.CACTUS):
+				break   # blocked or left the chunk → stop the column
+	elif roll < 0.10:
+		# Rare lone surface rock (a weathered boulder on the dunes).
+		_decor_set(data, base_bx, base_by, bx, surf - 1, Blocks.STONE)
+
+
+## Alien surface life: scatters glowing ALIEN_CRYSTAL spires (1–2 tall) on the alien
+## topsoil so the biome surface reads eerie and lit, not a flat teal field. Same
+## per-COLUMN deterministic, single-column, cross-chunk-safe pattern as the desert pass.
+func _place_alien_surface(data: PackedByteArray, base_bx: int, base_by: int, bx: int, surf: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = ((hash(bx) * 2654435761) ^ (_seed * 40503)) ^ 0xA11E7
+	if rng.randf() >= 0.10:
+		return
+	var h := rng.randi_range(1, 2)
+	for dy in range(1, h + 1):
+		if not _decor_set(data, base_bx, base_by, bx, surf - dy, Blocks.ALIEN_CRYSTAL):
+			break
 
 
 # --- ADDED: foraging wave ────────────────────────────────────────────────────
@@ -716,6 +810,17 @@ func place_liquids(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 	var base_by := chunk_pos.y * CHUNK_SIZE
 	const LATTICE := 18
 
+	# --- ADDED: surface water wave --- shallow surface ponds / oases (see _stamp_surface_pond).
+	# Carved on a WIDE column lattice so they're occasional, BEFORE the underground pools so the
+	# shared _drain_floating_water sweep at the end also validates them (any water cell that
+	# ends up unsupported over a dip drains, leaving only contained basins). Surface ponds span
+	# columns but only a few rows tall, so the relevant lattice is horizontal.
+	const SURF_LATTICE := 44
+	var sgx0 := int(floor(float(base_bx - 9) / SURF_LATTICE))
+	var sgx1 := int(floor(float(base_bx + CHUNK_SIZE - 1 + 9) / SURF_LATTICE))
+	for sgx in range(sgx0, sgx1 + 1):
+		_stamp_surface_pond(sgx, SURF_LATTICE, base_bx, base_by, data)
+
 	# Range of lattice cells whose pools could overlap this chunk (radius ≤ 9).
 	var gx0 := int(floor(float(base_bx - 9) / LATTICE))
 	var gx1 := int(floor(float(base_bx + CHUNK_SIZE - 1 + 9) / LATTICE))
@@ -812,6 +917,106 @@ func _stamp_pool(gx: int, gy: int, lattice: int, base_bx: int, base_by: int,
 					var lx2 := wx - base_bx
 					if lx2 >= 0 and lx2 < CHUNK_SIZE:
 						data[ly2 * CHUNK_SIZE + lx2] = Blocks.WATER
+
+
+# --- ADDED: surface water wave ─────────────────────────────────────────────
+## Carves ONE shallow surface pond (or desert oasis) for a column-lattice cell and stamps
+## the part overlapping this chunk. Deterministic per cell (keyed on absolute coords) so
+## neighbouring chunks carve the identical basin. Contained-by-construction: the basin is a
+## bowl dug DOWN into the existing solid ground, every water column gets an explicit SOLID
+## floor beneath its deepest cell, and the cells just above the water are cleared to AIR for
+## an open surface. The shared _drain_floating_water sweep (run after this) is the safety
+## net — any water that still lacks support over a freak terrain dip is removed — so ponds
+## never float. Only PLAINS / FOREST (basins) and DESERT (oasis) host them; kept occasional.
+func _stamp_surface_pond(sgx: int, lattice: int, base_bx: int, base_by: int, data: PackedByteArray) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (hash(sgx) * 2654435761) ^ (_seed * 1572869) ^ 0x90D5
+
+	# Jittered centre column within the cell.
+	var cx := sgx * lattice + rng.randi_range(4, lattice - 5)
+	if cx <= 1 or cx >= WORLD_WIDTH - 2:
+		return
+
+	# Biome gate: ponds in plains/forest; an oasis in the desert. Elsewhere none.
+	var biome := biome_at(cx)
+	var is_oasis := biome == BIOME_DESERT
+	if biome != BIOME_PLAINS and biome != BIOME_FOREST and not is_oasis:
+		return
+
+	# Occasional: a per-cell roll. Oases are rarer (a desert should stay mostly dry).
+	var chance := 0.30 if is_oasis else 0.45
+	if rng.randf() > chance:
+		return
+
+	var surf_c := _surface_row_at(cx)
+	if surf_c < 6:
+		return
+
+	# Bowl: half-width a bit larger than depth → wide shallow water. Water TOP sits one row
+	# below the centre ground (a recessed basin); each column's depth tapers to the edges.
+	var rx := rng.randi_range(3, 7)
+	var max_depth := rng.randi_range(2, 4)
+	var ground_block: int = Blocks.SAND if is_oasis else Blocks.DIRT
+	var water_top := surf_c + 1
+
+	for wx in range(cx - rx, cx + rx + 1):
+		if wx <= 1 or wx >= WORLD_WIDTH - 2:
+			continue
+		var fdx := float(wx - cx) / float(rx)
+		var span := 1.0 - fdx * fdx
+		if span <= 0.0:
+			continue
+		var col_depth := maxi(1, int(round(float(max_depth) * span)))
+		var basin_floor := water_top + col_depth      # first SOLID row beneath the water
+
+		# Water column: from the water surface down to just above the basin floor.
+		for wy in range(water_top, basin_floor):
+			var ly := wy - base_by
+			var lx := wx - base_bx
+			if lx < 0 or lx >= CHUNK_SIZE or ly < 0 or ly >= CHUNK_SIZE:
+				continue
+			data[ly * CHUNK_SIZE + lx] = Blocks.WATER
+
+		# Force the floor (and the cell below it) SOLID so the basin holds water and the
+		# drain sweep keeps it. Writes only inside the chunk.
+		for gy in range(basin_floor, basin_floor + 2):
+			var gly := gy - base_by
+			var glx := wx - base_bx
+			if glx < 0 or glx >= CHUNK_SIZE or gly < 0 or gly >= CHUNK_SIZE:
+				continue
+			var cur: int = data[gly * CHUNK_SIZE + glx]
+			if not Blocks.is_solid(cur):
+				data[gly * CHUNK_SIZE + glx] = ground_block
+
+		# Open the lip: clear the two rows just above the water surface so the pond is
+		# exposed (carve away any ground mound right over the basin mouth). These rows lie
+		# at/above the recessed water surface within the pond footprint, so clearing them
+		# only removes a low mound over the mouth; where terrain is already lower the cells
+		# are AIR and the write is a no-op.
+		for ay in range(water_top - 2, water_top):
+			var aly := ay - base_by
+			var alx := wx - base_bx
+			if alx < 0 or alx >= CHUNK_SIZE or aly < 0 or aly >= CHUNK_SIZE:
+				continue
+			data[aly * CHUNK_SIZE + alx] = Blocks.AIR
+
+	# Oasis greenery: a couple of grass tufts on the damp sand rim flanking the water, so
+	# the desert pool reads as a little oasis rather than a bare puddle. Non-solid, on AIR
+	# directly above a solid rim cell; cross-chunk-safe via the in-chunk check.
+	if is_oasis:
+		for ox: int in [cx - rx - 1, cx - rx, cx + rx, cx + rx + 1]:
+			if ox <= 1 or ox >= WORLD_WIDTH - 2:
+				continue
+			if rng.randf() >= 0.5:
+				continue
+			var osurf := _surface_row_at(ox)
+			var aly := (osurf - 1) - base_by
+			var alx := ox - base_bx
+			if alx < 0 or alx >= CHUNK_SIZE or aly < 0 or aly >= CHUNK_SIZE:
+				continue
+			var below: int = _get_block(ox, osurf)
+			if data[aly * CHUNK_SIZE + alx] == Blocks.AIR and Blocks.is_solid(below):
+				data[aly * CHUNK_SIZE + alx] = Blocks.TALL_GRASS
 
 
 ## Where a water tile is orthogonally adjacent to a lava tile, convert both

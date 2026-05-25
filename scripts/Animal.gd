@@ -38,6 +38,15 @@ var _wander_dir : float = 0.0     # -1 / 0 / +1 idle stroll direction
 var _wander_cd  : float = 0.0     # time until the idle stroll re-rolls
 var _face       : float = 1.0     # last horizontal facing (for the _draw look dir)
 
+# Gator ambush-bite state ──────────────────────────────────────────────────────
+# The gator is the one animal that's DANGEROUS up close: instead of fleeing it
+# lunges and snaps when the player wanders into range, then settles back to
+# basking. It's still NOT a full enemy — it never chases across the map.
+const GATOR_BITE_BLOCKS := 1.6    # player must be this close (blocks) for a snap
+const GATOR_BITE_DMG    := 12     # contact damage per snap
+var _bite_cd   : float = 0.0      # cooldown between snaps
+var _snap_t    : float = 0.0      # >0 while the jaw is mid-snap (drives the _draw mouth gape)
+
 
 func setup(mgr, animal_kind: String, pos: Vector2) -> void:
 	_mgr  = mgr
@@ -60,6 +69,9 @@ func _configure() -> void:
 		"frog":
 			hp = 8; speed = 30.0; flies = false         # squat water's-edge hopper — ambiance
 			_color = Color("#5aa84a"); w = 12; h = 8
+		"gator":
+			hp = 46; speed = 22.0; flies = false         # long, slow reptile that basks at the water's edge
+			_color = Color("#3f6b3a"); w = 30; h = 11    # DANGEROUS up close: snaps at the player (see _contact_bite)
 		"bee":
 			hp = 4; speed = 52.0; flies = true          # tiny buzzing flyer — ambiance near hives/flowers
 			_color = Color("#f2c12a"); w = 8; h = 7
@@ -93,10 +105,19 @@ func _ready() -> void:
 func _physics_process(dt: float) -> void:
 	_flash = maxf(0.0, _flash - dt)
 	_flee_timer = maxf(0.0, _flee_timer - dt)
+	_bite_cd = maxf(0.0, _bite_cd - dt)
+	_snap_t = maxf(0.0, _snap_t - dt)
 	_anim += dt
 
 	if _player == null and _mgr:
 		_player = _mgr.player
+
+	# The gator is an ambush predator: it doesn't flee like the other critters, it
+	# basks/patrols its shore and snaps at anything that gets too close. Handled in
+	# its own path so the shared flee/wander logic below stays untouched.
+	if kind == "gator":
+		_gator_physics(dt)
+		return
 
 	var player_ok: bool = is_instance_valid(_player) and not _player.is_dead
 	var fleeing := false
@@ -146,6 +167,79 @@ func _physics_process(dt: float) -> void:
 	queue_redraw()
 
 
+## True if there's surface water within a couple of cells of where the gator stands.
+## Used to keep it hugging its shoreline (it reverses rather than wander off into dry
+## land). Mirrors AnimalManager._water_near but works from a live world position.
+func _water_nearby() -> bool:
+	if _mgr == null or _mgr.chunk_manager == null:
+		return true   # no world to sample — don't fight the wander
+	var bx: int = floori(global_position.x / Blocks.BLOCK_SIZE)
+	var by: int = floori(global_position.y / Blocks.BLOCK_SIZE)
+	for dy: int in range(-1, 3):
+		for dx: int in range(-3, 4):
+			if _mgr.chunk_manager.get_block(bx + dx, by + dy) == Blocks.WATER:
+				return true
+	return false
+
+
+## Gator AI: a slow shoreline basker that snaps at the player up close but never
+## gives chase. It patrols left/right hugging the water and lunges a short step when
+## it bites, then settles back down — an ambush predator tied to its pond.
+func _gator_physics(dt: float) -> void:
+	var player_ok: bool = is_instance_valid(_player) and not _player.is_dead
+	var biting := false
+	if player_ok:
+		var dist: float = global_position.distance_to(_player.global_position)
+		# In snap range → face the player, lunge a touch, and bite on cooldown.
+		if dist < GATOR_BITE_BLOCKS * Blocks.BLOCK_SIZE:
+			biting = true
+			var tdx: float = _player.global_position.x - global_position.x
+			_face = signf(tdx) if tdx != 0.0 else _face
+			# A brief forward lunge into the snap (NOT a sustained chase).
+			velocity.x = move_toward(velocity.x, _face * speed * 2.4, speed * 8.0 * dt)
+			_contact_bite()
+
+	if not biting:
+		# Bask & patrol: re-roll a slow stroll/pause, but turn back at the water's edge
+		# so it stays near its pond instead of marching inland.
+		_wander_cd -= dt
+		if _wander_cd <= 0.0:
+			_wander_cd = randf_range(1.8, 4.2)   # long lazy basks
+			var r := randf()
+			_wander_dir = 0.0 if r < 0.6 else (1.0 if r < 0.8 else -1.0)
+		if _wander_dir != 0.0:
+			_face = _wander_dir
+		# Drifting away from water? steer back toward it.
+		if _wander_dir != 0.0 and not _water_nearby():
+			_wander_dir = -_wander_dir
+			_face = _wander_dir
+		velocity.x = move_toward(velocity.x, _wander_dir * speed, speed * 2.0 * dt)
+		if is_on_wall():
+			_wander_dir = -_wander_dir
+
+	velocity.y += GRAVITY * dt   # gator is grounded — settles onto the bank / pond floor
+	move_and_slide()
+	queue_redraw()
+
+
+## A close-contact snap: deals a chunk of damage to the player on a short cooldown
+## with a little knockback, and flares the jaw-gape (_snap_t) for the draw. This keeps
+## the gator dangerous without making it a full chasing enemy. Mirrors Enemy._contact_damage.
+func _contact_bite() -> void:
+	if not is_instance_valid(_player) or _player.is_dead or _bite_cd > 0.0:
+		return
+	if global_position.distance_to(_player.global_position) < (w * 0.5 + 10.0):
+		_player.take_damage(GATOR_BITE_DMG)
+		_bite_cd = 1.1          # slow, deliberate snaps — not a rapid-fire enemy
+		_snap_t = 0.25          # jaw gapes for a quarter second
+		Events.hit_stop.emit(0.05)
+		Events.camera_shake.emit(3.5)
+		var kdir := signf(_player.global_position.x - global_position.x)
+		if kdir == 0.0:
+			kdir = 1.0
+		_player.apply_knockback(Vector2(kdir * 150.0, -120.0))
+
+
 func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO, crit: bool = false) -> void:
 	if _dead:
 		return
@@ -177,6 +271,12 @@ func _die() -> void:
 	if _mgr and _mgr.drop_manager:
 		for d in Items.roll_drops(kind):
 			_mgr.drop_manager.spawn(d[0], d[1], global_position)
+		# The gator has no entry in Items' shared DROP_TABLES (that file is owned by
+		# another agent), so hook its modest loot up here: a big reptile butchers into
+		# a few "carne" (raw meat). Uses the same existing item id the sheep/bird drop,
+		# so it resolves to a real, edible/craftable item with no Items.gd change.
+		if kind == "gator":
+			_mgr.drop_manager.spawn("carne", randi_range(2, 4), global_position)
 	# Reuse the kill event (loot/audio/feedback). "sheep"/"bird" match no quest or
 	# boss kind, so this grants only the small default kill-XP — fitting for a hunt.
 	Events.enemy_killed.emit(kind)
@@ -200,6 +300,7 @@ func _draw() -> void:
 		"critter":   _draw_critter(c, dark, lite)
 		"frog":      _draw_frog(c, dark, lite)
 		"bee":       _draw_bee(c, dark, lite)
+		"gator":     _draw_gator(c, dark, lite)
 		_:           _draw_sheep(c, dark, lite)
 
 	_draw_hp_bar()
@@ -328,6 +429,64 @@ func _draw_frog(c: Color, dark: Color, lite: Color) -> void:
 		Art.eye(self, Vector2(sx * w * 0.18, -h * 0.36), 1.0, Vector2(hd, -0.3))
 
 
+## A long, low alligator: a dark-green elongated snout + body with a ridged (bumpy) back,
+## a long tapering tail, short splayed legs, a lighter belly, and a slit eye + nostril.
+## The snout points along its facing; it gapes open during a snap (_snap_t). It bathes at
+## the water's edge and is dangerous up close.
+func _draw_gator(c: Color, dark: Color, lite: Color) -> void:
+	var hd := _face                                       # +1 head/snout to the right
+	var moving := absf(velocity.x) > 4.0
+	var step := (sin(_anim * 9.0) * 1.4) if moving else 0.0
+	var belly := Color("#cac39a")                         # pale underside
+	var ridge := dark.darkened(0.28)                      # near-black dorsal scutes
+	var sway := sin(_anim * 2.2) * h * 0.10               # lazy tail sway
+
+	# Tail: a chain of shrinking blobs trailing BEHIND the head (the -hd side).
+	for i: int in range(1, 6):
+		var t := float(i) / 5.0
+		var tx := -hd * w * (0.42 + t * 0.55)
+		var ty := h * 0.04 + sway * t
+		Art.ellipse(self, Vector2(tx, ty), lerpf(w * 0.16, w * 0.03, t), lerpf(h * 0.30, h * 0.06, t), dark)
+
+	# Short splayed legs (front + rear), feet shuffle a touch when moving.
+	for sx: float in [-1.0, 1.0]:
+		var lx := sx * w * 0.26
+		Art.limb(self, Vector2(lx, h * 0.18), Vector2(lx + sx * w * 0.10 + step * sx, h * 0.52), 2.2, dark.darkened(0.12))
+
+	# Main body — a long low loaf, lit on top with a pale belly under the front.
+	Art.ellipse(self, Vector2(-hd * w * 0.04, h * 0.04), w * 0.44, h * 0.42, dark)   # silhouette
+	Art.ellipse(self, Vector2(-hd * w * 0.04, -h * 0.04), w * 0.40, h * 0.34, c)     # lit back
+	Art.ellipse(self, Vector2(hd * w * 0.06, h * 0.20), w * 0.30, h * 0.12, belly)   # belly
+
+	# Snout: a long low jaw reaching forward. When snapping, the lower jaw drops to gape.
+	var gape := h * 0.34 if _snap_t > 0.0 else 0.0
+	Art.ellipse(self, Vector2(hd * w * 0.50, -h * 0.02), w * 0.30, h * 0.24, c)            # upper snout
+	Art.ellipse(self, Vector2(hd * w * 0.46, h * 0.14 + gape), w * 0.26, h * 0.14, dark)   # lower jaw
+	if _snap_t > 0.0:
+		# dark open maw between the jaws
+		Art.ellipse(self, Vector2(hd * w * 0.48, h * 0.06 + gape * 0.5), w * 0.18, gape * 0.6 + 1.0, Color(0.12, 0.05, 0.06))
+		# a couple of little teeth on the upper jaw
+		for tx2: float in [0.34, 0.5, 0.66]:
+			draw_rect(Rect2(hd * w * tx2 - 0.5, h * 0.06, 1.0, 1.6), Color(0.95, 0.96, 0.9))
+	else:
+		# closed mouth line down the snout
+		draw_line(Vector2(hd * w * 0.22, h * 0.06), Vector2(hd * w * 0.78, h * 0.06), ridge, 1.0)
+
+	# Ridged back: a row of dorsal scutes (bumps) from shoulders down the tail.
+	for k: int in range(0, 6):
+		var rt := float(k) / 5.0
+		var rx := lerpf(-hd * w * 0.30, -hd * w * 0.92, rt)
+		var ry := -h * 0.30 + sway * rt * 0.6
+		Art.ellipse(self, Vector2(rx, ry), maxf(w * (0.07 - rt * 0.045), 1.0), h * (0.13 - rt * 0.06), ridge)
+
+	# Brow bump + slit eye sitting high on the head, and a nostril at the snout tip.
+	var ex := hd * w * 0.30
+	Art.ellipse(self, Vector2(ex, -h * 0.30), w * 0.08, h * 0.20, c.lightened(0.06))   # raised brow
+	Art.ellipse(self, Vector2(ex, -h * 0.32), w * 0.05, h * 0.13, Color(0.86, 0.78, 0.32))  # yellow eye
+	draw_line(Vector2(ex, -h * 0.40), Vector2(ex, -h * 0.24), Color(0.05, 0.05, 0.05), 1.0) # vertical slit pupil
+	draw_rect(Rect2(hd * w * 0.74 - 1.0, -h * 0.10, 2.0, 1.6), ridge)                  # nostril at the tip
+
+
 ## A tiny buzzing bee: a fuzzy yellow body with black stripes, fast-flicking translucent
 ## wings, and a little head toward its travel direction. Pure ambiance.
 func _draw_bee(c: Color, dark: Color, lite: Color) -> void:
@@ -408,10 +567,12 @@ class AnimalManager extends Node2D:
 			return
 		# Weighted surface roster: lots of small ambient life (bugs/butterflies) plus the
 		# huntable sheep/bird. The little ones make the surface feel busy and alive. Near
-		# water, frogs take over the roll so ponds/shores have their own resident critter.
+		# water, frogs take over the roll so ponds/shores have their own resident critter —
+		# and, more rarely, a gator: the dangerous apex basker that lurks at the shoreline.
 		var animal_kind := "critter"
 		if _water_near(bx, surf) and randf() < 0.55:
-			animal_kind = "frog"
+			# Mostly frogs; a slice of the water rolls produce the rarer gator instead.
+			animal_kind = "gator" if randf() < 0.22 else "frog"
 		else:
 			var r := randf()
 			if r < 0.26:    animal_kind = "critter"

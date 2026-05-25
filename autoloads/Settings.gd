@@ -21,6 +21,11 @@ signal graphics_quality_changed(quality: String)
 # everything keyed on time-of-day slows uniformly. 1.0..3.0.
 var day_length_mult : float = 1.0
 
+# --- ADDED: difficulty --- 0=Tranquilo (easy), 1=Normal, 2=Difícil (hard). Scales how
+# much damage the PLAYER takes (dmg_taken_mult) and enemy spawn frequency
+# (enemy_spawn_mult); other systems read those multipliers. Persisted across runs.
+var difficulty : int = 1
+
 # Set once the player beats the game; unlocks the seed picker in the main menu
 # (new games are random until then). Persisted across runs.
 var game_beaten : bool = false
@@ -67,6 +72,34 @@ func set_seen_intro(on: bool) -> void:
 func set_day_length_mult(v: float) -> void:
 	day_length_mult = clampf(v, 1.0, 3.0)
 	_save()
+
+
+func set_difficulty(d: int) -> void:
+	difficulty = clampi(d, 0, 2)
+	_save()
+
+
+## How much damage the PLAYER takes, scaled by difficulty (read by the Player).
+func dmg_taken_mult() -> float:
+	match difficulty:
+		0:  return 0.6
+		2:  return 1.6
+		_:  return 1.0
+
+
+## Enemy spawn frequency, scaled by difficulty (read by the EnemyManager).
+func enemy_spawn_mult() -> float:
+	match difficulty:
+		0:  return 0.7
+		2:  return 1.4
+		_:  return 1.0
+
+
+func difficulty_name() -> String:
+	match difficulty:
+		0:  return "Tranquilo"
+		2:  return "Difícil"
+		_:  return "Normal"
 
 
 func set_graphics_quality(q: String) -> void:
@@ -126,6 +159,7 @@ func _load() -> void:
 	game_beaten = bool(data.get("game_beaten", game_beaten))
 	seen_intro = bool(data.get("seen_intro", seen_intro))
 	day_length_mult = clampf(float(data.get("day_length_mult", day_length_mult)), 1.0, 3.0)
+	difficulty = clampi(int(data.get("difficulty", difficulty)), 0, 2)
 
 
 func _save() -> void:
@@ -136,4 +170,5 @@ func _save() -> void:
 		"master": master_vol, "music": music_vol, "sfx": sfx_vol, "fullscreen": fullscreen,
 		"graphics_quality": graphics_quality, "game_beaten": game_beaten,
 		"seen_intro": seen_intro, "day_length_mult": day_length_mult,
+		"difficulty": difficulty,
 	}))

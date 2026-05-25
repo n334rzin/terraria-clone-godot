@@ -255,10 +255,48 @@ func set_block(bx: int, by: int, block_id: int) -> void:
 	# colour, chest contents, etc.); on place, report the new id.
 	if block_id == Blocks.AIR:
 		Events.block_broken.emit(Vector2i(bx, by), old_id)
+		# Mining the ground out from under ground-anchored foliage (grass tufts,
+		# flowers, saplings, bushes, crops, a sand-rooted cactus) leaves it floating;
+		# clear that foliage too so it falls away with its lost support. Done AFTER the
+		# break event so debris/quest hooks fire for the dug tile first. Recurses through
+		# set_block, so the dropped foliage emits its own break (drops its item) — and a
+		# stack of cactus segments unzips cell by cell.
+		if old_id != Blocks.AIR:
+			_drop_unsupported_foliage_above(bx, by)
 	else:
 		Events.block_placed.emit(Vector2i(bx, by), block_id)
 	# Let nearby liquids react to this edit (e.g. water falls into a freed cell).
 	_queue_liquid_around(bx, by)
+
+
+## Foliage/décor that needs a block beneath it to stand (grows up from the ground).
+## When the supporting tile is mined away, a tile of this kind directly above is left
+## floating and must drop. CACTUS is handled separately (only unsupported on sand).
+const _GROUND_FOLIAGE := [Blocks.TALL_GRASS, Blocks.FLOWER, Blocks.SAPLING,
+	Blocks.BERRY_BUSH, Blocks.CROP_SEEDLING, Blocks.CROP_RIPE]
+
+
+## Called when the cell (bx,by) was just cleared to AIR. If the tile DIRECTLY ABOVE is
+## ground-anchored foliage that has now lost its support, clear it too (it drops via its
+## own block_broken). Mirrors Terraria/Minecraft: dig the dirt under a flower and the
+## flower pops. Only triggers when the cell below the foliage is genuinely empty (AIR /
+## liquid), so foliage that still rests on another solid block is left untouched.
+func _drop_unsupported_foliage_above(bx: int, by: int) -> void:
+	var above := get_block(bx, by - 1)
+	if above == Blocks.AIR:
+		return
+	var needs_support := above in _GROUND_FOLIAGE
+	# A cactus segment is supported by sand OR another cactus segment below it; once that
+	# is gone it floats. (Cactus is solid, so it isn't covered by the décor list above.)
+	if not needs_support and above == Blocks.CACTUS:
+		needs_support = true
+	if not needs_support:
+		return
+	# Only drop it if what's now beneath it can't hold it up (the dug cell is empty, not
+	# refilled by a falling block / placement in the same frame).
+	var ground := get_block(bx, by)
+	if ground == Blocks.AIR or ground == Blocks.WATER or ground == Blocks.LAVA:
+		set_block(bx, by - 1, Blocks.AIR)
 
 
 ## Like set_block but emits NO block_broken/placed signal — so no debris/FX/quest
@@ -1225,50 +1263,98 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 					for y in range(sy + 1, mini(sy + 3, S)):
 						img.set_pixel(x, y, _shade(base, -0.14))
 		Blocks.CAMPFIRE:
-			# A little campfire: grey hearth stones + a criss-cross of logs at the base,
-			# with a layered HDR flame (white-hot core -> orange -> deep-orange tips) above
-			# that blooms via the WorldEnvironment, plus a couple of rising ember sparks.
+			# Polished campfire: a ring of grey hearth stones, three criss-cross logs with
+			# round end-grain, and a full 4-tone HDR flame (deep-orange tips -> orange ->
+			# yellow -> near-white hot core) that blooms via the WorldEnvironment, plus
+			# rising ember sparks. Centred, transparent background.
 			for y in range(S):
 				for x in range(S):
 					img.set_pixel(x, y, Color(0, 0, 0, 0))
-			# Base hearth stones at the bottom corners.
-			var cf_stone := Color("#6d6f78")
-			for sp: Vector2i in [Vector2i(1, S - 2), Vector2i(2, S - 2), Vector2i(2, S - 1), Vector2i(S - 3, S - 2), Vector2i(S - 2, S - 2), Vector2i(S - 3, S - 1)]:
-				img.set_pixel(sp.x, sp.y, _shade(cf_stone, 0.10) if sp.y == S - 2 else cf_stone)
-			# Criss-cross logs (teepee): two leaning logs + their darker under-shadow.
-			var cf_log := Color("#5a3a1e")
-			var cf_logd := _shade(cf_log, -0.18)
-			var cf_loghi := _shade(cf_log, 0.22)
-			for i in range(5):
-				var lx_l: int = 3 + i
-				var lx_r: int = (S - 4) - i
-				var ly: int = (S - 3) - i
-				img.set_pixel(lx_l, ly, cf_log)          # left-leaning log
-				img.set_pixel(lx_l, ly + 1, cf_logd)
-				img.set_pixel(lx_r, ly, cf_log)          # right-leaning log
-				img.set_pixel(lx_r, ly + 1, cf_logd)
-			img.set_pixel(4, S - 3, _shade(cf_log, -0.30))   # darker end-grain dots
-			img.set_pixel(S - 5, S - 3, _shade(cf_log, -0.30))
-			img.set_pixel(7, S - 4, cf_loghi)                # lit top edge of the pile
-			img.set_pixel(8, S - 4, cf_loghi)
-			# Layered teardrop flame above the logs.
-			var cf_core := Color(2.8, 2.2, 0.9)
-			var cf_mid := Color(2.7, 1.25, 0.3)
-			var cf_tip := Color(2.7, 0.6, 0.15)
 			var cf_cx := float(S) * 0.5
-			for y in range(2, S - 4):
-				var cf_w := (1.0 - float(y - 2) / float(S - 6)) * 4.2 + 0.6
+			# ── Hearth stones ringing the base ──────────────────────────────────────
+			# A few rounded grey stones sitting on the ground line, each a lit top pixel
+			# over a shaded body so they read as little rocks, not flat squares.
+			var cf_stone := Color("#787a83")
+			var cf_stone_d := _shade(cf_stone, -0.22)
+			var cf_stone_hi := _shade(cf_stone, 0.20)
+			# stone = [left_x, top_y, width]
+			for st: Vector3i in [Vector3i(0, S - 3, 3), Vector3i(4, S - 2, 3), Vector3i(9, S - 2, 3), Vector3i(S - 3, S - 3, 3)]:
+				for sxo in range(st.z):
+					var sx2: int = st.x + sxo
+					if sx2 < 0 or sx2 >= S:
+						continue
+					img.set_pixel(sx2, st.y, cf_stone_hi)
+					if st.y + 1 < S:
+						img.set_pixel(sx2, st.y + 1, cf_stone if sxo == 0 or sxo == st.z - 1 else cf_stone_d)
+			# ── Criss-cross logs (three, neat teepee) ───────────────────────────────
+			# Two leaning logs + one near-flat log across the front, each with a lit top
+			# edge, a shaded underside, and a round end-grain ring at the exposed butt.
+			var cf_log := Color("#6a4422")
+			var cf_log_hi := _shade(cf_log, 0.22)
+			var cf_log_d := _shade(cf_log, -0.24)
+			var cf_grain := Color("#caa46a")     # pale heartwood ring
+			var cf_grain_c := _shade(cf_log, -0.34)
+			for i in range(6):                    # left-leaning log (rises to the right)
+				var lxl: int = 2 + i
+				var lyl: int = (S - 3) - i
+				if lxl < S and lyl >= 0:
+					img.set_pixel(lxl, lyl, cf_log_hi)
+					if lyl + 1 < S:
+						img.set_pixel(lxl, lyl + 1, cf_log_d)
+			for i in range(6):                    # right-leaning log (rises to the left)
+				var lxr: int = (S - 3) - i
+				var lyr: int = (S - 3) - i
+				if lxr >= 0 and lyr >= 0:
+					img.set_pixel(lxr, lyr, cf_log_hi)
+					if lyr + 1 < S:
+						img.set_pixel(lxr, lyr + 1, cf_log_d)
+			for x in range(4, S - 4):             # front cross log (near-flat)
+				img.set_pixel(x, S - 4, cf_log)
+				img.set_pixel(x, S - 3, cf_log_d)
+			# Round end-grain butts at the two front log ends.
+			for eg: Vector2i in [Vector2i(3, S - 4), Vector2i(S - 4, S - 4)]:
+				img.set_pixel(eg.x, eg.y, cf_grain)
+				if eg.y + 1 < S:
+					img.set_pixel(eg.x, eg.y + 1, cf_grain_c)
+			# ── Layered HDR flame ───────────────────────────────────────────────────
+			var cf_tip := Color(2.6, 0.55, 0.12)    # deep-orange outer
+			var cf_orange := Color(2.8, 1.15, 0.22) # orange
+			var cf_yellow := Color(3.0, 2.1, 0.5)   # yellow
+			var cf_core := Color(3.0, 2.8, 2.0)     # near-white hot core
+			var cf_top := 1
+			var cf_bot := S - 4
+			for y in range(cf_top, cf_bot):
+				var fy := float(y - cf_top) / float(cf_bot - cf_top)   # 0 top → 1 base
+				# Rounded body: narrow at the crown, bulging low, tapering back in at the
+				# very base where it meets the logs — a teardrop, not a triangle.
+				var bulge := sin(fy * PI) * 0.55 + fy * 0.55
+				var cf_w := 0.8 + bulge * 4.6
+				# Gentle asymmetric lean so the flame flickers rather than sitting rigid.
+				var lean := sin(fy * 3.0) * 0.9
+				var axis := cf_cx + lean
 				for x in range(S):
-					var cf_dx := absf(float(x) + 0.5 - cf_cx)
-					if cf_dx <= cf_w:
-						var cf_t := cf_dx / maxf(cf_w, 0.01)
-						if cf_t < 0.4:
-							img.set_pixel(x, y, cf_core.lerp(cf_mid, cf_t / 0.4))
-						else:
-							img.set_pixel(x, y, cf_mid.lerp(cf_tip, (cf_t - 0.4) / 0.6))
-			# Rising ember sparks near the top.
-			img.set_pixel(int(cf_cx) - 3, 1, Color(2.6, 1.4, 0.4))
-			img.set_pixel(int(cf_cx) + 2, 3, Color(2.7, 1.0, 0.25))
+					var d := absf(float(x) + 0.5 - axis)
+					if d > cf_w:
+						continue
+					var t := d / maxf(cf_w, 0.01)          # 0 centre → 1 edge
+					var col: Color
+					if t < 0.28:
+						col = cf_core.lerp(cf_yellow, t / 0.28)
+					elif t < 0.55:
+						col = cf_yellow.lerp(cf_orange, (t - 0.28) / 0.27)
+					else:
+						col = cf_orange.lerp(cf_tip, (t - 0.55) / 0.45)
+					# Cooler, dimmer toward the very top tip.
+					if fy < 0.22:
+						col = col.lerp(cf_tip, (0.22 - fy) / 0.22 * 0.5)
+					img.set_pixel(x, y, col)
+			# A small detached inner tongue for extra life.
+			img.set_pixel(int(cf_cx), cf_top, cf_orange)
+			img.set_pixel(int(cf_cx), cf_top + 1, cf_yellow)
+			# ── Rising ember sparks ─────────────────────────────────────────────────
+			img.set_pixel(int(cf_cx) - 4, 2, Color(2.8, 1.3, 0.4))
+			img.set_pixel(int(cf_cx) + 3, 1, Color(2.7, 0.9, 0.25))
+			img.set_pixel(int(cf_cx) + 1, 4, Color(3.0, 1.6, 0.5))
 		Blocks.GLOW_CRYSTAL:
 			# Glowing Aetherium crystal cluster on transparent décor (its own
 			# PointLight2D does the illumination; here we draw the faceted shards).
@@ -1277,35 +1363,76 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 					img.set_pixel(x, y, Color(0, 0, 0, 0))
 			_crystal_cluster(img)
 		Blocks.TORCH_BLOCK:
-			# A torch: a 2px wooden stick (lit + shaded grain columns), a wrapped cloth
-			# band at the neck, and a layered HDR teardrop flame head that blooms.
+			# Polished torch: a tapered wooden handle (thinner at the foot, widening to the
+			# head) with visible vertical grain, a bound cloth/tar head lashed on with twine,
+			# and a SOFT multi-layer HDR flame (deep-orange outer -> orange -> yellow ->
+			# near-white hot core) shaped as a rounded, gently-leaning teardrop with embers.
 			for y in range(S):
 				for x in range(S):
 					img.set_pixel(x, y, Color(0, 0, 0, 0))
-			var t_stick := Color("#5a3a1e")
-			for y in range(8, S):
-				img.set_pixel(7, y, _shade(t_stick, 0.16))   # lit grain column
-				img.set_pixel(8, y, _shade(t_stick, -0.18))  # shaded grain column
-			# Wrapped cloth band where the head meets the stick.
-			var t_band := Color("#8a5a30")
-			for x in range(6, 10):
-				img.set_pixel(x, 7, t_band)
-				img.set_pixel(x, 8, _shade(t_band, -0.16))
-			# Layered teardrop flame head centred over the stick.
-			var t_core := Color(2.9, 2.3, 1.0)
-			var t_mid := Color(2.8, 1.35, 0.35)
-			var t_tip := Color(2.7, 0.6, 0.15)
 			var t_cx := 7.5
-			for y in range(1, 7):
-				var t_w := (1.0 - float(y - 1) / 6.0) * 2.8 + 0.7
+			# ── Tapered wooden handle ───────────────────────────────────────────────
+			var t_wood := Color("#6a4422")
+			for y in range(8, S):
+				# Handle widens slightly toward the head (head_y=8 → 3px, foot → ~2px).
+				var hw: int = 1 if y >= S - 3 else 2
+				var hxl: int = int(round(t_cx)) - 1
+				for k in range(hw + 1):
+					var hx: int = hxl + k
+					if hx < 0 or hx >= S:
+						continue
+					var shade: float = 0.20 if k == 0 else (-0.26 if k == hw else -0.04)
+					# Faint broken vertical grain striping down the middle.
+					if k == 1 and (y % 3) == 0:
+						shade = -0.14
+					img.set_pixel(hx, y, _shade(t_wood, shade))
+			# ── Bound cloth / tar head ──────────────────────────────────────────────
+			# A darker pitch-soaked wad at the top of the handle, lashed with two pale
+			# twine bands — this is what burns, so the flame sits right on it.
+			var t_tar := Color("#3e2a18")
+			for y in range(5, 8):
+				for x in range(int(t_cx) - 2, int(t_cx) + 3):
+					if x >= 0 and x < S:
+						img.set_pixel(x, y, _shade(t_tar, 0.06 if y == 5 else (-0.10 if y == 7 else 0.0)))
+			var t_twine := Color("#b89a5e")
+			for x in range(int(t_cx) - 2, int(t_cx) + 3):
+				if x >= 0 and x < S:
+					img.set_pixel(x, 8, t_twine)              # lower lashing band
+			img.set_pixel(int(t_cx) - 2, 7, _shade(t_twine, -0.12))   # diagonal twine wrap hints
+			img.set_pixel(int(t_cx) + 2, 6, _shade(t_twine, -0.12))
+			# ── Soft layered HDR flame head ─────────────────────────────────────────
+			var t_tip := Color(2.6, 0.55, 0.12)    # deep-orange outer
+			var t_orange := Color(2.8, 1.2, 0.25)  # orange
+			var t_yellow := Color(3.0, 2.15, 0.55) # yellow
+			var t_core := Color(3.0, 2.8, 2.1)     # near-white hot core
+			var t_top := 0
+			var t_bot := 7                          # flame sits on the cloth head
+			for y in range(t_top, t_bot):
+				var fy := float(y - t_top) / float(t_bot - t_top)   # 0 top → 1 base
+				# Rounded teardrop: pinched at the crown, fullest just below middle.
+				var bulge := sin(fy * PI) * 0.5 + fy * 0.5
+				var t_w := 0.6 + bulge * 3.0
+				# Subtle asymmetric flicker lean (curls slightly to one side near the tip).
+				var lean := sin(fy * 2.6 + 0.6) * 0.8
+				var axis := t_cx + lean
 				for x in range(S):
-					var t_dx := absf(float(x) + 0.5 - t_cx)
-					if t_dx <= t_w:
-						var t_t := t_dx / maxf(t_w, 0.01)
-						if t_t < 0.4:
-							img.set_pixel(x, y, t_core.lerp(t_mid, t_t / 0.4))
-						else:
-							img.set_pixel(x, y, t_mid.lerp(t_tip, (t_t - 0.4) / 0.6))
+					var d := absf(float(x) + 0.5 - axis)
+					if d > t_w:
+						continue
+					var t := d / maxf(t_w, 0.01)
+					var col: Color
+					if t < 0.3:
+						col = t_core.lerp(t_yellow, t / 0.3)
+					elif t < 0.58:
+						col = t_yellow.lerp(t_orange, (t - 0.3) / 0.28)
+					else:
+						col = t_orange.lerp(t_tip, (t - 0.58) / 0.42)
+					if fy < 0.25:                    # cooler, dimmer crown tip
+						col = col.lerp(t_tip, (0.25 - fy) / 0.25 * 0.5)
+					img.set_pixel(x, y, col)
+			# Ember dots drifting off the flame.
+			img.set_pixel(int(t_cx) + 2, 1, Color(2.7, 1.1, 0.3))
+			img.set_pixel(int(t_cx) - 2, 3, Color(2.8, 1.5, 0.45))
 		Blocks.LADDER:
 			# A wooden ladder on transparent décor: two side rails (lit left edge, shaded
 			# right edge) with several rungs, each rung carrying a 1px top highlight.
@@ -1327,6 +1454,187 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 					img.set_pixel(x, ry + 1, ld_sh)
 				for x in range(4, 12):
 					img.set_pixel(x, ry - 1, ld_hi)      # 1px highlight along rung top
+
+		# --- ADDED: desert + furniture + alien-biome wave ---
+		Blocks.CACTUS:
+			# A ribbed green cactus column with rounded shoulders, a lit left rib + shaded
+			# right rib, and little pale spines poking from the sides. Transparent sides so
+			# the column reads as a plant, not a full square block.
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			var cac: Color = Blocks.get_color(Blocks.CACTUS)
+			if cac == Color.MAGENTA:                  # fallback if sibling DATA not in yet
+				cac = Color("#4f8a3a")
+			var cac_hi := _shade(cac, 0.20)
+			var cac_l := 4                            # body spans columns 4..11
+			var cac_r := 11
+			for y in range(1, S):
+				for x in range(cac_l, cac_r + 1):
+					var rib: float = 0.0
+					if x == cac_l:    rib = 0.18      # lit left edge
+					elif x == cac_r:  rib = -0.22     # shaded right edge
+					elif (x - cac_l) % 3 == 0: rib = -0.12   # vertical rib grooves
+					else: rib = rng.randf_range(-0.05, 0.06)
+					img.set_pixel(x, y, _shade(cac, rib))
+			# Rounded top crown.
+			img.set_pixel(cac_l, 1, Color(0, 0, 0, 0))
+			img.set_pixel(cac_r, 1, Color(0, 0, 0, 0))
+			for x in range(cac_l + 1, cac_r):
+				img.set_pixel(x, 0, _shade(cac_hi, 0.06))
+			# Pale spines along the ribs (alternating sides).
+			var cac_spine := Color("#e6e2b0")
+			for sy in range(3, S - 1, 3):
+				img.set_pixel(cac_l - 1, sy, cac_spine)
+				img.set_pixel(cac_r + 1, sy + 1, cac_spine)
+				img.set_pixel(cac_l + 3, sy, _shade(cac_spine, -0.1))
+		Blocks.BED:
+			# A bed drawn within the tile (non-solid décor): a dark wooden frame with a
+			# head/foot board, a soft mattress, a striped blanket pulled up, and a white
+			# pillow at the head end. Reads clearly as a bed.
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			var bd_wood := Color("#6b4326")
+			var bd_wood_d := _shade(bd_wood, -0.26)
+			var bd_mat := Color("#e7e0d2")           # mattress / sheet
+			var bd_blanket := Color("#b8424e")       # red blanket
+			var bd_blanket_d := _shade(bd_blanket, -0.16)
+			var bd_pillow := Color("#fbfaf5")
+			var bd_top := 6                           # bed occupies the lower half of the tile
+			var bd_bot := S - 1
+			# Frame rails (top edge + bottom edge) and the two end posts.
+			for x in range(1, S - 1):
+				img.set_pixel(x, bd_top, _shade(bd_wood, 0.16))
+				img.set_pixel(x, bd_bot, bd_wood_d)
+			for py: int in [bd_top - 2, bd_top - 1, bd_top, bd_top + 1, bd_top + 2, bd_top + 3]:
+				if py >= 0 and py < S:
+					img.set_pixel(1, py, bd_wood)       # head board (taller, left)
+					img.set_pixel(0, py, bd_wood_d)
+			for py in range(bd_top, bd_bot):
+				img.set_pixel(S - 1, py, bd_wood)       # foot board (right)
+			# Mattress fill.
+			for y in range(bd_top + 1, bd_bot):
+				for x in range(2, S - 1):
+					img.set_pixel(x, y, bd_mat)
+			# Blanket pulled up over the foot two-thirds, with a folded lip.
+			for y in range(bd_top + 1, bd_bot):
+				for x in range(6, S - 1):
+					img.set_pixel(x, y, bd_blanket if ((x + y) % 4 != 0) else bd_blanket_d)
+			for y in range(bd_top + 1, bd_bot):
+				img.set_pixel(6, y, _shade(bd_blanket, 0.18))   # lit fold edge
+			# Pillow at the head end.
+			for y in range(bd_top + 1, bd_top + 4):
+				for x in range(2, 6):
+					img.set_pixel(x, y, bd_pillow if y < bd_top + 3 else _shade(bd_pillow, -0.10))
+		Blocks.RAIN_COLLECTOR:
+			# A wooden barrel/basin: tapered stave body with a lit left + shaded right, two
+			# dark metal hoops banding it, and a still water surface caught inside the rim.
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			var rc_wood := Color("#7a5230")
+			var rc_wood_hi := _shade(rc_wood, 0.18)
+			var rc_hoop := Color("#4a4a52")
+			var rc_top := 2
+			var rc_l := 2
+			var rc_r := S - 3
+			for y in range(rc_top, S - 1):
+				for x in range(rc_l, rc_r + 1):
+					var sh: float = 0.16 if x == rc_l else (-0.22 if x == rc_r else rng.randf_range(-0.05, 0.05))
+					if (x - rc_l) % 4 == 0 and x != rc_l and x != rc_r:
+						sh = -0.12                       # stave seams
+					img.set_pixel(x, y, _shade(rc_wood, sh))
+			# Water surface inside the rim.
+			var rc_water := Color(0.30, 0.55, 0.95, 0.92)
+			for y in range(rc_top + 1, rc_top + 4):
+				for x in range(rc_l + 1, rc_r):
+					img.set_pixel(x, y, rc_water if y > rc_top + 1 else _shade(rc_water, 0.22))
+			# Rim lip over the water.
+			for x in range(rc_l, rc_r + 1):
+				img.set_pixel(x, rc_top, rc_wood_hi)
+			# Two metal hoops around the body.
+			for hy: int in [rc_top + 5, S - 4]:
+				for x in range(rc_l, rc_r + 1):
+					img.set_pixel(x, hy, rc_hoop)
+					if hy + 1 < S:
+						img.set_pixel(x, hy + 1, _shade(rc_hoop, -0.18))
+		Blocks.ALIEN_GRASS:
+			# Eerie alien topsoil: a violet-grey under-layer crowned with glowing teal
+			# fronds and an odd luminous speckle, so it reads as otherworldly ground.
+			var ag_soil := Color("#2e2740")
+			for y in range(4, S):
+				for x in range(S):
+					var agd := -0.04 * (float(y - 4) / float(S - 4))
+					img.set_pixel(x, y, _shade(ag_soil, rng.randf_range(-0.06, 0.06) + agd))
+			var ag_top: Color = Blocks.get_color(Blocks.ALIEN_GRASS)
+			if ag_top == Color.MAGENTA:
+				ag_top = Color("#2fb8a6")
+			for x in range(S):
+				img.set_pixel(x, 0, _shade(ag_top, 0.24))   # bright teal rim
+				img.set_pixel(x, 1, _shade(ag_top, 0.10))
+				var agbl := rng.randi_range(2, 5)
+				for y in range(2, agbl):
+					img.set_pixel(x, y, _shade(ag_top, rng.randf_range(-0.05, 0.08)))
+			for _i in range(rng.randi_range(3, 5)):          # luminous spores
+				img.set_pixel(rng.randi_range(0, S - 1), rng.randi_range(1, 5), Color(0.7, 2.0, 1.8))
+		Blocks.ALIEN_DIRT:
+			# Alien subsoil: violet-grey earth flecked with cold teal mineral grains.
+			var ad: Color = Blocks.get_color(Blocks.ALIEN_DIRT)
+			if ad == Color.MAGENTA:
+				ad = Color("#3a3350")
+			_mottle(img, rng, ad, 6, 0.10)
+			for _i in range(rng.randi_range(5, 8)):
+				var adx := rng.randi_range(1, S - 2)
+				var ady := rng.randi_range(1, S - 2)
+				img.set_pixel(adx, ady, Color(0.35, 0.85, 0.82))    # teal mineral fleck
+			for _i in range(rng.randi_range(3, 5)):
+				img.set_pixel(rng.randi_range(1, S - 2), rng.randi_range(1, S - 2), _shade(ad, -0.16))
+		Blocks.ALIEN_STONE:
+			# Alien bedrock: cold violet stone laced with faint teal veins + glints.
+			var ast: Color = Blocks.get_color(Blocks.ALIEN_STONE)
+			if ast == Color.MAGENTA:
+				ast = Color("#403a55")
+			_mottle(img, rng, ast, 8, 0.12)
+			_draw_cracks(img, rng, _shade(ast, -0.20), 3)
+			var ast_vein := Color(0.3, 0.8, 0.85)
+			for _i in range(rng.randi_range(2, 4)):
+				var vx := rng.randi_range(1, S - 2)
+				var vy := rng.randi_range(1, S - 2)
+				for _s in range(rng.randi_range(3, 6)):
+					if vx >= 0 and vy >= 0 and vx < S and vy < S:
+						img.set_pixel(vx, vy, ast_vein)
+					vx += rng.randi_range(-1, 1)
+					vy += rng.randi_range(0, 1)
+			for _i in range(rng.randi_range(3, 5)):
+				img.set_pixel(rng.randi_range(0, S - 1), rng.randi_range(0, S - 1), _shade(ast, 0.14))
+		Blocks.ALIEN_CRYSTAL:
+			# A glowing faceted alien crystal that fills the tile: an HDR teal/violet body
+			# with bright bloomed facets and dark seams, so it lights up under bloom. Solid
+			# block, so it is drawn full-tile (no transparency).
+			var xc_body := Color(0.45, 1.5, 1.45)    # HDR teal core (blooms)
+			var xc_violet := Color(1.1, 0.6, 1.7)    # violet flank
+			var xc_seam := Color(0.10, 0.30, 0.34)
+			var xc_hi := Color(2.4, 2.9, 2.9)        # near-white facet glints
+			var cxf := float(S) * 0.5
+			var cyf := float(S) * 0.5
+			for y in range(S):
+				for x in range(S):
+					var nx := (float(x) + 0.5 - cxf) / cxf
+					var ny := (float(y) + 0.5 - cyf) / cyf
+					# Diamond facet split: blend teal↔violet across a diagonal.
+					var mix: float = clampf((nx + ny) * 0.5 + 0.5, 0.0, 1.0)
+					var c := xc_body.lerp(xc_violet, mix)
+					# Darken toward the rim so the gem reads as faceted, brightest at core.
+					var rim: float = maxf(absf(nx), absf(ny))
+					c = c.lerp(xc_seam, clampf((rim - 0.5) * 1.3, 0.0, 0.85))
+					img.set_pixel(x, y, c)
+			# Facet seams (a few diagonal dark lines) + bright glints.
+			for k in range(S):
+				img.set_pixel(k, k, xc_seam)
+				img.set_pixel(S - 1 - k, k, _shade(xc_seam, 0.05))
+			for gp: Vector2i in [Vector2i(5, 4), Vector2i(10, 6), Vector2i(7, 10), Vector2i(11, 11)]:
+				img.set_pixel(gp.x, gp.y, xc_hi)
 
 		Blocks.METAL_HULL:
 			# Riveted hull plating: an 8px panel grid + corner rivet studs + a top sheen.
@@ -1497,9 +1805,10 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 			if gx2 + 1 < S:
 				img.set_pixel(gx2 + 1, gy2, ore_col.lerp(Color(1, 1, 1), 0.7))
 
-	# Emissive blocks glow from a hot core fading outward. Campfire/torch are skipped
-	# — they draw their own HDR flame art, which the WorldEnvironment bloom lights.
-	if Blocks.is_emissive(block_id) and block_id != Blocks.CAMPFIRE and block_id != Blocks.TORCH_BLOCK and block_id != Blocks.GLOW_CRYSTAL and block_id != Blocks.WINDOW:
+	# Emissive blocks glow from a hot core fading outward. Campfire/torch/crystals are
+	# skipped — they draw their own HDR art, which the WorldEnvironment bloom lights
+	# (the generic hot-core overlay would wash out their hand-drawn facets/flame).
+	if Blocks.is_emissive(block_id) and block_id != Blocks.CAMPFIRE and block_id != Blocks.TORCH_BLOCK and block_id != Blocks.GLOW_CRYSTAL and block_id != Blocks.WINDOW and block_id != Blocks.ALIEN_CRYSTAL:
 		var hot := _shade(base, 0.30)
 		var cx := S * 0.5
 		for y in range(S):

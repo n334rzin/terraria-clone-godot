@@ -345,6 +345,8 @@ func _make_icon(id: String) -> Texture2D:
 		_draw_rod(img, col, bg, lite)
 	elif id == "tuberculo":
 		_draw_tuber(img, col, bg, lite)
+	elif id == "cantil":
+		_draw_canteen(img, col, bg, lite)
 	elif id == "honey" or id == "geleia":
 		_draw_honey(img, col, bg, lite)
 	elif id == "ensopado":
@@ -579,6 +581,27 @@ func _draw_honey(img: Image, col: Color, bg: Color, lite: Color) -> void:
 	_rect(img, 9, 11, 14, 1, lid.darkened(0.2))
 	_setp(img, 17, 12, col.lightened(0.15))    # a drizzle drip
 	_setp(img, 17, 13, col)
+
+
+## A reusable canteen: a rounded flask body (water-blue) wrapped in a leather strap,
+## with a screw cap on top and a glass-shine highlight. `col` = water/metal body,
+## `bg` = leather (strap + cap).
+func _draw_canteen(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var leather := bg
+	var leather_lt := bg.lightened(0.22)
+	var cap := bg.darkened(0.18)
+	_disc(img, 16, 19, 9, col)                   # rounded flask body
+	_rect(img, 8, 12, 16, 11, col)               # squared shoulders of the flask
+	_rect(img, 10, 12, 3, 12, lite)              # left glass/metal shine
+	_disc(img, 12, 15, 2, lite)                  # top sheen
+	_rect(img, 7, 16, 18, 3, leather)            # leather strap across the body
+	_rect(img, 7, 16, 18, 1, leather_lt)         # strap highlight
+	_setp(img, 11, 17, leather.darkened(0.25))   # stitch marks
+	_setp(img, 16, 17, leather.darkened(0.25))
+	_setp(img, 21, 17, leather.darkened(0.25))
+	_rect(img, 13, 6, 6, 6, cap)                 # screw cap / spout
+	_rect(img, 13, 6, 6, 1, leather_lt)          # cap top highlight
+	_rect(img, 12, 11, 8, 2, cap.darkened(0.12)) # cap collar
 
 
 ## A bowl of hot stew: a ceramic bowl, a steaming broth fill (the item colour), a couple
@@ -1202,6 +1225,16 @@ func _build_items() -> void:
 	# --- ADDED: ladder wave --- climbable wooden ladder; cheap hand-craft from wood.
 	_add({ "id": "ladder",     "name": "Escada",    "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.LADDER,     "color": Color("#9a6a32"), "bg": Color("#5e4020") })
 	_add({ "id": "chest",      "name": "Baú",       "type": TYPE_BLOCK, "stack": 50, "block_id": Blocks.CHEST,      "color": Color("#c89040"), "bg": Color("#8a6020") })
+	# --- ADDED: desert + furniture + alien-biome wave ---
+	# Placeable blocks for the new content. Cactus is a desert plant; bed +
+	# rain collector are crafted furniture; the alien_* trio + alien_crystal are
+	# the new biome terrain (drops match Blocks.<X>.drop so mining returns them).
+	_add({ "id": "cactus",         "name": "Cacto",             "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.CACTUS,         "color": Color("#4f8a3a"), "bg": Color("#2f5a22") })
+	_add({ "id": "bed",            "name": "Cama",              "type": TYPE_BLOCK, "stack": 10, "block_id": Blocks.BED,            "color": Color("#b04a4a"), "bg": Color("#702a2a") })
+	_add({ "id": "rain_collector", "name": "Coletor de Chuva",  "type": TYPE_BLOCK, "stack": 10, "block_id": Blocks.RAIN_COLLECTOR, "color": Color("#7a6a4a"), "bg": Color("#4a3e28") })
+	_add({ "id": "alien_grass",    "name": "Grama Alienígena",  "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.ALIEN_GRASS,    "color": Color("#2fae9a"), "bg": Color("#1a6e60") })
+	_add({ "id": "alien_dirt",     "name": "Terra Alienígena",  "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.ALIEN_DIRT,     "color": Color("#4a3a6a"), "bg": Color("#2e2444") })
+	_add({ "id": "alien_stone",    "name": "Pedra Alienígena",  "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.ALIEN_STONE,    "color": Color("#3a4a6e"), "bg": Color("#222e46") })
 
 	# ---- Workstations ----
 	_add({ "id": "workbench", "name": "Bancada de Trabalho", "type": TYPE_BLOCK, "stack": 50, "block_id": Blocks.WORKBENCH,     "station": "workbench", "color": Color("#a06030"), "bg": Color("#6a4020") })
@@ -1288,6 +1321,8 @@ func _build_items() -> void:
 	# --- ADDED: fossils wave --- petrified bone chipped from a fossil dig-site. The
 	# remains of the great creatures that roamed Core-9 long before the colony came.
 	_add({ "id": "bone_fragment", "name": "Fragmento Fóssil", "type": TYPE_MATERIAL, "stack": 99, "color": Color("#e6dcc0"), "bg": Color("#8a7d5c"), "lore": "Osso petrificado de uma criatura primordial de Core-9. Resistiu a eras — e à Corrupção." })
+	# --- ADDED: alien-biome wave --- glowing crystal mined from the alien biome (Blocks.ALIEN_CRYSTAL).
+	_add({ "id": "alien_crystal", "name": "Cristal Alienígena", "type": TYPE_MATERIAL, "stack": 99, "color": Color("#7fffd8"), "bg": Color("#1f8f7a"), "lore": "Um cristal que pulsa com uma luz que não é deste mundo." })
 
 	# ---- Crafting materials ----
 	_add({ "id": "wire", "name": "Fio Elétrico", "type": TYPE_MATERIAL, "stack": 50, "color": Color("#44cc44"), "bg": Color("#228822") })
@@ -1377,6 +1412,10 @@ func _build_items() -> void:
 	# --- ADDED: fishing wave --- a reusable rod. Like the recall mirror it isn't consumed:
 	# USE it (tecla de usar) while near surface water to cast a line and reel in a catch.
 	_add({ "id": "fishing_rod", "name": "Vara de Pesca", "type": TYPE_SPECIAL, "stack": 1, "fishing": true, "color": Color("#9a6a32"), "bg": Color("#5a3a18"), "lore": "Use perto da água para lançar a linha e fisgar peixes." })
+	# --- ADDED: desert + survival wave --- a reusable canteen. NOT consumed on use:
+	# the drinking/hydration effect is handled by the Player/Survival agents, which
+	# detect the "canteen" flag. Refilled at water (logic handled elsewhere).
+	_add({ "id": "cantil", "name": "Cantil", "type": TYPE_CONSUMABLE, "stack": 1, "canteen": true, "color": Color("#5a86b0"), "bg": Color("#6a4a2a"), "lore": "Um cantil de couro. Encha-o com água para matar a sede em viagem." })
 	# Fallen Stars rain at night; craft into a Mana Crystal at the workbench.
 	_add({ "id": "fallen_star", "name": "Estrela Cadente", "type": TYPE_MATERIAL, "stack": 50, "color": Color("#fff2a0"), "bg": Color("#ccaa44") })
 	# Smelted metal bars (parallel path; existing ore recipes left untouched).
@@ -1428,6 +1467,11 @@ func _build_recipes() -> void:
 	RECIPES["copper_legs"]    = { "station": "workbench", "materials": { "copper_ore": 12 }, "yield": 1 }
 	RECIPES["alchemy_table"]  = { "station": "workbench", "materials": { "plank": 20, "crystal_fragment": 3, "coal_ore": 5 }, "yield": 1 }
 	RECIPES["slime_saddle"]   = { "station": "workbench", "materials": { "plank": 15, "coal_ore": 5 }, "yield": 1 }
+	# --- ADDED: desert + furniture + survival wave --- bed (wood + wool), rain
+	# collector (wood + iron bar), and the reusable canteen (iron bar).
+	RECIPES["bed"]            = { "station": "workbench", "materials": { "wood": 15, "wool": 3 }, "yield": 1 }
+	RECIPES["rain_collector"] = { "station": "workbench", "materials": { "wood": 10, "iron_bar": 2 }, "yield": 1 }
+	RECIPES["cantil"]         = { "station": "workbench", "materials": { "iron_bar": 3 }, "yield": 1 }
 
 	# Furnace
 	RECIPES["anvil"]        = { "station": "furnace", "materials": { "iron_ore": 10, "stone": 5 }, "yield": 1 }

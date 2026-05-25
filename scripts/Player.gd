@@ -796,6 +796,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		_use_selected_consumable()
 	if event.is_action_pressed("drop_item"):
 		_drop_selected()
+	# --- ADDED: survival furniture --- the "interact" key (F) operates a BED (set spawn /
+	# sleep) or a RAIN COLLECTOR (refill the canteen) when one is within reach. Mirrors how
+	# chests are interacted with (ChestUI also listens for "interact"); we only consume the
+	# event when we actually act on a bed/collector, so a nearby chest still opens normally.
+	if event.is_action_pressed("interact") and not Events.is_modal_open():
+		if _try_interact_furniture():
+			get_viewport().set_input_as_handled()
 
 
 ## Stations within reach (radius 4 blocks). Keys: workbench/furnace/anvil/alchemy.
@@ -833,6 +840,102 @@ func _drop_selected() -> void:
 	Events.floating_text.emit(pos, Items.item_name(id), Items.rarity_color(id))
 
 
+# --- ADDED: survival furniture ─────────────────────────────────────────────
+const INTERACT_REACH := 4   # blocks; how close the player must be to use a bed / collector
+
+## Looks for an interactable furniture tile (BED or RAIN_COLLECTOR) within reach and
+## operates the NEAREST one. Returns true if it acted (so the caller can consume the
+## input). Same closest-first scan style as nearby_stations()/ChestUI. Blocks.BED and
+## Blocks.RAIN_COLLECTOR are sibling-provided block consts (already defined in Blocks).
+func _try_interact_furniture() -> bool:
+	if _chunk_manager == null:
+		return false
+	var pb := _player_block()
+	var best := Vector2i(-99999, -99999)
+	var best_block: int = -1
+	var bestd: int = 9999
+	for dy: int in range(-INTERACT_REACH, INTERACT_REACH + 1):
+		for dx: int in range(-INTERACT_REACH, INTERACT_REACH + 1):
+			var b: int = _chunk_manager.get_block(pb.x + dx, pb.y + dy)
+			if b != Blocks.BED and b != Blocks.RAIN_COLLECTOR:
+				continue
+			var dist: int = absi(dx) + absi(dy)
+			if dist < bestd:
+				bestd = dist
+				best = Vector2i(pb.x + dx, pb.y + dy)
+				best_block = b
+	if best_block == Blocks.BED:
+		_use_bed(best)
+		return true
+	if best_block == Blocks.RAIN_COLLECTOR:
+		_use_rain_collector()
+		return true
+	return false
+
+
+## Operating a BED: make it the respawn point, and — at night — sleep through to dawn.
+## The world spawn is owned by World (the Player's parent, `_spawn_pos`); we write it
+## there so death/recall return to the bed. Centre on the tile exactly like World's own
+## initial spawn (block.x*BS + BS*0.5, block.y*BS), so the player lands cleanly on it.
+func _use_bed(cell: Vector2i) -> void:
+	var bs := float(Blocks.BLOCK_SIZE)
+	var spawn := Vector2(cell.x * bs + bs * 0.5, cell.y * bs)
+	# World owns the shared spawn (_spawn_pos) and is the Player's parent. Cast to the
+	# World class so the write is type-checked; `as` yields null if the parent isn't a
+	# World (e.g. a test harness reparents the player), in which case we skip safely.
+	var w := get_parent() as World
+	if w != null:
+		w._spawn_pos = spawn
+	if _is_night():
+		_sleep_until_dawn()
+		Events.toast.emit("Você dormiu até o amanhecer · spawn definido", Color("#bcd6ff"))
+	else:
+		Events.toast.emit("Spawn definido", Color("#bcd6ff"))
+
+
+## Operating a RAIN COLLECTOR: tops the canteen back up — but only if the player actually
+## carries one (the canteen item). Survival.refill_canteen() shows its own "Cantil cheio".
+func _use_rain_collector() -> void:
+	if not _has_canteen():
+		Events.toast.emit("Você precisa de um cantil", Color("#cccccc"))
+		return
+	if Survival.has_method("refill_canteen"):
+		Survival.refill_canteen()
+
+
+## True when the player is carrying the canteen item in their inventory.
+func _has_canteen() -> bool:
+	if inventory == null:
+		return false
+	for s in inventory.slots:
+		var sid: String = s.get("id", "")
+		if sid == "cantil" or (sid != "" and Items.get_item(sid).get("canteen", false)):
+			return true
+	return false
+
+
+## True when it's night-time, using the SAME day-cycle math the Lighting node uses:
+## t = play_time / DAY_DURATION wrapped to [0,1); day_light = 0..1 (0 midnight, 1 noon).
+## day_light < 0.34 is "night" (the threshold Lighting itself treats as night, e.g. aurora).
+func _is_night() -> bool:
+	var t: float = fmod(Progression.play_time / Lighting.DAY_DURATION, 1.0)
+	var day_light: float = 0.5 - 0.5 * cos(t * TAU)
+	return day_light < 0.34
+
+
+## Fast-forwards time to the next morning (dawn). Dawn is t = 0.25 in the cycle
+## (day_light ≈ 0.5 and climbing — unambiguously daytime); advance play_time forward to
+## the next occurrence so sleeping at night always lands on a fresh morning.
+func _sleep_until_dawn() -> void:
+	var cycle := Lighting.DAY_DURATION
+	var t: float = fmod(Progression.play_time / cycle, 1.0)
+	var dawn_t := 0.25
+	var dt := dawn_t - t
+	if dt <= 0.0:
+		dt += 1.0
+	Progression.play_time += dt * cycle
+
+
 func _use_selected_consumable() -> void:
 	if inventory == null:
 		return
@@ -840,6 +943,15 @@ func _use_selected_consumable() -> void:
 		return   # don't quaff/summon from the hotbar while a panel is open
 	var id := inventory.selected_item()
 	var d := Items.get_item(id)
+	# --- ADDED: survival --- the canteen (cantil) is a reusable drink: sip stored water to
+	# quench thirst. Intercepted here BEFORE the consumable-type checks (it carries no
+	# heal/buff field, so it would otherwise fall through and do nothing). NOT consumed.
+	if d.get("canteen", false) or id == "cantil":
+		if Survival.use_canteen():
+			Events.toast.emit("Você bebe um gole de água", Color("#7fc8ff"))
+		else:
+			Events.toast.emit("Cantil vazio", Color("#cccccc"))
+		return
 	# Boss summon items
 	if SUMMON.has(id) and enemy_manager:
 		if get_tree().get_nodes_in_group("bosses").size() > 0:
@@ -999,8 +1111,10 @@ func _update_cozy_fire(delta: float) -> void:
 func _passive_regen(delta: float) -> void:
 	if is_dead or equipment == null:
 		return
-	# --- ADDED: survival --- no passive healing on an empty stomach.
-	if Survival.is_starving():
+	# --- ADDED: survival --- passive healing requires being FED, not merely not-starving:
+	# food (a stocked stomach), not the act of eating, is what lets you recover. Gates on
+	# is_fed() (hunger high enough) in addition to the original empty-stomach check.
+	if Survival.is_starving() or not Survival.is_fed():
 		_regen_accum = 0.0
 		return
 	var rate := equipment.regen_bonus()
@@ -1564,7 +1678,13 @@ func take_damage(amount: int) -> void:
 	if is_dead or _invuln > 0.0:
 		return
 	_invuln = INVULN_TIME
-	var final := maxi(1, amount - int(get_defense() * 0.5))
+	# --- ADDED: difficulty --- scale incoming damage by the difficulty setting (Tranquilo
+	# 0.6× / Normal 1.0× / Difícil 1.6×). Applied ONCE here on the direct-hit path, before
+	# defence — not in take_damage_raw, so hazard DoT isn't double-scaled.
+	var incoming := amount
+	if Settings.has_method("dmg_taken_mult"):
+		incoming = int(round(float(amount) * Settings.dmg_taken_mult()))
+	var final := maxi(1, incoming - int(get_defense() * 0.5))
 	hp = max(0, hp - final)
 	Events.camera_shake.emit(3.5)
 	Events.damage_number.emit(global_position + Vector2(W * 0.5, -2.0), final, Color("#ff5a5a"))

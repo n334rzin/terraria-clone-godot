@@ -69,6 +69,11 @@ var _fps_label   : Label
 var _toast_panel : PanelContainer
 var _toast_label : Label
 var _toast_timer : float = 0.0
+# FIFO of pending toasts (each entry: [text:String, color:Color]) so a burst of
+# messages is shown one-at-a-time for its full readable duration instead of being
+# instantly overwritten. Capped so it can never back up forever.
+var _toast_queue : Array = []
+const _TOAST_QUEUE_MAX : int = 6
 var _buffs_box   : HBoxContainer
 var _quest_label : Label
 var _level_label : Label
@@ -641,7 +646,32 @@ func _zone_info(by: int) -> Array:
 	return ["Superfície de Ferro", C_ACCENT]
 
 
+# How long a toast stays fully on-screen: a comfortable base read time plus a
+# little extra for longer messages (capped) so a wall of text isn't cut off.
+func _toast_duration(text: String) -> float:
+	return 3.0 + min(float(text.length()) * 0.03, 2.5)
+
+
 func _on_toast(text: String, color: Color) -> void:
+	# A toast is already showing: don't clobber it.
+	if _toast_timer > 0.0:
+		# A repeated identical message just refreshes the hold (no duplicate queued).
+		if text == _toast_label.text:
+			_toast_timer = max(_toast_timer, _toast_duration(text))
+			return
+		# Otherwise queue it (FIFO) so it gets its own full read time.
+		if _toast_queue.size() < _TOAST_QUEUE_MAX:
+			_toast_queue.append([text, color])
+		else:
+			# Queue is full — replace the oldest pending entry so the newest
+			# (most relevant) message still gets through without backing up.
+			_toast_queue[0] = [text, color]
+		return
+	_show_toast(text, color)
+
+
+# Actually display a toast right now (also drives the pop-in animation).
+func _show_toast(text: String, color: Color) -> void:
 	_toast_label.text = text
 	_toast_label.add_theme_color_override("font_color", color)
 	_toast_panel.modulate.a = 1.0
@@ -649,7 +679,7 @@ func _on_toast(text: String, color: Color) -> void:
 	_toast_panel.pivot_offset = _toast_panel.size * 0.5
 	_toast_panel.scale = Vector2(0.85, 0.85)
 	create_tween().tween_property(_toast_panel, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_toast_timer = 2.0
+	_toast_timer = _toast_duration(text)
 
 
 # ── Per-frame ─────────────────────────────────────────────────────────────────
@@ -658,8 +688,13 @@ func _process(delta: float) -> void:
 	_fps_label.text = "FPS: %d" % Engine.get_frames_per_second()
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
+		# Last 0.6s fades out (kept from before, just over a longer hold).
 		if _toast_timer < 0.6:
-			_toast_panel.modulate.a = _toast_timer / 0.6
+			_toast_panel.modulate.a = max(_toast_timer, 0.0) / 0.6
+		# Current toast finished — advance to the next pending one (if any).
+		if _toast_timer <= 0.0 and not _toast_queue.is_empty():
+			var next_toast: Array = _toast_queue.pop_front()
+			_show_toast(next_toast[0], next_toast[1])
 
 	# Low-health vignette pulse.
 	if _low_active:

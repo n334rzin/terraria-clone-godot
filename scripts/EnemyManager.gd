@@ -63,6 +63,12 @@ func _process(dt: float) -> void:
 		_timer = SPAWN_INTERVAL * (1.0 - 0.6 * np)   # 9s at dusk → ~3.6s at midnight
 		if _corrupt_moon:
 			_timer *= 0.65                            # Lua Corrompida: they come faster
+		# --- ADDED: difficulty spawn rate --- shorten the interval on Hard / lengthen on
+		# Easy. enemy_spawn_mult() is 0.7/1.0/1.4 (Easy/Normal/Hard); dividing the interval
+		# by it means Hard's 1.4 → ~0.71× the wait (faster) and Easy's 0.7 → ~1.43× (slower).
+		# Guarded so a sibling not having shipped the method yet can't break spawning.
+		if Settings.has_method("enemy_spawn_mult"):
+			_timer /= maxf(Settings.enemy_spawn_mult(), 0.01)
 		_try_spawn(np)
 		# Daytime safety net: each tick, burn off any NON-daylight-safe monster that has
 		# leaked onto the day surface (e.g. a cave flyer that wandered up, or one that
@@ -132,6 +138,11 @@ func _try_spawn(np: float = 0.0) -> void:
 	var cap := MAX_ENEMIES + int(round(np * 4.0)) + (3 if Progression.hardmode else 0)
 	if _corrupt_moon:
 		cap += 5                                       # Lua Corrompida: a denser swarm
+	# --- ADDED: difficulty spawn rate --- scale the on-screen cap by difficulty so Hard
+	# allows a denser crowd and Easy a sparser one (0.7/1.0/1.4). maxi(.,1) keeps at least
+	# one slot. Guarded in case a sibling hasn't shipped enemy_spawn_mult() yet.
+	if Settings.has_method("enemy_spawn_mult"):
+		cap = maxi(1, int(round(float(cap) * Settings.enemy_spawn_mult())))
 	if _enemy_count() >= cap:
 		return
 
@@ -157,7 +168,11 @@ func _try_spawn(np: float = 0.0) -> void:
 			return
 		var surf_pool: Array
 		if _is_night():
-			surf_pool = ["slime", "zombie"]
+			# --- ADDED: biome-specific mobs --- the night roster depends on the BIOME of the
+			# spawn column (bx, where the enemy will actually appear — not the player's column),
+			# so each biome's surface feels distinct. Hardmode still overrides with the tougher
+			# roster (kept untouched) so endgame pressure reads the same everywhere.
+			surf_pool = _surface_pool_for_biome(bx)
 			if hard:
 				surf_pool = ["zombie", "crystal_spider", "cyber_infiltrator", "caster", "fire_demon"]
 		else:
@@ -183,6 +198,32 @@ func _try_spawn(np: float = 0.0) -> void:
 		else:
 			kind = ["bat", "crystal_spider", "cyber_infiltrator", "caster", "charger"][randi() % 5]
 		_spawn(kind, bx, by)
+
+
+## --- ADDED: biome-specific mobs ---
+## Per-biome night surface roster, keyed by the biome of the SPAWN column `bx` (so the
+## set matches where the enemy actually appears). Every kind here is a real Enemy kind
+## (Enemy._configure). Falls back to the basic forest/plains pool for any biome we don't
+## map explicitly. Only consulted in normal mode — hardmode overrides with its own roster.
+func _surface_pool_for_biome(bx: int) -> Array:
+	if generator == null:
+		return ["slime", "zombie"]
+	var biome: int = generator.biome_at(bx)
+	match biome:
+		WorldGenerator.BIOME_DESERT:
+			# Dry, machine-scarred waste: salvage constructs + raiders, no soft slimes.
+			return ["scrap_sentinel", "charger", "cyber_infiltrator"]
+		WorldGenerator.BIOME_SNOW:
+			# Frozen tundra: a slow, heavy, trudging set (the slugglish kinds).
+			return ["slime", "scrap_sentinel", "armored_zombie"]
+		WorldGenerator.BIOME_JUNGLE:
+			# Dense jungle: fast, aggressive ambushers (the high-speed kinds).
+			return ["bat", "crystal_spider", "charger"]
+		WorldGenerator.BIOME_CORRUPT, WorldGenerator.BIOME_ALIEN:
+			# Core-9 corruption / alien scar: the eerie crystal-infected set.
+			return ["crystal_spider", "caster", "cyber_infiltrator"]
+		_:  # FOREST / PLAINS / anything unmapped → the classic basic pool.
+			return ["slime", "zombie", "bat"]
 
 
 func _spawn(kind: String, bx: int, by: int) -> void:

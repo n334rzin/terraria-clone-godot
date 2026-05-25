@@ -121,6 +121,17 @@ const BEEHIVE            = 56   # non-solid hive; drops "honey"
 # climb it (Blocks.is_climbable) and a placed block may overwrite decorative
 # foliage it sits on (Blocks.is_replaceable). Hand-craftable from wood.
 const LADDER             = 57   # non-solid climbable wooden ladder; drops "ladder"
+# --- ADDED: desert + furniture + alien-biome wave ---
+# CACTUS is a solid desert plant (contact damage handled elsewhere). BED and
+# RAIN_COLLECTOR are non-solid furniture/utility props. ALIEN_* are a new eerie
+# teal/violet biome terrain set; ALIEN_CRYSTAL is its glowing emissive crystal.
+const CACTUS             = 58   # solid desert plant; drops "cactus"
+const BED                = 59   # non-solid furniture; drops "bed"
+const RAIN_COLLECTOR     = 60   # non-solid barrel/basin; drops "rain_collector"
+const ALIEN_GRASS        = 61   # solid alien topsoil (teal)
+const ALIEN_DIRT         = 62   # solid alien subsoil (violet-grey)
+const ALIEN_STONE        = 63   # solid alien stone
+const ALIEN_CRYSTAL      = 64   # solid glowing alien crystal; drops "alien_crystal"
 
 const BLOCK_SIZE := 16  # pixels per block tile
 
@@ -195,7 +206,9 @@ const DATA: Dictionary = {
 	FLESH_STONE:        { "name": "Pedra de Carne",            "color": Color("#5a2a30"), "hardness": 12, "solid": true,  "light": 0, "min_tier": 1, "tool": "pickaxe", "drop": "stone",          "emissive": false },
 	GLOW_CRYSTAL:       { "name": "Cristal de Aetherium",      "color": Color("#3fe8ff"), "hardness": 6,  "solid": false, "light": 9, "min_tier": 0, "tool": "pickaxe", "drop": "aetherium_raw",  "emissive": true  },
 	# --- ADDED: structures wave --- wreck-hull plating; salvages to scrap (iron_ore).
-	METAL_HULL:         { "name": "Casco Metálico",           "color": Color("#7a828c"), "hardness": 16, "solid": true,  "light": 0, "min_tier": 2, "tool": "pickaxe", "drop": "iron_ore",       "emissive": false },
+	# min_tier 0 so the STARTER pickaxe can salvage the crashed-ship hull (the ship is an
+	# early surface structure; gating it to an iron pickaxe locked players out of it).
+	METAL_HULL:         { "name": "Casco Metálico",           "color": Color("#7a828c"), "hardness": 16, "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "iron_ore",       "emissive": false },
 	# --- ADDED: structures wave (mine rails) --- non-solid track + salvageable ore cart.
 	RAIL:               { "name": "Trilho",                   "color": Color("#6a6a72"), "hardness": 3,  "solid": false, "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "",               "emissive": false },
 	MINECART:           { "name": "Vagão de Minério",         "color": Color("#5a5a64"), "hardness": 4,  "solid": false, "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "iron_ore",       "emissive": false },
@@ -233,10 +246,27 @@ const DATA: Dictionary = {
 	BEEHIVE:            { "name": "Colmeia",                 "color": Color("#d2a23a"), "hardness": 1,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "honey",          "emissive": false },
 	# --- ADDED: ladder wave --- non-solid climbable wooden ladder; pops fast (hardness 1), drops itself.
 	LADDER:             { "name": "Escada",                  "color": Color("#9a6a32"), "hardness": 1,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "ladder",         "emissive": false },
+	# --- ADDED: desert + furniture + alien-biome wave ---
+	# Cactus: solid desert plant; contact damage is handled by the Player/Survival
+	# agents — this entry is just the block. Mines fast (hardness 1) with any tool.
+	CACTUS:             { "name": "Cacto",                   "color": Color("#4f8a3a"), "hardness": 1,  "solid": true,  "light": 0, "min_tier": 0, "tool": "any",     "drop": "cactus",         "emissive": false },
+	# Bed: non-solid furniture (sets spawn / sleep — handled elsewhere); drops itself.
+	BED:                { "name": "Cama",                    "color": Color("#b04a4a"), "hardness": 1,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "bed",            "emissive": false },
+	# Rain collector: non-solid barrel/basin that gathers water (logic handled elsewhere).
+	RAIN_COLLECTOR:     { "name": "Coletor de Chuva",        "color": Color("#7a6a4a"), "hardness": 1,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "rain_collector", "emissive": false },
+	# Alien biome terrain (eerie teal/violet). Grass/dirt mine like their normal
+	# counterparts (hardness 3); alien stone matches stone (8) and needs no tier,
+	# but ALIEN_STONE is gated to a copper pickaxe (min_tier 1) like deepstone décor.
+	ALIEN_GRASS:        { "name": "Grama Alienígena",        "color": Color("#2fae9a"), "hardness": 3,  "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "alien_grass",    "emissive": false },
+	ALIEN_DIRT:         { "name": "Terra Alienígena",        "color": Color("#4a3a6a"), "hardness": 3,  "solid": true,  "light": 0, "min_tier": 0, "tool": "pickaxe", "drop": "alien_dirt",     "emissive": false },
+	ALIEN_STONE:        { "name": "Pedra Alienígena",        "color": Color("#3a4a6e"), "hardness": 8,  "solid": true,  "light": 0, "min_tier": 1, "tool": "pickaxe", "drop": "alien_stone",    "emissive": false },
+	# Alien crystal: solid, glowing. Sits like a soft cave light (light 10); needs a
+	# copper pickaxe (min_tier 1) and drops alien_crystal.
+	ALIEN_CRYSTAL:      { "name": "Cristal Alienígena",      "color": Color("#7fffd8"), "hardness": 2,  "solid": true,  "light": 10,"min_tier": 1, "tool": "pickaxe", "drop": "alien_crystal",  "emissive": true  },
 }
 
 # Blocks that don't block light
-const TRANSPARENT := [AIR, WATER, LEAVES, CORRUPT_LEAVES, TORCH_BLOCK, LAVA, POT, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART, TREE_TRUNK, SAPLING, BERRY_BUSH, TALL_GRASS, FLOWER, CROP_SEEDLING, CROP_RIPE, BEEHIVE, LADDER]
+const TRANSPARENT := [AIR, WATER, LEAVES, CORRUPT_LEAVES, TORCH_BLOCK, LAVA, POT, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART, TREE_TRUNK, SAPLING, BERRY_BUSH, TALL_GRASS, FLOWER, CROP_SEEDLING, CROP_RIPE, BEEHIVE, LADDER, BED, RAIN_COLLECTOR]
 
 
 func _field(id: int, key: String, fallback):

@@ -16,6 +16,14 @@ const THIRST_RATE := MAXV / 540.0   # ~0.185/s  → ~9 min  full→empty
 var hunger : float = MAXV
 var thirst : float = MAXV
 
+# --- ADDED: canteen (cantil) --- stored water charges the player carries. The
+# canteen item drinks one charge (use_canteen); a rain collector tops it back up
+# (refill_canteen). Lives outside hunger/thirst so it survives them hitting zero.
+const CANTEEN_MAX := 100.0
+const CANTEEN_DRINK_THIRST := 35.0   # thirst restored per sip
+const CANTEEN_CHARGE_COST := 34.0    # water spent per sip (~3 sips from full)
+var canteen_water : float = 0.0
+
 # Only deplete while a run is live (set by game_started; cleared on game_over/quit).
 var _active : bool = false
 # Last broadcast (rounded) values, so we only emit on a visible change — not every frame.
@@ -90,12 +98,35 @@ func drink(amount: float) -> void:
 	_emit_thirst()
 
 
+## Use the canteen: if it holds water, sip it (restore thirst), spend a charge and
+## report success. Returns false when empty so the Player can toast "cantil vazio".
+func use_canteen() -> bool:
+	if canteen_water <= 0.0:
+		return false
+	drink(CANTEEN_DRINK_THIRST)
+	canteen_water = clampf(canteen_water - CANTEEN_CHARGE_COST, 0.0, CANTEEN_MAX)
+	return true
+
+
+## Refill the canteen to full (the player interacted with a rain collector).
+func refill_canteen() -> void:
+	canteen_water = CANTEEN_MAX
+	Events.toast.emit("Cantil cheio", Color(0.5, 0.8, 1.0))
+
+
 func is_starving() -> bool:
 	return hunger <= 0.0
 
 
 func is_dehydrated() -> bool:
 	return thirst <= 0.0
+
+
+## Well-nourished gate for the Player's passive HP regen: eating fills hunger →
+## fed → HP may regenerate; let hunger fall below this and regen stops (food, not
+## the act of eating, is what heals). Survival itself never touches HP.
+func is_fed() -> bool:
+	return hunger >= 30.0
 
 
 # ── Emit helpers (only on a rounded-value change) ────────────────────────────────
