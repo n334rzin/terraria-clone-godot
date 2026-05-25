@@ -489,7 +489,7 @@ func _setup_onboarding() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	center.offset_top = 64
-	center.offset_bottom = 250
+	center.offset_bottom = 360
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(center)
 
@@ -515,13 +515,13 @@ func _setup_onboarding() -> void:
 	vb.add_child(t)
 
 	var body := Label.new()
-	body.text = "[A/D] ou [←/→] Mover     [Espaço] Pular     [Shift] Esquiva\n[Clique Esq.] Minerar / Atacar (armas à distância miram no mouse)     [Clique Dir.] Colocar\n[E] Inventário e Criação     [Q] Usar item     [F] Falar / Abrir baú\n[M] Mapa     [G] Montaria     [Esc] Pausar\n\nObjetivo: cave fundo rumo ao núcleo de Core-9, forje equipamento melhor,\nderrote os três chefes que guardam a descida e alcance o Elevador de Massa."
+	body.text = "[A/D] ou [←/→] Mover     [Espaço] Pular     [Shift] Esquiva\n[Clique Esq.] Minerar / Atacar (armas à distância miram no mouse)     [Clique Dir.] Colocar\n[E] Inventário e Criação     [Q] Usar item     [F] Interagir (falar / baú / cama / coletor)\n[↑ / ↓] Subir escada e nadar (↑ sobe · ↓ desce)     [M] Mapa     [G] Montaria     [Esc] Pausar\n\nFOME & SEDE: coma para encher a fome; beba na água ou pelo cantil para a sede —\na vida só regenera com você alimentado. Quedas altas machucam; cuidado com jacarés na água.\nCAMA: define onde você renasce e dorme até o amanhecer. Coletor de chuva reabastece o cantil.\nAjuste a DIFICULDADE nas Opções. A montaria fica mais forte e bonita a cada nível.\n\nObjetivo: cave fundo rumo ao núcleo de Core-9, forje equipamento melhor,\nderrote os três chefes que guardam a descida e alcance o Elevador de Massa."
 	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.add_theme_font_size_override("font_size", 13)
 	body.add_theme_color_override("font_color", Color("#cfe0f0"))
 	vb.add_child(body)
 
-	await get_tree().create_timer(9.0).timeout
+	await get_tree().create_timer(14.0).timeout
 	if not is_instance_valid(center):
 		return
 	var tw := center.create_tween()

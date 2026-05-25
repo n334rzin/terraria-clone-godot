@@ -75,6 +75,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "town2":
 		_run_town2(args)
 		return
+	if args.size() > 0 and args[0] == "onboard":
+		_run_onboard(args)
+		return
 	if args.size() > 0 and args[0] == "swing":
 		_run_swing(args)
 		return
@@ -520,6 +523,19 @@ func _run_village(args: Array) -> void:
 
 ## Wide surface shot of the spawn area so the assistant can see the NPC village,
 ## starter huts and townsfolk at once. Run WITHOUT --headless: -- town [seed] [zoom]
+## Capture the "COMO JOGAR" onboarding card (forces it to show — it's normally
+## first-run only and suppressed in capture modes). Run WITHOUT --headless: -- onboard
+func _run_onboard(args: Array) -> void:
+	Settings.seen_intro = false   # force the first-run tutorial card to appear
+	_on_start_requested(7)
+	await _settle(12)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/onboard.png")
+	print("ONBOARD done abs=%s" % ProjectSettings.globalize_path(dir + "/onboard.png"))
+	get_tree().quit()
+
+
 ## Capture an EXTRA village (HOME + offset). Teleports the player there so chunks
 ## generate + the NPCManager populates it, then screenshots + tallies. -- town2 [seed] [offset]
 func _run_town2(args: Array) -> void:
