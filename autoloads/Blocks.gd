@@ -117,6 +117,10 @@ const CROP_RIPE          = 55   # mature crop, harvest for food
 # --- ADDED: beehive wave --- a wild beehive hanging under forest/jungle canopies; mine it
 # for "honey" (food). Non-solid décor; bees buzz nearby (ambient Animal "bee").
 const BEEHIVE            = 56   # non-solid hive; drops "honey"
+# --- ADDED: ladder wave --- a climbable wooden ladder. Non-solid décor: you can
+# climb it (Blocks.is_climbable) and a placed block may overwrite decorative
+# foliage it sits on (Blocks.is_replaceable). Hand-craftable from wood.
+const LADDER             = 57   # non-solid climbable wooden ladder; drops "ladder"
 
 const BLOCK_SIZE := 16  # pixels per block tile
 
@@ -227,10 +231,12 @@ const DATA: Dictionary = {
 	CROP_RIPE:          { "name": "Cultivo Maduro",          "color": Color("#8fbf4a"), "hardness": 0,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "tuberculo",      "emissive": false },
 	# --- ADDED: beehive wave --- wild hive; hardness 1 so it takes a couple hits, drops honey.
 	BEEHIVE:            { "name": "Colmeia",                 "color": Color("#d2a23a"), "hardness": 1,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "honey",          "emissive": false },
+	# --- ADDED: ladder wave --- non-solid climbable wooden ladder; pops fast (hardness 1), drops itself.
+	LADDER:             { "name": "Escada",                  "color": Color("#9a6a32"), "hardness": 1,  "solid": false, "light": 0, "min_tier": 0, "tool": "any",     "drop": "ladder",         "emissive": false },
 }
 
 # Blocks that don't block light
-const TRANSPARENT := [AIR, WATER, LEAVES, CORRUPT_LEAVES, TORCH_BLOCK, LAVA, POT, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART, TREE_TRUNK, SAPLING, BERRY_BUSH, TALL_GRASS, FLOWER, CROP_SEEDLING, CROP_RIPE, BEEHIVE]
+const TRANSPARENT := [AIR, WATER, LEAVES, CORRUPT_LEAVES, TORCH_BLOCK, LAVA, POT, CAMPFIRE, DOOR_OPEN, GLOW_CRYSTAL, RAIL, MINECART, TREE_TRUNK, SAPLING, BERRY_BUSH, TALL_GRASS, FLOWER, CROP_SEEDLING, CROP_RIPE, BEEHIVE, LADDER]
 
 
 func _field(id: int, key: String, fallback):
@@ -248,6 +254,15 @@ func get_min_tier(id: int) -> int:        return _field(id, "min_tier", 0)
 func get_tool(id: int) -> String:         return _field(id, "tool", "any")
 func get_drop(id: int) -> String:         return _field(id, "drop", "")
 func is_emissive(id: int) -> bool:        return _field(id, "emissive", false)
+
+# --- ADDED: ladder wave ---
+## True for tiles the player can climb (ladders). Movement code uses this to let
+## the player ascend/descend instead of treating the tile as ground.
+func is_climbable(id: int) -> bool:       return id == LADDER
+
+## True for purely-decorative foliage that a placed block may overwrite (so you
+## can drop a block onto tall grass / wildflowers without clearing them first).
+func is_replaceable(id: int) -> bool:     return id == TALL_GRASS or id == FLOWER
 
 
 func is_breakable(id: int) -> bool:

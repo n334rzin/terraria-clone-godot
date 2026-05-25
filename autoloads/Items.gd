@@ -376,6 +376,8 @@ func _make_icon(id: String) -> Texture2D:
 		_draw_chip(img, col, bg, lite)
 	elif id == "mech_heart":
 		_draw_heart(img, col, bg, lite)
+	elif id == "ladder":
+		_draw_ladder(img, col, bg, lite)
 	elif id == "chest":
 		_draw_chest(img, col, bg, lite)
 	elif id == "workbench" or id == "furnace" or id == "anvil" or id == "alchemy_table":
@@ -1001,6 +1003,19 @@ func _draw_campfire(img: Image, _c: Color = Color.WHITE, _b: Color = Color.WHITE
 	_disc(img, 16, 15, 2, FLAME_HOT)
 	_setp(img, 16, 9, FLAME_HOT)
 
+# --- ADDED: ladder wave ---
+## A small wooden ladder: two vertical rails with a bright left-edge highlight and
+## four evenly-spaced rungs in a darker wood tone.
+func _draw_ladder(img: Image, col: Color, bg: Color, lite: Color) -> void:
+	var rung := bg.lerp(col, 0.55)
+	_rect(img, 9, 5, 3, 23, col)                 # left rail
+	_rect(img, 20, 5, 3, 23, col)                # right rail
+	_rect(img, 9, 5, 1, 23, lite)                # left rail highlight
+	_rect(img, 20, 5, 1, 23, lite)               # right rail highlight
+	for ry: int in [9, 14, 19, 24]:              # rungs
+		_rect(img, 11, ry, 10, 2, rung)
+		_rect(img, 11, ry, 10, 1, rung.lightened(0.18))
+
 func _draw_chest(img: Image, col: Color, bg: Color, lite: Color) -> void:
 	_rect(img, 6, 16, 20, 11, col)               # body
 	_rect(img, 5, 10, 22, 7, col.lightened(0.10))# domed lid
@@ -1184,6 +1199,8 @@ func _build_items() -> void:
 	# --- ADDED: Terraria-style trees --- plant an acorn on a grass-type top to grow a tree.
 	_add({ "id": "acorn",      "name": "Bolota",    "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.SAPLING,    "color": Color("#8a5a2a"), "bg": Color("#5a3a18") })
 	_add({ "id": "plank",      "name": "Tábua",     "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.PLANK,      "color": Color("#a07840"), "bg": Color("#7a5a30") })
+	# --- ADDED: ladder wave --- climbable wooden ladder; cheap hand-craft from wood.
+	_add({ "id": "ladder",     "name": "Escada",    "type": TYPE_BLOCK, "stack": 99, "block_id": Blocks.LADDER,     "color": Color("#9a6a32"), "bg": Color("#5e4020") })
 	_add({ "id": "chest",      "name": "Baú",       "type": TYPE_BLOCK, "stack": 50, "block_id": Blocks.CHEST,      "color": Color("#c89040"), "bg": Color("#8a6020") })
 
 	# ---- Workstations ----
@@ -1379,6 +1396,7 @@ func _build_recipes() -> void:
 	RECIPES["plank"]     = { "station": "", "materials": { "wood": 1 }, "yield": 4 }
 	RECIPES["workbench"] = { "station": "", "materials": { "plank": 10 }, "yield": 1 }
 	RECIPES["chest"]     = { "station": "", "materials": { "plank": 8 }, "yield": 1 }
+	RECIPES["ladder"]    = { "station": "", "materials": { "wood": 1 }, "yield": 4 }
 	RECIPES["log_cart"]  = { "station": "", "materials": { "wood": 8 }, "yield": 1 }
 	RECIPES["herb_green"]= { "station": "", "materials": { "leaves": 3 }, "yield": 1 }
 	RECIPES["herb_blue"] = { "station": "", "materials": { "leaves": 4 }, "yield": 1 }

@@ -69,6 +69,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "wardrobe":
 		_run_wardrobe(args)
 		return
+	if args.size() > 0 and args[0] == "blockart":
+		_run_blockart(args)
+		return
 	if args.size() > 0 and args[0] == "recall":
 		_run_recall(args)
 		return
@@ -3024,6 +3027,54 @@ func _run_icons(args: Array) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	get_viewport().get_texture().get_image().save_png(dir + "/icons.png")
 	print("ICONS done abs=%s" % ProjectSettings.globalize_path(dir + "/icons.png"))
+	get_tree().quit()
+
+
+## Block-art gallery — renders the tile image of specific blocks scaled up so the
+## assistant can review placed-block pixel art (torch / campfire / ladder …).
+## Run WITHOUT --headless: -- blockart
+func _run_blockart(args: Array) -> void:
+	_on_start_requested(7)
+	await _settle(10)
+	var cm = _world._chunk_manager
+	var entries := [
+		["Tocha", Blocks.TORCH_BLOCK], ["Fogueira", Blocks.CAMPFIRE], ["Escada", Blocks.LADDER],
+		["Madeira", Blocks.WOOD], ["Pedra", Blocks.STONE],
+	]
+	var layer := CanvasLayer.new()
+	layer.layer = 50
+	add_child(layer)
+	var bg := ColorRect.new()
+	bg.color = Color(0.14, 0.16, 0.20)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(bg)
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 28)
+	grid.position = Vector2(60, 120)
+	layer.add_child(grid)
+	for e in entries:
+		var cell := VBoxContainer.new()
+		cell.alignment = BoxContainer.ALIGNMENT_CENTER
+		var img: Image = cm._make_block_image(int(e[1]))
+		var tr := TextureRect.new()
+		tr.texture = ImageTexture.create_from_image(img)
+		tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		tr.custom_minimum_size = Vector2(160, 160)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		cell.add_child(tr)
+		var lbl := Label.new()
+		lbl.text = String(e[0])
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 18)
+		cell.add_child(lbl)
+		grid.add_child(cell)
+	await _settle(8)
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir + "/blockart.png")
+	print("BLOCKART done abs=%s" % ProjectSettings.globalize_path(dir + "/blockart.png"))
 	get_tree().quit()
 
 

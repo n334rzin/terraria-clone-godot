@@ -23,6 +23,7 @@ const GROUND_ACCEL    := 1800.0   # px/s² toward target speed while steering
 const GROUND_DECEL    := 2400.0   # px/s² toward 0 when no input (snappier stop)
 const AIR_ACCEL       := 1100.0   # weaker mid-air steering
 const JUMP_BUFFER_TIME := 0.12    # press jump up to this early before landing
+const CLIMB_SPEED     := 90.0     # vertical climb speed on a ladder (px/s)
 
 # Per-level growth — the concrete payoff for the XP grind.
 const HP_PER_LEVEL  := 8         # +max HP each level
@@ -401,14 +402,30 @@ func _physics_process(delta: float) -> void:
 		_update_sprite()
 		queue_redraw()
 		return
-	_apply_gravity(delta)
-	_handle_movement(delta)
-	_handle_jump(delta)
-	_handle_dash()
-	# Variable jump height: releasing jump early cuts the rise short (tap = small hop).
-	if Input.is_action_just_released("jump") and velocity.y < 0.0:
-		velocity.y *= 0.45
-	_apply_water(delta)                # buoyancy + current + swim while submerged
+	# Ladders: while the body overlaps a climbable block, gravity is suspended and the
+	# up/down input drives a constant vertical climb (clinging in place with no input).
+	# This is what lets the player climb back UP out of a mine. Horizontal input still
+	# moves them, so they can step off the side; climbing off the top (no climbable cell
+	# left) drops them back into normal gravity.
+	var on_ladder := _on_ladder()
+	if on_ladder:
+		_handle_movement(delta)        # keep normal left/right (dismount sideways)
+		if _climb_up_pressed():
+			velocity.y = -CLIMB_SPEED
+		elif _climb_down_pressed():
+			velocity.y = CLIMB_SPEED
+		else:
+			velocity.y = 0.0           # cling in place
+		_handle_dash()
+	else:
+		_apply_gravity(delta)
+		_handle_movement(delta)
+		_handle_jump(delta)
+		_handle_dash()
+		# Variable jump height: releasing jump early cuts the rise short (tap = small hop).
+		if Input.is_action_just_released("jump") and velocity.y < 0.0:
+			velocity.y *= 0.45
+		_apply_water(delta)                # buoyancy + current + swim while submerged
 	var fall_vy := velocity.y          # downward speed before the floor zeroes it
 	move_and_slide()
 	_step_assist()                     # auto-climb 1-block ledges so terrain feels fluid
@@ -780,6 +797,36 @@ func _apply_gravity(delta: float) -> void:
 		velocity.y += GRAVITY * delta
 	else:
 		velocity.y = 0.0
+
+
+# --- ADDED: ladders ──────────────────────────────────────────────────────────
+## True when any cell the body occupies holds a climbable block (LADDER). The body
+## spans W×H from global_position (top-left origin); checking the centre column at
+## the head, middle and feet rows is enough to register the ladder reliably.
+func _on_ladder() -> bool:
+	if _chunk_manager == null:
+		return false
+	var bs := Blocks.BLOCK_SIZE
+	var col := floori((global_position.x + W * 0.5) / bs)
+	var head_row := floori(global_position.y / bs)
+	var mid_row  := floori((global_position.y + H * 0.5) / bs)
+	var feet_row := floori((global_position.y + H - 1) / bs)
+	for row: int in [head_row, mid_row, feet_row]:
+		var b: int = _chunk_manager.get_block(col, row)
+		if Blocks.is_climbable(b):
+			return true
+	return false
+
+
+## Up/down intent for climbing. Up reuses the "jump" action (W / Up / Space), the
+## same key that means "up" everywhere else. Down uses the built-in "ui_down"
+## (Down arrow) plus the natural WASD down key, since there's no game "down" action.
+func _climb_up_pressed() -> bool:
+	return Input.is_action_pressed("jump")
+
+
+func _climb_down_pressed() -> bool:
+	return Input.is_action_pressed("ui_down") or Input.is_key_pressed(KEY_S)
 
 
 # --- ADDED: progression ---
@@ -1311,7 +1358,11 @@ func _do_place(target: Vector2i) -> void:
 		return
 	if not _in_reach(target, PLACE_REACH):
 		return
-	if _chunk_manager.get_block(target.x, target.y) != Blocks.AIR:
+	# Allow building on a cell that's empty OR holds replaceable décor (tall grass /
+	# flowers): set_block overwrites it, so the foliage is simply replaced. This fixes
+	# being unable to place blocks on grassy surface tiles.
+	var here: int = _chunk_manager.get_block(target.x, target.y)
+	if here != Blocks.AIR and not Blocks.is_replaceable(here):
 		return
 
 	var item_id := inventory.selected_item()

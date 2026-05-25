@@ -1225,21 +1225,50 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 					for y in range(sy + 1, mini(sy + 3, S)):
 						img.set_pixel(x, y, _shade(base, -0.14))
 		Blocks.CAMPFIRE:
-			# Logs + an HDR teardrop flame that blooms via the WorldEnvironment.
+			# A little campfire: grey hearth stones + a criss-cross of logs at the base,
+			# with a layered HDR flame (white-hot core -> orange -> deep-orange tips) above
+			# that blooms via the WorldEnvironment, plus a couple of rising ember sparks.
 			for y in range(S):
 				for x in range(S):
 					img.set_pixel(x, y, Color(0, 0, 0, 0))
-			var logc := Color("#4a2f18")
-			for i in range(2, S - 2):
-				img.set_pixel(i, S - 3, logc)
-				img.set_pixel(i, S - 2, _shade(logc, -0.10))
-			var fcx := float(S) * 0.5
-			for y in range(2, S - 3):
-				var fw := (1.0 - float(y - 2) / float(S - 5)) * 4.5 + 0.5
+			# Base hearth stones at the bottom corners.
+			var cf_stone := Color("#6d6f78")
+			for sp: Vector2i in [Vector2i(1, S - 2), Vector2i(2, S - 2), Vector2i(2, S - 1), Vector2i(S - 3, S - 2), Vector2i(S - 2, S - 2), Vector2i(S - 3, S - 1)]:
+				img.set_pixel(sp.x, sp.y, _shade(cf_stone, 0.10) if sp.y == S - 2 else cf_stone)
+			# Criss-cross logs (teepee): two leaning logs + their darker under-shadow.
+			var cf_log := Color("#5a3a1e")
+			var cf_logd := _shade(cf_log, -0.18)
+			var cf_loghi := _shade(cf_log, 0.22)
+			for i in range(5):
+				var lx_l: int = 3 + i
+				var lx_r: int = (S - 4) - i
+				var ly: int = (S - 3) - i
+				img.set_pixel(lx_l, ly, cf_log)          # left-leaning log
+				img.set_pixel(lx_l, ly + 1, cf_logd)
+				img.set_pixel(lx_r, ly, cf_log)          # right-leaning log
+				img.set_pixel(lx_r, ly + 1, cf_logd)
+			img.set_pixel(4, S - 3, _shade(cf_log, -0.30))   # darker end-grain dots
+			img.set_pixel(S - 5, S - 3, _shade(cf_log, -0.30))
+			img.set_pixel(7, S - 4, cf_loghi)                # lit top edge of the pile
+			img.set_pixel(8, S - 4, cf_loghi)
+			# Layered teardrop flame above the logs.
+			var cf_core := Color(2.8, 2.2, 0.9)
+			var cf_mid := Color(2.7, 1.25, 0.3)
+			var cf_tip := Color(2.7, 0.6, 0.15)
+			var cf_cx := float(S) * 0.5
+			for y in range(2, S - 4):
+				var cf_w := (1.0 - float(y - 2) / float(S - 6)) * 4.2 + 0.6
 				for x in range(S):
-					var fdx := absf(float(x) + 0.5 - fcx)
-					if fdx <= fw:
-						img.set_pixel(x, y, Color(2.6, 1.5, 0.4).lerp(Color(2.8, 0.55, 0.12), fdx / maxf(fw, 0.01)))
+					var cf_dx := absf(float(x) + 0.5 - cf_cx)
+					if cf_dx <= cf_w:
+						var cf_t := cf_dx / maxf(cf_w, 0.01)
+						if cf_t < 0.4:
+							img.set_pixel(x, y, cf_core.lerp(cf_mid, cf_t / 0.4))
+						else:
+							img.set_pixel(x, y, cf_mid.lerp(cf_tip, (cf_t - 0.4) / 0.6))
+			# Rising ember sparks near the top.
+			img.set_pixel(int(cf_cx) - 3, 1, Color(2.6, 1.4, 0.4))
+			img.set_pixel(int(cf_cx) + 2, 3, Color(2.7, 1.0, 0.25))
 		Blocks.GLOW_CRYSTAL:
 			# Glowing Aetherium crystal cluster on transparent décor (its own
 			# PointLight2D does the illumination; here we draw the faceted shards).
@@ -1248,20 +1277,56 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 					img.set_pixel(x, y, Color(0, 0, 0, 0))
 			_crystal_cluster(img)
 		Blocks.TORCH_BLOCK:
-			# A torch: wooden handle + an HDR flame head.
+			# A torch: a 2px wooden stick (lit + shaded grain columns), a wrapped cloth
+			# band at the neck, and a layered HDR teardrop flame head that blooms.
 			for y in range(S):
 				for x in range(S):
 					img.set_pixel(x, y, Color(0, 0, 0, 0))
-			var tstick := Color("#4a2f18")
-			for y in range(7, S):
-				img.set_pixel(7, y, tstick)
-				img.set_pixel(8, y, _shade(tstick, -0.10))
-			for y in range(1, 8):
-				var tw := (1.0 - float(y - 1) / 7.0) * 3.0 + 0.6
+			var t_stick := Color("#5a3a1e")
+			for y in range(8, S):
+				img.set_pixel(7, y, _shade(t_stick, 0.16))   # lit grain column
+				img.set_pixel(8, y, _shade(t_stick, -0.18))  # shaded grain column
+			# Wrapped cloth band where the head meets the stick.
+			var t_band := Color("#8a5a30")
+			for x in range(6, 10):
+				img.set_pixel(x, 7, t_band)
+				img.set_pixel(x, 8, _shade(t_band, -0.16))
+			# Layered teardrop flame head centred over the stick.
+			var t_core := Color(2.9, 2.3, 1.0)
+			var t_mid := Color(2.8, 1.35, 0.35)
+			var t_tip := Color(2.7, 0.6, 0.15)
+			var t_cx := 7.5
+			for y in range(1, 7):
+				var t_w := (1.0 - float(y - 1) / 6.0) * 2.8 + 0.7
 				for x in range(S):
-					var tdx := absf(float(x) + 0.5 - 7.5)
-					if tdx <= tw:
-						img.set_pixel(x, y, Color(2.8, 1.6, 0.5).lerp(Color(2.9, 0.6, 0.15), tdx / maxf(tw, 0.01)))
+					var t_dx := absf(float(x) + 0.5 - t_cx)
+					if t_dx <= t_w:
+						var t_t := t_dx / maxf(t_w, 0.01)
+						if t_t < 0.4:
+							img.set_pixel(x, y, t_core.lerp(t_mid, t_t / 0.4))
+						else:
+							img.set_pixel(x, y, t_mid.lerp(t_tip, (t_t - 0.4) / 0.6))
+		Blocks.LADDER:
+			# A wooden ladder on transparent décor: two side rails (lit left edge, shaded
+			# right edge) with several rungs, each rung carrying a 1px top highlight.
+			for y in range(S):
+				for x in range(S):
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			var ld_wood := Color("#6b4423")
+			var ld_hi := _shade(ld_wood, 0.22)
+			var ld_sh := _shade(ld_wood, -0.22)
+			# Two vertical side rails (2px each).
+			for ry: int in [3, 12]:
+				for y in range(S):
+					img.set_pixel(ry, y, ld_hi)          # lit left edge
+					img.set_pixel(ry + 1, y, ld_sh)      # shaded right edge
+			# Horizontal rungs spanning between the rails.
+			for ry: int in [2, 6, 10, 14]:
+				for x in range(4, 12):
+					img.set_pixel(x, ry, ld_wood)
+					img.set_pixel(x, ry + 1, ld_sh)
+				for x in range(4, 12):
+					img.set_pixel(x, ry - 1, ld_hi)      # 1px highlight along rung top
 
 		Blocks.METAL_HULL:
 			# Riveted hull plating: an 8px panel grid + corner rivet studs + a top sheen.
