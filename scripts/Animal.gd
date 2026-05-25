@@ -57,6 +57,9 @@ func _configure() -> void:
 		"butterfly":
 			hp = 4; speed = 40.0; flies = true         # fluttery flyer — pure ambiance
 			_color = Color("#e87ad0"); w = 9; h = 9
+		"frog":
+			hp = 8; speed = 30.0; flies = false         # squat water's-edge hopper — ambiance
+			_color = Color("#5aa84a"); w = 12; h = 8
 		_: # sheep
 			hp = 18; speed = 34.0; flies = false
 			_color = Color("#ece8de"); w = 18; h = 13
@@ -192,6 +195,7 @@ func _draw() -> void:
 		"bird":      _draw_bird(c, dark, lite)
 		"butterfly": _draw_butterfly(c, dark, lite)
 		"critter":   _draw_critter(c, dark, lite)
+		"frog":      _draw_frog(c, dark, lite)
 		_:           _draw_sheep(c, dark, lite)
 
 	_draw_hp_bar()
@@ -301,6 +305,25 @@ func _draw_butterfly(c: Color, dark: Color, lite: Color) -> void:
 		draw_line(Vector2(0, -h * 0.42), Vector2(sx * 2.0, -h * 0.62), dark, 1.0)
 
 
+## A squat little frog: rounded green body, folded hind legs, two bulgy eyes on top
+## and a wide mouth line. Lives at the water's edge — pure ambiance.
+func _draw_frog(c: Color, dark: Color, lite: Color) -> void:
+	var hd := _face
+	# folded hind legs at the sides (drawn under the body)
+	for sx: float in [-1.0, 1.0]:
+		Art.ellipse(self, Vector2(sx * w * 0.4, h * 0.18), w * 0.16, h * 0.18, dark.darkened(0.12))
+	# squat body
+	Art.ellipse(self, Vector2(0, h * 0.06), w * 0.5, h * 0.42, dark)
+	Art.ellipse(self, Vector2(0, -h * 0.02), w * 0.44, h * 0.36, c)
+	Art.ellipse(self, Vector2(-w * 0.16, -h * 0.10), w * 0.12, h * 0.12, lite)   # highlight
+	# wide mouth
+	draw_line(Vector2(-w * 0.24, h * 0.08), Vector2(w * 0.24, h * 0.08), dark.darkened(0.2), 1.0)
+	# two bulgy eyes on top
+	for sx: float in [-1.0, 1.0]:
+		Art.ellipse(self, Vector2(sx * w * 0.18, -h * 0.34), w * 0.13, h * 0.18, c.lightened(0.10))
+		Art.eye(self, Vector2(sx * w * 0.18, -h * 0.36), 1.0, Vector2(hd, -0.3))
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # AnimalManager — spawns a sparse, capped surface population near the player
 # ══════════════════════════════════════════════════════════════════════════════
@@ -338,6 +361,15 @@ class AnimalManager extends Node2D:
 	func _animal_count() -> int:
 		return get_tree().get_nodes_in_group("animals").size()
 
+	## True if there's surface water within a few cells of (bx, surf) — used to seed
+	## frogs along ponds/shores instead of out in dry fields.
+	func _water_near(bx: int, surf: int) -> bool:
+		for dy in range(-1, 5):
+			for dx in range(-4, 5):
+				if chunk_manager.get_block(bx + dx, surf + dy) == Blocks.WATER:
+					return true
+		return false
+
 	func _try_spawn() -> void:
 		if _animal_count() >= MAX_ANIMALS:
 			return
@@ -357,13 +389,17 @@ class AnimalManager extends Node2D:
 		if chunk_manager.get_block(bx, surf - 1) != Blocks.AIR:
 			return
 		# Weighted surface roster: lots of small ambient life (bugs/butterflies) plus the
-		# huntable sheep/bird. The little ones make the surface feel busy and alive.
-		var r := randf()
+		# huntable sheep/bird. The little ones make the surface feel busy and alive. Near
+		# water, frogs take over the roll so ponds/shores have their own resident critter.
 		var animal_kind := "critter"
-		if r < 0.32:    animal_kind = "critter"
-		elif r < 0.56:  animal_kind = "butterfly"
-		elif r < 0.82:  animal_kind = "sheep"
-		else:           animal_kind = "bird"
+		if _water_near(bx, surf) and randf() < 0.55:
+			animal_kind = "frog"
+		else:
+			var r := randf()
+			if r < 0.32:    animal_kind = "critter"
+			elif r < 0.56:  animal_kind = "butterfly"
+			elif r < 0.82:  animal_kind = "sheep"
+			else:           animal_kind = "bird"
 		var by := surf - 1
 		if animal_kind == "bird" or animal_kind == "butterfly":
 			by = surf - randi_range(3, 6)   # flyers spawn a little above the ground
