@@ -78,6 +78,9 @@ func _ready() -> void:
 	if args.size() > 0 and args[0] == "onboard":
 		_run_onboard(args)
 		return
+	if args.size() > 0 and args[0] == "pause":
+		_run_pause(args)
+		return
 	if args.size() > 0 and args[0] == "swing":
 		_run_swing(args)
 		return
@@ -523,6 +526,31 @@ func _run_village(args: Array) -> void:
 
 ## Wide surface shot of the spawn area so the assistant can see the NPC village,
 ## starter huts and townsfolk at once. Run WITHOUT --headless: -- town [seed] [zoom]
+## Capture the pause menu + the on-demand "Como Jogar" card. Run WITHOUT --headless:
+## -- pause
+func _run_pause(args: Array) -> void:
+	_on_start_requested(7)
+	await _settle(12)
+	var found := get_tree().root.find_children("*", "PauseMenu", true, false)
+	if found.is_empty():
+		print("PAUSE: no PauseMenu found")
+		get_tree().quit()
+		return
+	var pm = found[0]
+	var dir := "user://shots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	pm._toggle()                                   # open the pause overlay
+	for i in range(8):
+		await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png(dir + "/pause.png")
+	pm._on_howto()                                 # open the COMO JOGAR card
+	for i in range(8):
+		await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png(dir + "/howto.png")
+	print("PAUSE done abs=%s" % ProjectSettings.globalize_path(dir + "/pause.png"))
+	get_tree().quit()
+
+
 ## Capture the "COMO JOGAR" onboarding card (forces it to show — it's normally
 ## first-run only and suppressed in capture modes). Run WITHOUT --headless: -- onboard
 func _run_onboard(args: Array) -> void:
