@@ -109,6 +109,7 @@ signal story_choice_requested(data: Dictionary)
 signal story_choice_made(choice_id: String)
 
 # ── Game flow ─────────────────────────────────────────────────────────────────
+signal player_respawned
 signal game_started(seed: int)
 signal game_paused
 signal game_resumed

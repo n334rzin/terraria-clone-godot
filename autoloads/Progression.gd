@@ -3,6 +3,7 @@
 ## Renamed from "GameState" to avoid shadowing Godot's built-in enum.
 extends Node
 
+var elapsed := 0.0  # real play time, independent of daylight settings and sleep
 var play_time   : float = 0.0   # seconds elapsed in current run
 var death_count : int   = 0
 var boss_count  : int   = 0     # bosses defeated
@@ -53,6 +54,7 @@ func station_unlocked(name: String) -> bool:
 func start_run(seed: int) -> void:
 	world_seed   = seed
 	play_time    = 0.0
+	elapsed = 0.0
 	death_count  = 0
 	boss_count   = 0
 	max_depth    = 0
@@ -94,6 +96,7 @@ func _process(delta: float) -> void:
 	if _running:
 		# Divide by the day-length setting so a higher multiplier lengthens the whole
 		# day/night cycle (and everything keyed on time-of-day) uniformly.
+		elapsed += delta
 		play_time += delta / maxf(1.0, Settings.day_length_mult)
 
 

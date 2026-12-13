@@ -10,6 +10,17 @@ var master_vol : float = 1.0   # 0..1 linear
 var music_vol  : float = 0.8
 var sfx_vol    : float = 1.0
 var fullscreen : bool  = false
+var camera_zoom := 1.65
+var shake_amount := 0.65
+
+func set_zoom(v: float) -> void:
+	camera_zoom = clampf(v,1.4,2.4)
+	_save()
+
+func set_shake(v: float) -> void:
+	shake_amount = clampf(v,0,1)
+	_save()
+
 
 # Graphics quality preset. The renderers (Lighting glow, AmbientFX particles,
 # ScreenFX shaders) read quality_params() and re-apply on graphics_quality_changed.
@@ -150,6 +161,8 @@ func _load() -> void:
 	var data: Variant = JSON.parse_string(f.get_as_text())
 	if typeof(data) != TYPE_DICTIONARY:
 		return
+	camera_zoom = clampf(float(data.get("zoom",1.65)),1.4,2.4)
+	shake_amount = clampf(float(data.get("shake",0.65)),0,1)
 	master_vol = clampf(float(data.get("master", master_vol)), 0.0, 1.0)
 	music_vol  = clampf(float(data.get("music", music_vol)), 0.0, 1.0)
 	sfx_vol    = clampf(float(data.get("sfx", sfx_vol)), 0.0, 1.0)
@@ -167,7 +180,7 @@ func _save() -> void:
 	if f == null:
 		return
 	f.store_string(JSON.stringify({
-		"master": master_vol, "music": music_vol, "sfx": sfx_vol, "fullscreen": fullscreen,
+		"zoom": camera_zoom, "shake": shake_amount, "master": master_vol, "music": music_vol, "sfx": sfx_vol, "fullscreen": fullscreen,
 		"graphics_quality": graphics_quality, "game_beaten": game_beaten,
 		"seen_intro": seen_intro, "day_length_mult": day_length_mult,
 		"difficulty": difficulty,

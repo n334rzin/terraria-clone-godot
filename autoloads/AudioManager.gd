@@ -1,8 +1,8 @@
 ## AudioManager.gd — Autoload singleton
-## Fully procedural audio (no external assets):
+## Original score and procedural sound design:
 ##   • a rich bank of short SFX synthesised at startup (material-varied where useful),
-##   • four looping, seamless music themes — surface day, surface night, underground
-##     cave and a tense boss theme — with smooth crossfading between states, and
+##   • five looping music themes — surface day, surface night, underground
+##     cave, combat and a boss theme — with smooth crossfading between states, and
 ##   • an adaptive music state-machine driven entirely by existing Events signals
 ##     plus the global Progression clock (day/night) and player depth (surface/cave).
 ##
@@ -33,14 +33,14 @@ var _music_a : AudioStreamPlayer
 var _music_b : AudioStreamPlayer
 var _music_active : AudioStreamPlayer        # currently audible player
 var _music_idle   : AudioStreamPlayer        # the other one
-const MUSIC_DB := -16.0                       # nominal music level when fully faded in
+const MUSIC_DB := -10.0                       # nominal music level when fully faded in
 const FADE_TIME := 1.6                         # crossfade duration (seconds)
 var _fade_t := -1.0                            # >=0 while a crossfade is running
 var _fade_from_db := MUSIC_DB
 var _fade_to_db := MUSIC_DB
 
 var _sfx    : Dictionary = {}   # name → AudioStreamWAV (or Array[AudioStreamWAV] for variants)
-var _tracks : Dictionary = {}   # name → AudioStreamWAV (looping)
+var _tracks : Dictionary = {}   # name → AudioStreamOggVorbis (looping)
 var _cur_track : String = ""
 var _last_hp   : int = -1
 
@@ -220,6 +220,7 @@ func _connect_events() -> void:
 	Events.game_resumed.connect(func(): _play("ui"))
 	Events.game_won.connect(func(): _play("win"); _in_game = false; _stop_music())
 	Events.game_over.connect(func(): _in_game = false; _stop_music())
+	Events.player_respawned.connect(func(): _in_game = true; _boss_active = false)
 	Events.quit_to_menu.connect(func(): _in_game = false; _boss_active = false; _stop_music())
 
 	# Depth → surface vs underground music.
@@ -578,78 +579,24 @@ func _osc(phase: float, wave: String) -> float:
 # ── Music synthesis ───────────────────────────────────────────────────────────
 
 func _build_music() -> void:
-	# Surface day: warm, bright major progression (I–V–vi–IV) with a gentle bell.
-	_tracks["day"]   = _render_music([0, 7, 9, 5], 220.0, 3.6, false, 0.0, 1.0)
-	# Surface night: same harmony, lower & softer, slower swell → calmer, mysterious.
-	_tracks["night"] = _render_music([9, 5, 0, 7], 165.0, 4.4, false, 0.0, 0.7)
-	# Underground cave: sparse minor pad, deeper, slow — lonely and tense.
-	_tracks["cave"]  = _render_music([0, -2, 3, -2], 130.0, 4.0, true, 0.0, 0.55)
-	# Boss: low minor pad with a driving bass pulse and a saw edge.
-	_tracks["boss"]  = _render_music([0, 0, -2, 3], 110.0, 2.0, true, 0.6, 1.0)
-	# Combat: a driving minor pulse — tenser than exploring, lighter than a boss.
-	_tracks["combat"] = _render_music([0, -2, 3, 0], 150.0, 2.2, true, 0.35, 0.5)
-	# Back-compat alias for any code still requesting the old "explore" track.
+	# Pre-rendered variations on the title leitmotif. Streaming these avoids
+	# synthesizing millions of music samples before the first interactive frame.
+	_tracks = {
+		"day": preload("res://assets/Sol.ogg"),
+		"night": preload("res://assets/Orbita.ogg"),
+		"cave": preload("res://assets/Abismo.ogg"),
+		"combat": preload("res://assets/Alerta.ogg"),
+		"boss": preload("res://assets/Guardiao.ogg"),
+	}
 	_tracks["explore"] = _tracks["day"]
 
 
-## Renders a seamless looping track. prog = chord-root semitone offsets.
-## The pad swells to silence at every chord boundary, so the loop has no clicks.
-## bright scales the bell arpeggio level (0 → no bells, for sparse cave/night feel).
-func _render_music(prog: Array, base: float, spc: float, minor: bool, drive: float, bright: float) -> AudioStreamWAV:
-	var third := 3.0 if minor else 4.0
-	var nchords := prog.size()
-	var per := int(MSR * spc)
-	var total := per * nchords
-	var buf := PackedFloat32Array()
-	buf.resize(total)
-
-	for ci in range(nchords):
-		var r : float    = _semi(base, float(prog[ci]))
-		var f_third : float = _semi(r, third)
-		var f_fifth : float = _semi(r, 7.0)
-		var seg_start := ci * per
-
-		# Pad: triad partials swelling in and out over the chord.
-		for i in range(per):
-			var lt := float(i) / MSR
-			var swell : float = sin(PI * lt / spc)
-			var pad := (sin(TAU * r * lt) + sin(TAU * f_third * lt) + sin(TAU * f_fifth * lt)) * 0.12
-			if drive > 0.0:
-				pad += _osc(TAU * (r * 0.5) * lt, "saw") * 0.05 * drive
-			buf[seg_start + i] += pad * swell
-
-		# Bell arpeggio (one octave up) — scaled by `bright`.
-		if bright > 0.0:
-			var notes := [r, f_third, f_fifth, _semi(r, 12.0)]
-			var steps := 8 if drive > 0.0 else 4
-			var step_len := per / steps
-			for st in range(steps):
-				var nf : float = notes[st % notes.size()] * 2.0
-				var st0 := seg_start + st * step_len
-				for j in range(step_len):
-					var lt2 := float(j) / MSR
-					var env : float = exp(-lt2 * 7.0)
-					buf[st0 + j] += sin(TAU * nf * lt2) * env * 0.10 * bright
-
-		# Driving bass (boss / cave): thumps per chord.
-		if drive > 0.0:
-			var half := per / 2
-			for bp in range(2):
-				var b0 := seg_start + bp * half
-				for j in range(half):
-					var lt3 := float(j) / MSR
-					var env2 : float = exp(-lt3 * 6.0)
-					buf[b0 + j] += sin(TAU * (r * 0.5) * lt3) * env2 * 0.22 * drive
-
-	var bytes := PackedByteArray()
-	bytes.resize(total * 2)
-	for i in range(total):
-		bytes.encode_s16(i * 2, int(clampf(buf[i] * 0.6, -1.0, 1.0) * 32767.0))
-	return _wav(bytes, true, MSR)
-
-
-func _semi(base: float, semi: float) -> float:
-	return base * pow(2.0, semi / 12.0)
+func shutdown() -> void:
+	set_process(false)
+	for node in get_children():
+		if node is AudioStreamPlayer:
+			node.stop()
+			node.stream = null
 
 
 func _wav(bytes: PackedByteArray, loop: bool, rate: int) -> AudioStreamWAV:

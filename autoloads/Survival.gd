@@ -53,12 +53,22 @@ const DEFAULT_HUNGER := 8.0
 func _ready() -> void:
 	Events.game_started.connect(_on_game_started)
 	Events.game_over.connect(_on_game_over)
+	Events.player_respawned.connect(func(): _active = true)
 	Events.quit_to_menu.connect(_on_game_over)
 
 
 func _on_game_started(_seed: int) -> void:
-	hunger = MAXV
-	thirst = MAXV
+	restore_state({})
+
+
+func get_state() -> Dictionary:
+	return {"hunger":hunger, "thirst":thirst, "water":canteen_water}
+
+
+func restore_state(data: Dictionary) -> void:
+	hunger = clampf(float(data.get("hunger",MAXV)),0,MAXV)
+	thirst = clampf(float(data.get("thirst",MAXV)),0,MAXV)
+	canteen_water = clampf(float(data.get("water",0)),0,CANTEEN_MAX)
 	_active = true
 	# Force a fresh broadcast so the HUD shows the reset values.
 	_last_hunger_sent = -1

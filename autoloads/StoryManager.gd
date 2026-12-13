@@ -75,7 +75,13 @@ var _choice_ui: Node = null                # StoryChoiceUI — endgame binary-ch
 var _ending_ui: Node = null                # EndingUI — endgame ending-sequence screen
 
 
+var _contact_timer := Timer.new()
+
 func _ready() -> void:
+	_contact_timer.one_shot = true
+	_contact_timer.process_mode = Node.PROCESS_MODE_PAUSABLE
+	_contact_timer.timeout.connect(_auto_establish_contact)
+	add_child(_contact_timer)
 	_build_quest_line()
 	# S.A.M. no longer joins at the start (it was an annoying, useless early companion).
 	# It will be re-introduced later as an earned discovery; for now the story is carried
@@ -115,8 +121,7 @@ func begin_story() -> void:
 	# Fallback so the intro FALAR_NPC quest can't soft-lock if the player wanders off
 	# before talking to the Guide: after a short beat, first contact counts as made.
 	# (Talking to the Guide — pressing "interact" near it — completes it sooner.)
-	var contact_timer := get_tree().create_timer(10.0)
-	contact_timer.timeout.connect(_auto_establish_contact)
+	_contact_timer.start(10.0)
 
 
 ## Marks a one-shot story flag (idempotent) and notifies listeners.
@@ -168,6 +173,7 @@ func depth_meters() -> float:
 ## across runs and begin_story() would no-op on every game after the first — leaving
 ## the HUD stuck on a finished/stale quest. Called before begin_story() on each run.
 func reset() -> void:
+	_contact_timer.stop()
 	active = false
 	current_act = Act.ATO_1
 	flags = {}
@@ -236,7 +242,7 @@ func restore_from_save(data: Dictionary) -> bool:
 	# Re-arm the intro contact-timer guard only if we loaded into a still-open FALAR
 	# objective, then re-derive COLETAR/DEPTH objectives from the restored world.
 	if cur != null and _has_open_falar(cur):
-		get_tree().create_timer(10.0).timeout.connect(_auto_establish_contact)
+		_contact_timer.start(10.0)
 	_reevaluate(cur)
 	return true
 
