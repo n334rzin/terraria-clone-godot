@@ -3,7 +3,19 @@
 > Um sandbox 2D de aventura e narrativa — minere, fabrique, ilumine a escuridão e
 > desça até o Núcleo de um mundo partido. Feito em **Godot 4**.
 
-*Nome de trabalho — o título pode mudar no futuro.*
+![O explorador observa a colônia sob o planeta partido](assets/Core9.png)
+
+## Aurora
+
+Nessa versão, a primeira expedição começa ao amanhecer. Siga o indicador no canto superior direito e aperte **F** perto do guia. Abra a mochila com **E** para buscar uma receita e ver quais materiais faltam.
+
+- O céu muda com a hora e o clima. Procure a aurora nas noites da tundra.
+- A câmera acompanha o deslocamento. Ajuste o zoom e a intensidade do tremor em **Opções**.
+- O personalizador mostra o explorador em movimento. Na partida, use **Shift** para se esquivar, inclusive no ar.
+- Seis temas musicais acompanham o menu, a superfície de dia e de noite, as cavernas, o combate e os chefes.
+- O jogo preserva uma cópia da gravação anterior. Você pode continuar explorando a colônia depois do final.
+
+![A colônia de Core-9 ao amanhecer, em uma partida](assets/Amanhecer.png)
 
 ---
 
@@ -32,19 +44,22 @@ pronta: os próprios moradores chegam e **erguem suas casas** conforme você pro
 
 ## Como rodar
 
-1. Baixe o **Godot 4** (versão *Standard*, não Mono/C#) em
+1. Baixe o **Godot 4.6.3** (versão *Standard*) em
    **https://godotengine.org/download** e extraia o executável.
 2. Abra o Godot, clique em **Import**, aponte para o arquivo **`project.godot`** na
    raiz deste repositório e confirme em **Import & Edit**.
 3. Pressione **F5** (ou o botão ▶) para jogar.
 
-Sem dependências externas — toda a arte e o áudio são gerados em código/Godot.
+O projeto inclui as fontes, a arte de abertura e as músicas. O Godot desenha os personagens e o mundo e sintetiza os efeitos sonoros. Consulte as atribuições em [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+
+Use **Esc** para salvar. A pasta de dados continua sendo `user://` do projeto `TerraVoxel` para manter a compatibilidade com as partidas antigas.
 
 ### Controles
 
 | Ação                      | Tecla / Mouse        |
 |---------------------------|----------------------|
 | Mover                     | A / D ou ← →         |
+| Esquivar                  | Shift                |
 | Pular                     | Espaço / W / ↑       |
 | Minerar / Atacar          | Clique esquerdo      |
 | Colocar bloco             | Clique direito       |
@@ -70,7 +85,7 @@ Sem dependências externas — toda a arte e o áudio são gerados em código/Go
   e reputação, balões de fala em quadrinho.
 - Quests encadeadas com XP/níveis, montarias, save/load, minimapa.
 
-**Em desenvolvimento ativo (roadmap):**
+**Áreas em evolução**
 - 🌑 Escuridão real no subsolo, revelada com tochas.
 - 🌍 Mundo aleatório e praticamente infinito.
 - 💧 Física de fluidos e blocos que caem (água, lava, areia, neve).
@@ -85,7 +100,7 @@ Sem dependências externas — toda a arte e o áudio são gerados em código/Go
 
 - **Engine:** Godot 4.6 (GDScript).
 - **Arquitetura:** autoloads como singletons + um barramento de eventos (`Events.gd`)
-  que desacopla os sistemas; mundo em chunks; arte e SFX procedurais.
+  que desacopla os sistemas; mundo em chunks; cenários, personagens e efeitos sonoros procedurais.
 
 ---
 

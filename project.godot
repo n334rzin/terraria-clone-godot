@@ -15,7 +15,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 [application]
 
 config/name="TerraVoxel"
-config/description="2D Sandbox — Godot 4 Edition"
+config/description="O Eco de Core-9 | Aurora"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.6", "Forward Plus")
 config/icon="res://icon.svg"
@@ -44,10 +44,6 @@ window/stretch/aspect="expand"
 [dotnet]
 
 project/assembly_name="TerraVoxel"
-
-[gui]
-
-theme/custom_font="res://assets/fonts/VT323-Regular.ttf"
 
 [input]
 
