@@ -1,173 +1,141 @@
-## PauseMenu.gd
-## ESC toggles a pause overlay (Resume / Save / Main menu). Pauses the scene
-## tree; this layer keeps processing so its buttons stay responsive.
-
 class_name PauseMenu
 extends CanvasLayer
 
-var _world : World
-var _root  : Control
-var _howto : Control   # on-demand "how to play" overlay (toggled by the button)
-
+const UI := preload("res://scripts/FrontUI.gd")
+var _world: World
+var _root: Control
+var _howto: Control
+var _settings: CanvasLayer
+var _resume: Button
+var _status: Label
+var _overview: Label
+var _guide_button: Button
+var _menu_prompt: Control
 
 func setup(world: World) -> void:
 	_world = world
 
-
 func _ready() -> void:
-	layer = 20
+	layer = 26
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_build()
-	_root.visible = false
-
+	_root = Control.new()
+	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_root)
+	_root.hide()
+	var box := UI.centered(_root,350,10)
+	box.add_child(UI.label("Pausa",42,UI.TEXT,true))
+	_overview = UI.label("",22,UI.ICE,true)
+	box.add_child(_overview)
+	_resume = UI.button("Continuar",_toggle)
+	box.add_child(_resume)
+	box.add_child(UI.button("Salvar jogo",_on_save))
+	_guide_button = UI.button("Como jogar",_on_howto)
+	box.add_child(_guide_button)
+	box.add_child(UI.button("Opções",_on_options))
+	box.add_child(UI.button("Menu principal",_confirm_menu))
+	_status = UI.label("",20,UI.SUN,true)
+	box.add_child(_status)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel"):
+	if not event.is_action_pressed("ui_cancel") or is_instance_valid(_settings):
+		return
+	if is_instance_valid(_howto):
+		_on_howto()
+	elif is_instance_valid(_menu_prompt):
+		_cancel_menu()
+	elif _root.visible or (not get_tree().paused and not Events.is_modal_open() and not _world.get_player().is_dead):
 		_toggle()
-		get_viewport().set_input_as_handled()
-
+	else:
+		return
+	get_viewport().set_input_as_handled()
 
 func _toggle() -> void:
-	var show := not _root.visible
-	_root.visible = show
-	get_tree().paused = show
-	if show: Events.game_paused.emit()
-	else:    Events.game_resumed.emit()
-
-
-func _build() -> void:
-	_root = Control.new()
-	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(_root)
-
-	var dim := ColorRect.new()
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0, 0, 0, 0.6)
-	_root.add_child(dim)
-
-	# Framed panel centred on screen so the menu reads as a deliberate card.
-	var frame := PanelContainer.new()
-	frame.set_anchors_preset(Control.PRESET_CENTER)
-	var fst := StyleBoxFlat.new()
-	fst.bg_color = Color(0.07, 0.09, 0.15, 0.96)
-	fst.set_corner_radius_all(14)
-	fst.set_border_width_all(2)
-	fst.border_color = Color(0.4, 0.6, 1.0, 0.5)
-	fst.set_content_margin_all(24)
-	fst.shadow_color = Color(0, 0, 0, 0.5)
-	fst.shadow_size = 10
-	frame.add_theme_stylebox_override("panel", fst)
-	_root.add_child(frame)
-
-	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(240, 0)
-	box.add_theme_constant_override("separation", 12)
-	frame.add_child(box)
-
-	var title := Label.new()
-	title.text = "PAUSADO"
-	title.add_theme_font_size_override("font_size", 30)
-	title.add_theme_color_override("font_color", Color("#ffe566"))
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-
-	box.add_child(_button("Continuar", _on_resume))
-	box.add_child(_button("Salvar Jogo", _on_save))
-	box.add_child(_button("Como Jogar", _on_howto))
-	box.add_child(_button("Opções", _on_options))
-	box.add_child(_button("Menu Principal", _on_menu))
-
-	var sep := Control.new(); sep.custom_minimum_size = Vector2(0, 8); box.add_child(sep)
-	var ctrl := Label.new()
-	ctrl.text = "[A/D] Mover   [Espaço] Pular   [Shift] Esquiva\n[Clique Esq.] Minerar/Atacar   [Clique Dir.] Colocar\n[E] Inventário   [Q] Usar   [F] Interagir (baú/cama)\n[↑/↓] Escada e nado   [M] Mapa   [G] Montaria   [Esc] Pausar"
-	ctrl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ctrl.autowrap_mode = TextServer.AUTOWRAP_OFF
-	ctrl.add_theme_font_size_override("font_size", 12)
-	ctrl.add_theme_color_override("font_color", Color("#9fb3cc"))
-	box.add_child(ctrl)
-
-
-func _button(text: String, cb: Callable) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(220, 44)
-	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	b.add_theme_font_size_override("font_size", 17)
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0.10, 0.12, 0.20, 0.90)
-	normal.set_corner_radius_all(6)
-	normal.set_border_width_all(1)
-	normal.border_color = Color(0.4, 0.6, 1.0, 0.4)
-	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = Color(0.18, 0.26, 0.46, 0.97)
-	hover.set_border_width_all(2)
-	hover.border_color = Color("#88bbff")
-	b.add_theme_stylebox_override("normal", normal)
-	b.add_theme_stylebox_override("hover", hover)
-	b.add_theme_stylebox_override("pressed", hover)
-	b.add_theme_stylebox_override("focus", hover)
-	b.pressed.connect(cb)
-	return b
-
-
-func _on_resume() -> void:
-	_toggle()
-
+	_root.visible = not _root.visible
+	get_tree().paused = _root.visible
+	if _root.visible:
+		_status.text = "Esc   /   Retomar expedição"
+		_overview.text = "%d min   /   %d blocos minerados" % [floori(Progression.elapsed/60.0),Progression.blocks_mined]
+		_resume.grab_focus()
+		Events.game_paused.emit()
+	else:
+		Events.game_resumed.emit()
 
 func _on_save() -> void:
-	if _world:
-		_world.save_game()
-
+	_status.text = "Expedição salva" if _world.save_game() else "Falha ao salvar. Tente novamente."
 
 func _on_options() -> void:
-	add_child(OptionsPanel.new())
+	if is_instance_valid(_settings):
+		return
+	_settings = OptionsPanel.new()
+	_root.hide()
+	_settings.closed.connect(func(): _root.show(); _resume.grab_focus())
+	add_child(_settings)
 
-
-## Toggle the full "COMO JOGAR" card over the pause menu — reopens the first-run
-## tutorial on demand (the same content, available any time from here).
 func _on_howto() -> void:
-	if _howto != null and is_instance_valid(_howto):
+	if is_instance_valid(_howto):
 		_howto.queue_free()
 		_howto = null
+		_root.show()
+		_guide_button.grab_focus()
 		return
+	_root.hide()
 	_howto = Control.new()
-	_howto.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_howto.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_howto)
-	var dim := ColorRect.new()
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0, 0, 0, 0.80)
-	_howto.add_child(dim)
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_howto.add_child(center)
-	var panel := PanelContainer.new()
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.06, 0.08, 0.14, 0.98)
-	st.set_corner_radius_all(12)
-	st.set_border_width_all(2)
-	st.border_color = Color(0.4, 0.6, 1.0, 0.5)
-	st.set_content_margin_all(20)
-	panel.add_theme_stylebox_override("panel", st)
-	center.add_child(panel)
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 8)
-	panel.add_child(vb)
-	var t := Label.new()
-	t.text = "COMO JOGAR"
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_font_size_override("font_size", 22)
-	t.add_theme_color_override("font_color", Color("#ffe566"))
-	vb.add_child(t)
-	var body := Label.new()
-	body.text = "[A/D] ou [←/→] Mover     [Espaço] Pular     [Shift] Esquiva\n[Clique Esq.] Minerar / Atacar     [Clique Dir.] Colocar\n[E] Inventário e Criação     [Q] Usar item     [F] Interagir (falar / baú / cama / coletor)\n[↑ / ↓] Subir escada e nadar (↑ sobe · ↓ desce)     [M] Mapa     [G] Montaria     [Esc] Pausar\n\nFOME & SEDE: coma para encher a fome; beba na água ou pelo cantil para a sede —\na vida só regenera com você alimentado. Quedas altas machucam; cuidado com jacarés na água.\nCAMA: define onde você renasce e dorme até o amanhecer. Coletor de chuva reabastece o cantil.\nAjuste a DIFICULDADE nas Opções. A montaria fica mais forte e bonita a cada nível.\n\nObjetivo: cave fundo rumo ao núcleo de Core-9, forje equipamento melhor,\nderrote os três chefes que guardam a descida e alcance o Elevador de Massa."
-	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	body.add_theme_font_size_override("font_size", 13)
-	body.add_theme_color_override("font_color", Color("#cfe0f0"))
-	vb.add_child(body)
-	var close := _button("Fechar", _on_howto)
-	close.custom_minimum_size = Vector2(160, 38)
+	var vb := UI.centered(_howto,730,10)
+	vb.add_child(UI.label("Como jogar",38,UI.TEXT,true))
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation",22)
+	grid.add_theme_constant_override("v_separation",8)
+	vb.add_child(grid)
+	for pair in [
+		["A / D","Mover"],["Espaço","Pular"],
+		["Shift","Esquivar"],["Cima / baixo","Nadar ou subir"],
+		["Botão esquerdo","Minerar ou atacar"],["Botão direito","Colocar bloco"],
+		["E","Mochila e criação"],["Q","Usar item"],
+		["F","Interagir"],["G","Montaria"],
+		["M","Mapa"],["Esc","Pausar ou voltar"]]:
+		grid.add_child(UI.label(pair[0],23,UI.ICE))
+		var desc := UI.label(pair[1],23,UI.PALE)
+		desc.custom_minimum_size.x = 200
+		grid.add_child(desc)
+	for p in [
+		["Primeiros passos","Aproxime-se do guia e pressione F. Selecione a picareta com 1 e segure o botão esquerdo sobre a terra. Use o machado para cortar madeira."],
+		["Sobrevivência","Coma para regenerar a vida e entre na água para beber. Reabasteça o cantil no coletor de chuva. Use uma cama para definir onde renascer."],
+		["Rumo ao Núcleo","Siga as missões, melhore seu equipamento e procure os guardiões nas profundezas. A dificuldade pode ser alterada nas opções."]]:
+		vb.add_child(UI.label(p[0],23,UI.SUN))
+		var body := UI.label(p[1],22,UI.PALE)
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		vb.add_child(body)
+	var close := UI.button("Voltar",_on_howto)
 	vb.add_child(close)
+	close.grab_focus()
 
+func _confirm_menu() -> void:
+	_root.hide()
+	_menu_prompt = Control.new()
+	_menu_prompt.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_menu_prompt)
+	var vb := UI.centered(_menu_prompt,420)
+	vb.add_child(UI.label("Voltar ao menu?",32,UI.TEXT,true))
+	var msg := UI.label("Salve para manter as últimas mudanças.",22,UI.PALE,true)
+	vb.add_child(msg)
+	var leave := UI.button("Salvar e sair",func():
+		if _world.save_game():
+			_on_menu()
+		else:
+			msg.text = "Não foi possível salvar a expedição.")
+	vb.add_child(leave)
+	vb.add_child(UI.button("Sair sem salvar",_on_menu))
+	vb.add_child(UI.button("Cancelar",_cancel_menu))
+	leave.grab_focus()
+
+func _cancel_menu() -> void:
+	_menu_prompt.queue_free()
+	_menu_prompt = null
+	_root.show()
+	_resume.grab_focus()
 
 func _on_menu() -> void:
 	get_tree().paused = false

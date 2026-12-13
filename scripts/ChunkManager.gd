@@ -646,8 +646,36 @@ func _build_tileset() -> void:
 # Per-block texture variants. Each solid cell picks one by position hash, so
 # large expanses of the same material don't read as one repeated stamp.
 const VARIANTS := 4
+const SURFACE := preload("res://scripts/SurfaceArt.gd")
+
+func _leaf_source(block_id: int) -> TileSetAtlasSource:
+	var atlas := Image.create(16*VARIANTS,16*16,false,Image.FORMAT_RGBA8)
+	for mask in range(16):
+		for v in range(VARIANTS):
+			atlas.blit_rect(SURFACE.canopy(block_id,v,mask),Rect2i(0,0,16,16),Vector2i(16*v,16*mask))
+	var src := TileSetAtlasSource.new()
+	src.texture = ImageTexture.create_from_image(atlas)
+	src.texture_region_size = Vector2i(16,16)
+	for mask in range(16):
+		for v in range(VARIANTS):
+			src.create_tile(Vector2i(v,mask))
+	return src
+
+func _paint_leaves(cell: Vector2i, kind: int) -> void:
+	var m := 0
+	var bit := 1
+	for dir in [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]:
+		var next: Vector2i = cell+dir
+		if get_block(next.x,next.y)!=kind:
+			m |= bit
+		bit <<= 1
+	var v := absi(hash(cell)) % VARIANTS
+	_foliage_tilemap.set_cell(0,cell,_source_ids[kind],Vector2i(v,m))
+
 
 func _make_source_for_block(block_id: int) -> TileSetAtlasSource:
+	if block_id in [Blocks.LEAVES,Blocks.CORRUPT_LEAVES]:
+		return _leaf_source(block_id)
 	# Liquids use a fill-height atlas (one tile per level 1..LIQUID_MAX) instead of
 	# the 4 texture variants, so partial cells render at their water level.
 	if block_id == Blocks.WATER or block_id == Blocks.LAVA:
@@ -789,6 +817,10 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = block_id * 9301 + variant * 6151 + 49297
 
+	if block_id in [Blocks.DIRT,Blocks.GRASS,Blocks.STONE,Blocks.DEEPSTONE,Blocks.TREE_TRUNK,Blocks.ROOF]:
+		return SURFACE.surface(block_id,variant,rng)
+	if block_id in [Blocks.LEAVES,Blocks.CORRUPT_LEAVES]:
+		return SURFACE.canopy(block_id,variant,1)
 	# Liquids: a watery/molten base (the wave shader on _liquid_tilemap animates it).
 	if block_id == Blocks.WATER:
 		for y in range(S):
@@ -836,45 +868,10 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 		for x in range(S):
 			img.set_pixel(x, y, _shade(base, rng.randf_range(-grain, grain)))
 
-	# Larger-scale tonal mottling so natural materials read as rock/earth, not a
-	# flat colour with fine noise. Seamless (random soft blobs, no edges).
+	if block_id == Blocks.SAND:
+		_mottle(img, rng, base, 5, 0.08)
 	match block_id:
-		Blocks.DIRT:                     _mottle(img, rng, base, 6, 0.10)
-		Blocks.STONE, Blocks.DEEPSTONE:  _mottle(img, rng, base, 8, 0.13)
-		Blocks.SAND:                     _mottle(img, rng, base, 5, 0.08)
-
-	match block_id:
-		Blocks.GRASS:
-			var dirt := Color("#6a4420")
-			for y in range(4, S):
-				for x in range(S):
-					# Gently darken toward the bottom so stacked dirt reads with depth.
-					var depth_shade := -0.04 * (float(y - 4) / float(S - 4))
-					img.set_pixel(x, y, _shade(dirt, rng.randf_range(-0.06, 0.06) + depth_shade))
-			# bright sunlit grass crown on top + irregular blades poking into the dirt
-			for x in range(S):
-				img.set_pixel(x, 0, _shade(base, 0.20))   # bright top-lit rim
-				img.set_pixel(x, 1, _shade(base, 0.10))
-				var bl := rng.randi_range(2, 5)
-				for y in range(2, bl):
-					img.set_pixel(x, y, _shade(base, rng.randf_range(-0.04, 0.06)))
-		Blocks.DIRT:
-			for _i in range(rng.randi_range(5, 8)):   # small pebbles
-				var px := rng.randi_range(1, S - 2)
-				var py := rng.randi_range(1, S - 2)
-				img.set_pixel(px, py, _shade(base, -0.12))
-		Blocks.STONE, Blocks.DEEPSTONE:
-			_draw_cracks(img, rng, _shade(base, -0.18), 3)
-			# A couple of larger dark cavities give stone a chiselled, rocky read.
-			for _i in range(rng.randi_range(1, 2)):
-				var cvx := rng.randi_range(2, S - 4)
-				var cvy := rng.randi_range(2, S - 4)
-				for yy in range(cvy, mini(cvy + 3, S)):
-					for xx in range(cvx, mini(cvx + 3, S)):
-						img.set_pixel(xx, yy, _shade(img.get_pixel(xx, yy), -0.10))
-			for _i in range(rng.randi_range(6, 10)):   # light flecks (mica glint)
-				img.set_pixel(rng.randi_range(0, S - 1), rng.randi_range(0, S - 1), _shade(base, 0.12))
-		Blocks.WOOD, Blocks.TREE_TRUNK:
+		Blocks.WOOD:
 			# Bark: a lit left edge, a shaded right edge, vertical grain lines + a few knots.
 			for y in range(S):
 				img.set_pixel(0, y, _shade(base, 0.18))
@@ -903,25 +900,6 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 				var hy := rng.randi_range(1, S - 3)
 				img.set_pixel(hx, hy, Color("#6a3aa0"))
 				img.set_pixel(hx, hy + 1, _shade(Color("#6a3aa0"), -0.1))
-		Blocks.LEAVES:
-			# Layered canopy: tones cluster in 2x2 leaf-clumps (not per-pixel static) over a
-			# top-lit / bottom-shaded gradient, with sky gaps + a few bright sun dapples.
-			var lf := [_shade(base, -0.24), _shade(base, -0.08), base, _shade(base, 0.16)]
-			for y in range(S):
-				for x in range(S):
-					var hsh := ((x >> 1) * 73856093) ^ ((y >> 1) * 19349663) ^ (block_id * 8273) ^ (variant * 2654435761)
-					var rr := float(absi(hsh) % 1000) / 1000.0
-					if rr < 0.10:
-						img.set_pixel(x, y, Color(0, 0, 0, 0))   # sky gaps
-						continue
-					var lc: Color = lf[int(rr * 4.0) % 4]
-					if y < 4:
-						lc = _shade(lc, 0.10)                     # top-lit crown
-					elif y > S - 4:
-						lc = _shade(lc, -0.12)                    # shaded underside
-					img.set_pixel(x, y, lc)
-			for _i in range(rng.randi_range(2, 3)):               # sun dapples
-				img.set_pixel(rng.randi_range(2, S - 3), rng.randi_range(1, S - 5), _shade(base, 0.34))
 		# --- ADDED: O Eco de Core-9 wave ---
 		Blocks.AETHERIUM_ORE:
 			# Cyan glowing crystal speckles embedded in the rock.
@@ -1027,17 +1005,7 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 					img.set_pixel(x, y, _shade(base, rng.randf_range(-0.05, 0.06)))
 			for _i in range(rng.randi_range(3, 5)):       # darker infection blotches
 				img.set_pixel(rng.randi_range(0, S - 1), rng.randi_range(1, 4), _shade(base, -0.18))
-		Blocks.CORRUPT_LEAVES:
-			# Twisted dark-violet canopy: gappy like leaves, with sickly highlights.
-			for y in range(S):
-				for x in range(S):
-					var rr := rng.randf()
-					if rr < 0.14:
-						img.set_pixel(x, y, Color(0, 0, 0, 0))   # gaps
-					elif rr < 0.30:
-						img.set_pixel(x, y, _shade(base, 0.14))
-					elif rr < 0.40:
-						img.set_pixel(x, y, _shade(base, -0.14))
+
 		Blocks.JUNGLE_GRASS:
 			# Lush deep-green topsoil over rich dark jungle earth, with taller blades.
 			var jsoil := Color("#4a3318")
@@ -1250,18 +1218,7 @@ func _make_block_image(block_id: int, variant: int = 0) -> Image:
 			for p in [[3, 3], [11, 3], [3, 11], [11, 11]]:   # pane shine
 				img.set_pixel(p[0], p[1], glow_hi)
 				img.set_pixel(p[0] + 1, p[1], glow_hi)
-		Blocks.ROOF:
-			# Terracotta shingles: overlapping horizontal courses (sunlit lip + a shadow
-			# line beneath) with offset vertical seams, so the roof reads as tiled.
-			for sy in range(0, S, 4):
-				for x in range(S):
-					img.set_pixel(x, sy, _shade(base, 0.18))            # sunlit course lip
-					if sy + 3 < S:
-						img.set_pixel(x, sy + 3, _shade(base, -0.24))   # shadow under course
-				var off : int = 2 if ((sy / 4) % 2 == 0) else 5         # brick-offset seams
-				for x in range(off, S, 5):
-					for y in range(sy + 1, mini(sy + 3, S)):
-						img.set_pixel(x, y, _shade(base, -0.14))
+
 		Blocks.POT:
 			# A clay pot / urn (breakable loot pot): a rounded terracotta body with a
 			# flared rim, lit-left / shaded-right, a decorative band + sheen, drawn on a
@@ -2329,6 +2286,8 @@ func _edge_mask(bx: int, by: int) -> int:
 func _set_overlay(bx: int, by: int) -> void:
 	var cell := Vector2i(bx, by)
 	var here := get_block(bx, by)
+	if here == Blocks.LEAVES or here == Blocks.CORRUPT_LEAVES:
+		_paint_leaves(cell,here)
 	if Blocks.is_solid(here):
 		var mask := _edge_mask(bx, by)
 		if mask == 0:
@@ -2581,8 +2540,8 @@ func _set_tile(bx: int, by: int, block_id: int) -> void:
 	if block_id == Blocks.LEAVES or block_id == Blocks.CORRUPT_LEAVES:
 		_tilemap.erase_cell(0, cell)
 		_liquid_tilemap.erase_cell(0, cell)
-		var vf: int = (absi(bx * 73856093) ^ absi(by * 19349663)) % VARIANTS
-		_foliage_tilemap.set_cell(0, cell, _source_ids[block_id], Vector2i(vf, 0))
+		# The edge pass updates the canopy and adjacent leaves after any edit.
+		_paint_leaves(cell,block_id)
 		return
 	_liquid_tilemap.erase_cell(0, cell)
 	_foliage_tilemap.erase_cell(0, cell)

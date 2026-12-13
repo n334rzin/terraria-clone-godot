@@ -35,8 +35,9 @@ var _npc_ui        : NPCUI
 var _chests        : ChestStorage
 
 
-func start(seed_val: int) -> void:
+func start(seed_val: int, legacy_grove: bool = false) -> void:
 	_generator     = WorldGenerator.new(seed_val)
+	_generator.legacy_grove = legacy_grove
 	_chunk_manager = ChunkManager.new(_generator)
 	add_child(_chunk_manager)
 
@@ -75,7 +76,6 @@ func start(seed_val: int) -> void:
 	_setup_pause_and_map()
 	_setup_world_events()
 	_setup_vignette()
-	_setup_glow()
 	_setup_screenfx()
 	add_child(MiningIndicator.new())
 	_setup_onboarding()
@@ -92,7 +92,7 @@ func get_player() -> Player:
 
 # ── Save / load ───────────────────────────────────────────────────────────────
 
-func save_game() -> void:
+func save_game() -> bool:
 	var inv := []
 	for s in _inventory.slots:
 		inv.append({ "id": s["id"], "count": s["count"] })
@@ -102,6 +102,12 @@ func save_game() -> void:
 
 	var data := {
 		"seed": Progression.world_seed,
+		"won": _won,
+		"grove_version": 1 if _generator.legacy_grove else 2,
+		"spawn": [_spawn_pos.x,_spawn_pos.y],
+		"survival": Survival.get_state(),
+		"death_count": Progression.death_count,
+		"elapsed": Progression.elapsed,
 		"player": { "x": _player.global_position.x, "y": _player.global_position.y, "hp": _player.hp,
 			"base_max_hp": _player.base_max_hp, "max_mana": _player.max_mana, "mana": _player.mana },
 		"selected": _inventory.selected,
@@ -121,11 +127,16 @@ func save_game() -> void:
 		# --- ADDED: NPCs, Housing & Economy wave --- which townsfolk have moved in.
 		"npcs": _npcs.get_state(),
 	}
-	SaveSystem.save(data)
-	Events.toast.emit("Jogo salvo!", Color("#88ff88"))
+	var success := SaveSystem.save(data)
+	if success:
+		Events.toast.emit("Expedição salva", Color("#88ffbb"))
+	else:
+		Events.toast.emit("Falha ao salvar. Confira o espaço disponível.", Color("#ff8866"))
+	return success
 
 
 func apply_save(data: Dictionary) -> void:
+	_won = bool(data.get("won",false))
 	var inv: Array = data.get("inventory", [])
 	for i in range(_inventory.slots.size()):
 		var sid: String = String(inv[i].get("id", "")) if (i < inv.size() and inv[i] is Dictionary) else ""
@@ -144,7 +155,13 @@ func apply_save(data: Dictionary) -> void:
 	for k in eq:
 		_equipment.worn[k] = eq[k]
 
+	var bed: Array = data.get("spawn",[])
+	if bed.size()==2 and float(bed[0])>0 and float(bed[1])>0:
+		_spawn_pos = Vector2(float(bed[0]),float(bed[1]))
+	Survival.restore_state(data.get("survival",{}))
+	Progression.death_count = maxi(0,int(data.get("death_count",0)))
 	var pr: Dictionary = data.get("progression", {})
+	Progression.elapsed = float(data.get("elapsed", pr.get("play_time",0)))
 	Progression.reputation   = int(pr.get("reputation", 50))
 	Progression.boss_count   = int(pr.get("boss_count", 0))
 	Progression.max_depth    = int(pr.get("max_depth", 0))
@@ -191,6 +208,7 @@ func apply_save(data: Dictionary) -> void:
 	var pb := Vector2i(floori(_player.global_position.x / BLOCK_SIZE),
 					   floori(_player.global_position.y / BLOCK_SIZE))
 	_chunk_manager.update_around(pb)
+	_camera.reset_smoothing()
 
 	Events.inventory_changed.emit()
 	Events.equipment_changed.emit()
@@ -426,44 +444,6 @@ func _setup_world_events() -> void:
 	add_child(fishing)
 
 
-func _setup_glow() -> void:
-	# Post-process bloom (Forward+/Mobile renderer). Bright additive lights and
-	# emissive blocks bloom thanks to HDR-2D.
-	var env := Environment.new()
-	env.background_mode = Environment.BG_CANVAS
-
-	# Filmic tonemapping — works in 2D because the viewport is HDR (hdr_2d=true),
-	# so bright additive lights roll off cinematically instead of clipping.
-	env.tonemap_mode     = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.0
-	env.tonemap_white    = 1.2
-
-	# Bloom — high HDR threshold so ONLY genuine bright sources (torches, lava,
-	# boss FX) bloom. A low threshold made every lit sprite glow into a blob.
-	env.glow_enabled         = true
-	env.glow_intensity       = 0.45
-	env.glow_strength        = 0.9
-	env.glow_bloom           = 0.0
-	env.glow_blend_mode      = Environment.GLOW_BLEND_MODE_SCREEN
-	# Raised so torch-lit sprites (NPC faces by a wall/lamp torch) stop blooming into white
-	# blobs; only genuinely HDR-bright sources bloom. Kept in sync with Lighting.gd's env.
-	env.glow_hdr_threshold   = 1.5
-	env.glow_hdr_scale       = 1.3
-	env.set_glow_level(2, 0.7)
-	env.set_glow_level(4, 0.4)
-	env.set_glow_level(6, 0.2)
-
-	# Color grading — gentle, just enough to add depth without oversaturating.
-	env.adjustment_enabled    = true
-	env.adjustment_brightness = 1.0
-	env.adjustment_contrast   = 1.04
-	env.adjustment_saturation = 1.06
-
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-
-
 func _setup_screenfx() -> void:
 	var fx := ScreenFX.new()
 	fx.setup(_player, _generator, _chunk_manager)
@@ -473,60 +453,13 @@ func _setup_screenfx() -> void:
 ## Brief "how to play" card shown at the top of the screen, auto-fading after a
 ## few seconds. Controls are also always available in the pause menu (Esc).
 func _setup_onboarding() -> void:
-	var a := OS.get_cmdline_user_args()
-	if "shot" in a or "play" in a or "qa" in a or "gallery" in a or "find" in a or "map" in a or "town" in a or "combat" in a or "invui" in a or "caves" in a:
-		return   # keep capture / demo / QA shots unobstructed
-	# Show the "how to play" card ONLY on the player's first-ever run — afterward it
-	# would just be a tip popping up every new game (the controls live in the pause
-	# menu). This is the on-demand-not-auto-spam direction.
 	if Settings.seen_intro:
 		return
-	Settings.set_seen_intro(true)
-	var layer := CanvasLayer.new()
-	layer.layer = 9
-	add_child(layer)
-
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	center.offset_top = 64
-	center.offset_bottom = 360
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(center)
-
-	var panel := PanelContainer.new()
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.05, 0.07, 0.12, 0.82)
-	st.set_corner_radius_all(10)
-	st.set_border_width_all(1)
-	st.border_color = Color(0.4, 0.6, 1.0, 0.4)
-	st.set_content_margin_all(14)
-	panel.add_theme_stylebox_override("panel", st)
-	center.add_child(panel)
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 6)
-	panel.add_child(vb)
-
-	var t := Label.new()
-	t.text = "COMO JOGAR"
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_font_size_override("font_size", 18)
-	t.add_theme_color_override("font_color", Color("#ffe566"))
-	vb.add_child(t)
-
-	var body := Label.new()
-	body.text = "[A/D] ou [←/→] Mover     [Espaço] Pular     [Shift] Esquiva\n[Clique Esq.] Minerar / Atacar (armas à distância miram no mouse)     [Clique Dir.] Colocar\n[E] Inventário e Criação     [Q] Usar item     [F] Interagir (falar / baú / cama / coletor)\n[↑ / ↓] Subir escada e nadar (↑ sobe · ↓ desce)     [M] Mapa     [G] Montaria     [Esc] Pausar\n\nFOME & SEDE: coma para encher a fome; beba na água ou pelo cantil para a sede —\na vida só regenera com você alimentado. Quedas altas machucam; cuidado com jacarés na água.\nCAMA: define onde você renasce e dorme até o amanhecer. Coletor de chuva reabastece o cantil.\nAjuste a DIFICULDADE nas Opções. A montaria fica mais forte e bonita a cada nível.\n\nObjetivo: cave fundo rumo ao núcleo de Core-9, forje equipamento melhor,\nderrote os três chefes que guardam a descida e alcance o Elevador de Massa."
-	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	body.add_theme_font_size_override("font_size", 13)
-	body.add_theme_color_override("font_color", Color("#cfe0f0"))
-	vb.add_child(body)
-
-	await get_tree().create_timer(14.0).timeout
-	if not is_instance_valid(center):
+	var args := OS.get_cmdline_user_args()
+	if not args.is_empty() and "onboard" not in args:
 		return
-	var tw := center.create_tween()
-	tw.tween_property(center, "modulate:a", 0.0, 1.2)
-	tw.tween_callback(layer.queue_free)
+	Settings.set_seen_intro(true)
+	add_child(preload("res://scripts/FieldHints.gd").new())
 
 
 func _setup_vignette() -> void:
@@ -556,9 +489,11 @@ func _setup_vignette() -> void:
 
 func _setup_camera() -> void:
 	_camera = Camera2D.new()
-	_camera.zoom           = Vector2(2.0, 2.0)   # pixel-art zoom-in
+	_camera.zoom = Vector2.ONE*Settings.camera_zoom
+	_camera.position.y = -47.0
+	_camera.position_smoothing_speed = 8.0
 	_camera.position_smoothing_enabled = true
-	_camera.position_smoothing_speed   = 8.0
+
 	_player.add_child(_camera)
 	_camera.make_current()
 
@@ -602,10 +537,18 @@ func _process(delta: float) -> void:
 	_chunk_manager.tick_physics(delta)
 	_check_victory(player_block)
 	_update_shake(delta)
+	# Frame more sky near the outpost. Lead gently in the direction of travel,
+	# look down in free fall, never jump the camera on direction changes.
+	var surface := _generator.get_surface_row(player_block.x)
+	var underground := smoothstep(0.0,11.0,float(player_block.y-surface))
+	var target := Vector2(clampf(_player.velocity.x*0.19,-46,46),
+		lerpf(-47.0,0.0,underground)+clampf((_player.velocity.y-170.0)*0.18,0,55))
+	_camera.position = _camera.position.lerp(target,1.0-exp(-delta*3.3))
+	_camera.zoom = _camera.zoom.lerp(Vector2.ONE*Settings.camera_zoom,1.0-exp(-delta*6.0))
 
 
 func _on_camera_shake(strength: float) -> void:
-	_shake = maxf(_shake, strength)
+	_shake = maxf(_shake, strength*Settings.shake_amount)
 
 
 # Brief "hitstop": dip the global time scale so a landed hit reads with weight,
@@ -659,3 +602,10 @@ func _on_player_died() -> void:
 func respawn_player() -> void:
 	if _player != null:
 		_player.respawn(_spawn_pos)
+		_camera.reset_smoothing()
+		Events.player_respawned.emit()
+
+
+func _exit_tree() -> void:
+	if _hitstop:
+		Engine.time_scale = 1.0

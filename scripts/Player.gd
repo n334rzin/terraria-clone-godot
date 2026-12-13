@@ -89,6 +89,7 @@ var mount_jump_mult : float = 1.0
 var _mine_timer  : float = 0.0
 var _mine_target : Vector2i = Vector2i(-9999, -9999)
 var _mine_emit   : float = -2.0   # last mining frac emitted (change guard)
+var _emitted_target := Vector2i.ZERO
 var _last_mine_drop : String = ""  # last mined drop id, so the floating name shows only on a CHANGE
 var _coyote_timer: float = 0.0
 var _jump_buffer : float = 0.0
@@ -109,8 +110,28 @@ var _attack_t    : float = 0.0   # >0 while mining/attacking (drives attack anim
 # on one frame. _attack_t is pinned at 0.3 each frame while mining, so it can't drive
 # the animation by itself — this can.
 var _swing_phase : float = 0.0
-# --- ADDED: audio extras --- footstep cadence timer + cached roof-shelter state.
-var _step_t        : float = 0.0
+# Motion timing is separate from damage immunity and gameplay cooldowns.
+const STRIDE_PX := 48.0
+const DASH_BUFFER := 0.09
+const ECHO_DURATION := 0.18
+const SPLASH_DURATION := 0.36
+var _stride := 0.0
+var _climb_stride := 0.0
+var _dash_t := 0.0
+var _dash_buffer := 0.0
+var _land_t := 0.0
+var _brake_t := 0.0
+var _step_lift := 0.0
+var _short_hop := false
+var _climbing := false
+var _swimming := false
+var _splash_t := 0.0
+var _splash_origin := Vector2.ZERO
+var _echoes: Array[Dictionary] = []
+var _mount_art: Node2D
+var _shadow: Sprite2D
+var ambient_gain := Color.WHITE
+var _step_t := 0.0
 var _audio_sheltered : bool = false
 const INVULN_TIME := 0.5
 const ATTACK_REACH := 30.0
@@ -119,12 +140,8 @@ const SWING_DUR := 0.3   # seconds for one full wind-up→strike→chop cycle
 # ── Visual constants ──────────────────────────────────────────────────────────
 const W := 12
 const H := 24
-const SPRITE_H := 34.0   # on-screen height of the character art
-# Preloaded (not referenced by global class_name) so it resolves in headless CLI
-# runs too, where a newly-added class_name isn't in the global class cache yet.
-const HERO_SPRITE := preload("res://scripts/HeroSprite.gd")
-const CHAR_COMPOSER := preload("res://scripts/CharacterComposer.gd")
 const HERO_RONIN := preload("res://scripts/HeroRonin.gd")
+const SPRITE_H := float(HERO_RONIN.H)
 
 var _sprite     : AnimatedSprite2D
 var _use_sprite : bool = false
@@ -169,25 +186,23 @@ func _ready() -> void:
 	add_child(grapple)
 
 
-## Builds the HeroSprite kit, layering any worn armour plating on top of the
-## default hooded scavenger. With no armour equipped this is empty, so the body
-## renders as the normal hood-and-visor look.
-func _build_kit() -> Dictionary:
-	if equipment == null:
-		return {}
-	return equipment.armor_kit()
-
-
-## The player's body frames: the customizable modular HUMAN (CharacterComposer, driven by
-## the Appearance the player picks in the main menu), with the procedural HeroSprite as a
-## fallback only if the part assets fail to compose.
+## Armour extends the selected outfit. An empty kit leaves all slots visible.
 func _compose_body() -> Dictionary:
-	# The KOF-inspired protagonist (player-chosen look), recoloured live from the
-	# customizer's per-region palette selection. HeroSprite stays as a safety net.
-	var parts := HERO_RONIN.compose(Appearance.sel)
-	if parts.is_empty():
-		parts = HERO_SPRITE.compose(_build_kit())
-	return parts
+	var kit := equipment.armor_kit() if equipment else {}
+	return HERO_RONIN.compose(Appearance.sel, kit, true)
+
+
+func bind_mount_visual(art: Node2D) -> void:
+	_mount_art = art
+
+
+## Preserve a cool, readable silhouette even when CanvasModulate reaches
+## midnight values. The light still falls off through the cave overlay.
+func set_ambient_light(ambient: Color) -> void:
+	ambient_gain = Color(
+		clampf(0.76 / maxf(ambient.r, 0.01), 1.0, 2.1),
+		clampf(0.81 / maxf(ambient.g, 0.01), 1.0, 2.1),
+		clampf(0.90 / maxf(ambient.b, 0.01), 1.0, 1.9))
 
 
 func _setup_sprite() -> void:
@@ -205,12 +220,13 @@ func _setup_sprite() -> void:
 	sh_tex.fill_to   = Vector2(1.0, 0.5)
 	sh_tex.width  = 32
 	sh_tex.height = 32
-	var shadow := Sprite2D.new()
-	shadow.texture    = sh_tex
-	shadow.position   = Vector2(W * 0.5, H - 0.5)
-	shadow.scale      = Vector2(0.62, 0.2)
-	shadow.light_mask = 0
-	add_child(shadow)
+	_shadow = Sprite2D.new()
+	_shadow.texture = sh_tex
+	_shadow.position = Vector2(W * 0.5, H - 0.5)
+	_shadow.scale = Vector2(0.62, 0.2)
+	_shadow.light_mask = 0
+	_shadow.z_index = -2
+	add_child(_shadow)
 
 	_sprite = AnimatedSprite2D.new()
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST   # crisp pixel-art
@@ -220,7 +236,7 @@ func _setup_sprite() -> void:
 	add_child(_sprite)
 	_use_sprite = true
 	_rebuild_frames(parts)
-	_sprite.play("idle")
+	_sprite.animation = &"idle"
 	if not Appearance.changed.is_connected(_on_appearance_changed):
 		Appearance.changed.connect(_on_appearance_changed)
 
@@ -239,28 +255,19 @@ func _setup_sprite() -> void:
 func _rebuild_frames(parts: Dictionary) -> void:
 	var frames := SpriteFrames.new()
 	frames.remove_animation("default")
-	var defs := { "idle": ["idle"], "walk": ["walk1", "walk2"], "jump": ["jump"], "attack": ["mine1", "mine2", "mine3"] }
-	# --- ADDED: swimming --- two-frame paddle, only if the body kit provides the poses
-	# (the procedural HeroSprite fallback doesn't — _update_sprite falls back to idle then).
-	if parts.has("swim") and parts.has("swim2"):
-		defs["swim"] = ["swim", "swim2"]
-	for anim in defs:
+	# The controller samples clips from distance, vertical speed or action
+	# phase. No independent AnimatedSprite clock to drift away from footsteps.
+	for anim in HERO_RONIN.CLIPS:
 		frames.add_animation(anim)
-		# The attack frame is driven manually from the swing progress (see _update_sprite),
-		# so it must NOT auto-advance or loop — speed 0 holds whatever frame we set.
-		# walk and swim loop on their own; swim paddles slower (~6 fps) so it reads buoyant.
-		frames.set_animation_loop(anim, anim == "walk" or anim == "swim")
-		var speed: float = 9.0
-		if anim == "attack":
-			speed = 0.0
-		elif anim == "swim":
-			speed = 6.0
-		frames.set_animation_speed(anim, speed)
-		for pose in defs[anim]:
+		frames.set_animation_speed(anim, 0.0)
+		for pose in HERO_RONIN.CLIPS[anim]:
 			frames.add_frame(anim, parts[pose])
+	frames.add_animation(&"moving_attack")
+	frames.set_animation_speed(&"moving_attack", 0.0)
+	for texture in parts.moving_attack:
+		frames.add_frame(&"moving_attack", texture)
 	_sprite.sprite_frames = frames
-	var s := SPRITE_H / float(parts["h"])
-	_sprite.scale = Vector2(s, s)
+	_sprite.animation = &"idle"
 
 
 func _on_appearance_changed() -> void:
@@ -276,9 +283,8 @@ func _rebuild_appearance() -> void:
 	var parts := _compose_body()
 	if parts.is_empty():
 		return
-	var current := _sprite.animation
 	_rebuild_frames(parts)
-	_sprite.play(current)
+	_update_sprite()
 
 
 func set_chunk_manager(cm: ChunkManager) -> void: _chunk_manager = cm
@@ -423,7 +429,12 @@ func _physics_process(delta: float) -> void:
 	# While the grappling hook is reeling/hanging it owns velocity; skip the
 	# normal gravity + ground movement so the rope can pull the player freely.
 	if grappling:
+		_jump_buffer = 0.0
+		_dash_buffer = 0.0
+		_coyote_timer = 0.0
+		_climbing = false
 		move_and_slide()
+		_was_on_floor = is_on_floor()
 		_handle_mining(delta)
 		_update_depth()
 		_anim_t += delta
@@ -438,8 +449,14 @@ func _physics_process(delta: float) -> void:
 	# This is what lets the player climb back UP out of a mine. Horizontal input still
 	# moves them, so they can step off the side; climbing off the top (no climbable cell
 	# left) drops them back into normal gravity.
-	var on_ladder := _on_ladder()
-	if on_ladder:
+	_climbing = _on_ladder()
+	var swimming_before := _swimming
+	_swimming = _is_submerged()
+	if _swimming != swimming_before:
+		_splash_t = SPLASH_DURATION
+		_splash_origin = global_position + Vector2(W * 0.5, H * 0.5)
+	if _climbing:
+		_jump_buffer = 0.0
 		_handle_movement(delta)        # keep normal left/right (dismount sideways)
 		if _climb_up_pressed():
 			velocity.y = -CLIMB_SPEED
@@ -448,7 +465,18 @@ func _physics_process(delta: float) -> void:
 		else:
 			velocity.y = 0.0           # cling in place
 		_handle_dash()
+	elif _swimming:
+		# Swimming owns vertical speed. Gravity previously overwhelmed the
+		# upward stroke, trapping the player on the bottom of a deep pool.
+		_jump_buffer = 0.0
+		_coyote_timer = 0.0
+		_handle_movement(delta)
+		_handle_dash()
+		_apply_water(delta)
 	else:
+		if swimming_before and _swim_up_pressed() and velocity.y < 0.0:
+			# Enough momentum to clear the lip of a single tile on exit.
+			velocity.y = minf(velocity.y, -175.0)
 		_apply_gravity(delta)
 		_handle_movement(delta)
 		_handle_jump(delta)
@@ -456,13 +484,16 @@ func _physics_process(delta: float) -> void:
 		# Variable jump height: releasing jump early cuts the rise short (tap = small hop).
 		if Input.is_action_just_released("jump") and velocity.y < 0.0:
 			velocity.y *= 0.45
-		_apply_water(delta)                # buoyancy + current + swim while submerged
+	var before := global_position
 	var fall_vy := velocity.y          # downward speed before the floor zeroes it
 	move_and_slide()
 	_step_assist()                     # auto-climb 1-block ledges so terrain feels fluid
 
+	if _climbing:
+		_climb_stride = fposmod(_climb_stride - (global_position.y - before.y) / 32.0, 1.0)
 	if is_on_floor():
-		if not _was_on_floor and fall_vy >= 0.0:
+		if not _was_on_floor and fall_vy > 55.0 and not _swimming and not _climbing:
+			_land_t = clampf((fall_vy - 70.0) / 1800.0, 0.04, 0.17)
 			Events.player_landed.emit(global_position + Vector2(W * 0.5, H))
 			# A hard landing from a height punches the camera (game-feel).
 			if fall_vy > HARD_LAND_VY:
@@ -474,7 +505,7 @@ func _physics_process(delta: float) -> void:
 				var fall_dmg: int = mini(FALL_DMG_MAX, int((fall_vy - FALL_SAFE_VY) / FALL_DMG_DIV))
 				if fall_dmg > 0:
 					take_damage_raw(fall_dmg)
-		_coyote_timer = COYOTE_TIME
+		_coyote_timer = COYOTE_TIME if not (_swimming or _climbing) else 0.0
 	else:
 		_coyote_timer = max(0.0, _coyote_timer - delta)
 	_was_on_floor = is_on_floor()
@@ -485,33 +516,32 @@ func _physics_process(delta: float) -> void:
 	_anim_t += delta
 	_attack_t = max(0.0, _attack_t - delta)
 	_advance_swing(delta)
-	var moving := absf(velocity.x) > 8.0 and is_on_floor()
+	var moving := absf(velocity.x) > 8.0 and is_on_floor() and _dash_t <= 0.0 and not _swimming
+	var contact := false
+	if moving:
+		var old_phase := _stride
+		_stride = fposmod(_stride + (global_position.x - before.x) * _facing / STRIDE_PX, 1.0)
+		contact = (int(old_phase * 2) != int(_stride * 2)) or _walk <= 0.0
+	else:
+		_stride = 0.0
 	_walk = move_toward(_walk, 1.0 if moving else 0.0, delta * 8.0)
-	_tick_audio_env(delta, moving)
+	_tick_audio_env(delta, contact)
 	_update_sprite()
 	queue_redraw()
 
 
-## Drives the audio environment hooks: a material footstep on a steady cadence while
-## walking on the ground, and the roof-shelter state (a solid cell overhead) that
-## switches the rain ambient to its muffled on-roof patter. Emits only on change/beat.
-func _tick_audio_env(delta: float, moving: bool) -> void:
+## Ground contacts follow the stride. A minimum interval keeps high-speed
+## mounts and rapid turns from stacking footsteps on the audio bus.
+func _tick_audio_env(delta: float, contact: bool) -> void:
 	if _chunk_manager == null:
 		return
 	var pb := _player_block()
-	if moving:
-		_step_t -= delta
-		if _step_t <= 0.0:
-			_step_t = 0.32
-			var ground := Blocks.AIR
-			for dy in range(0, 4):
-				var b: int = _chunk_manager.get_block(pb.x, pb.y + dy)
-				if Blocks.is_solid(b):
-					ground = b
-					break
-			Events.player_footstep.emit(ground)
-	else:
-		_step_t = 0.0   # so the first step fires promptly when you start moving again
+	_step_t = maxf(_step_t - delta, 0.0)
+	if contact and _step_t == 0.0:
+		_step_t = 0.11
+		var bx := floori((global_position.x + W * 0.5) / Blocks.BLOCK_SIZE)
+		var by := floori((global_position.y + H + 0.5) / Blocks.BLOCK_SIZE)
+		Events.player_footstep.emit(_chunk_manager.get_block(bx, by))
 	var shel := false
 	for dy in range(2, 9):
 		if Blocks.is_solid(_chunk_manager.get_block(pb.x, pb.y - dy)):
@@ -528,7 +558,7 @@ func _tick_audio_env(delta: float, moving: bool) -> void:
 func _update_oxygen(delta: float) -> void:
 	if _chunk_manager == null:
 		return
-	var hx := floori(global_position.x / Blocks.BLOCK_SIZE)
+	var hx := floori((global_position.x + W * 0.5) / Blocks.BLOCK_SIZE)
 	var hy := floori(global_position.y / Blocks.BLOCK_SIZE)   # head cell (origin = top-left)
 	if _chunk_manager.get_block(hx, hy) == Blocks.WATER:
 		oxygen = maxf(0.0, oxygen - delta)
@@ -631,20 +661,15 @@ const WATER_SWIM_DOWN := 95.0      # downward swim speed while holding DOWN
 const WATER_MOVE_MULT := 0.78      # horizontal speed scale while submerged (a bit sluggish)
 const WATER_VACCEL   := 620.0      # px/s² easing rate toward the vertical swim target
 
-## True while the cell the body occupies (its origin/centre cell) is water — the single
-## source of truth for "submerged", shared by swimming, fall-damage and the swim animation.
+## The torso drives buoyancy, the head independently determines breathing.
 func _is_submerged() -> bool:
 	if _chunk_manager == null:
 		return false
-	var c := _player_block()
-	return _chunk_manager.get_block(c.x, c.y) == Blocks.WATER
+	var center := global_position + Vector2(W, H) * 0.5
+	return _chunk_manager.get_block(floori(center.x / Blocks.BLOCK_SIZE), floori(center.y / Blocks.BLOCK_SIZE)) == Blocks.WATER
+
 
 func _apply_water(delta: float) -> void:
-	if not _is_submerged():
-		return
-	# Vertical: suppress gravity (which _apply_gravity already added this frame) and ease
-	# toward a steady swim target so motion is smooth, not bouncy. Up/Down swim at a fixed
-	# pace; with no vertical input the body drifts down slowly (buoyant near-float).
 	var v_target := WATER_SINK_CAP
 	if _swim_up_pressed():
 		v_target = -WATER_SWIM_UP
@@ -652,11 +677,13 @@ func _apply_water(delta: float) -> void:
 		v_target = WATER_SWIM_DOWN
 	velocity.y = move_toward(velocity.y, v_target, WATER_VACCEL * delta)
 	# Horizontal: a touch slower than on land, with mild drag so it glides to a stop.
-	velocity.x *= WATER_DRAG
-	velocity.x = clampf(velocity.x, -WALK_SPEED * WATER_MOVE_MULT * _move_mult(), WALK_SPEED * WATER_MOVE_MULT * _move_mult())
+	var drag := pow(WATER_DRAG, delta * 60.0)
+	velocity.x *= drag
+	var speed := WALK_SPEED * WATER_MOVE_MULT * _move_mult()
+	velocity.x = clampf(velocity.x, -speed, speed)
 	# Smooth left/right current bands (~600 px wide) so it reads as flowing water — raw
 	# sine eases the push through zero at band edges instead of snapping direction.
-	velocity.x += sin(global_position.x * 0.01) * WATER_CURRENT
+	velocity.x += sin(global_position.x * 0.01) * WATER_CURRENT * (1.0 - drag) / (1.0 - WATER_DRAG)
 
 
 ## Swim-up intent: hold jump / Up (mirrors the ladder climb-up binding).
@@ -677,102 +704,196 @@ func _advance_swing(delta: float) -> void:
 func _update_sprite() -> void:
 	if not _use_sprite:
 		return
-	# Pick animation by state: swim (submerged) > jump > attack > walk > idle.
-	# Swimming wins even over jump, since the body is airborne-ish in water; if the
-	# current body kit lacks the swim poses, fall back to idle so nothing crashes.
-	var anim := "idle"
-	if _is_submerged():
-		anim = "swim" if _sprite.sprite_frames != null and _sprite.sprite_frames.has_animation("swim") else "idle"
-	elif not is_on_floor():
-		anim = "jump"
+	var clip: StringName = &"idle"
+	var frame := 0
+	var ride_height := 0.0
+	if is_instance_valid(_mount_art) and _mount_art.visible:
+		ride_height = _mount_art.rider_height()
+
+	if grappling:
+		clip = &"hang"
+	elif _dash_t > 0.0:
+		clip = &"dash"
+		frame = 1 if _dash_t < 0.05 else 0
+	elif _knockback_t > 0.10:
+		clip = &"hurt"
 	elif _attack_t > 0.0:
-		anim = "attack"
-	elif _walk > 0.3:
-		anim = "walk"
-	if _sprite.animation != anim:
-		_sprite.play(anim)
-	# Sync the body's chop to the same swing progress that drives the held weapon, so
-	# arm and weapon move as one (no looping/flickering). 3 frames: wind-up→strike→chop.
-	if anim == "attack":
-		_sprite.frame = clampi(int(_swing_phase * 3.0), 0, 2)
+		clip = &"attack"
+		# Hold the anticipation and recovery longer than the actual strike.
+		for cut in [0.20, 0.37, 0.51, 0.77]:
+			if _swing_phase >= cut:
+				frame += 1
+		if is_on_floor() and absf(velocity.x) > 8.0 and ride_height <= 0.0:
+			clip = &"moving_attack"
+			frame = frame * HERO_RONIN.CLIPS.walk.size() + _stride_frame()
+	elif _climbing:
+		clip = &"climb"
+		frame = int(_climb_stride * 4.0) % 4
+	elif _swimming:
+		clip = &"swim"
+		frame = int(_anim_t * 7.0) % 4
+	elif ride_height > 0.0:
+		clip = &"ride"
+	elif not is_on_floor():
+		clip = &"jump"
+		if velocity.y < -240.0:
+			frame = 0
+		elif velocity.y < -60.0:
+			frame = 1
+		elif velocity.y < 65.0:
+			frame = 2
+		else:
+			frame = 3 if velocity.y < HARD_LAND_VY else 4
+	elif _land_t > 0.0:
+		clip = &"landing"
+		frame = 0 if _land_t > 0.075 else 1
+	elif _brake_t > 0.0:
+		clip = &"brake"
+	elif absf(velocity.x) > 8.0:
+		clip = &"walk"
+		frame = _stride_frame()
+	elif fmod(_anim_t, 3.85) > 3.72:
+		frame = 2
+	elif sin(_anim_t * 3.0) > 0.35:
+		frame = 1
 
+	_sprite.animation = clip
+	_sprite.frame = frame
 	_sprite.flip_h = _facing < 0
-	var bob := sin(_anim_t * 3.0) * (1.0 - _walk) * 0.4   # gentle idle breathing
-	_sprite.position.y = _sprite_base_y + bob
+	_sprite.position.y = _sprite_base_y + roundf(_step_lift - ride_height)
+	# Keep the silhouette readable during invulnerability. Never blink the
+	# whole character out of existence on a dash or while over a hazard.
+	if is_dead:
+		_sprite.modulate = Color("#9794a1")
+	elif _dash_t > 0.0:
+		_sprite.modulate = Color(1.05, 1.45, 1.55)
+	elif _invuln > 0.0:
+		_sprite.modulate = Color(1.65, 0.83, 0.81, 0.8) if sin(_invuln * 33.0) > 0.0 else Color.WHITE
+	else:
+		_sprite.modulate = Color.WHITE
 
-	var blink := _invuln > 0.0 and int(_invuln * 15.0) % 2 == 0
-	_sprite.visible = not blink
-	_sprite.modulate = Color(0.6, 0.6, 0.6) if is_dead else Color.WHITE
+	_sprite.modulate *= ambient_gain
+	_project_shadow()
 	_update_held()
+	if _dash_t > 0.0:
+		_record_echo()
 
 
-## Positions/animates the held item so it sits IN the front hand and moves WITH
-## the arm. The hand anchor mirrors the AnimatedSprite's arm poses: it bobs with
-## the body, sways while walking, and during an attack the whole grip travels in
-## the same over-the-shoulder→forward arc as the swing (so the item never floats
-## detached from the arm).
+func _stride_frame() -> int:
+	var count := HERO_RONIN.CLIPS.walk.size()
+	return int(_stride * count) % count
+
+
+## Keep a contact shadow on the actual ground rather than on airborne boots.
+func _project_shadow() -> void:
+	_shadow.visible = false
+	if _swimming or grappling:
+		return
+	var distance := 0.0
+	if not is_on_floor():
+		if _chunk_manager == null:
+			return
+		var source := global_position + Vector2(W * 0.5, H)
+		var col := floori(source.x / Blocks.BLOCK_SIZE)
+		var row := floori(source.y / Blocks.BLOCK_SIZE)
+		var found := false
+		for i in range(4):
+			if Blocks.is_solid(_chunk_manager.get_block(col, row + i)):
+				distance = maxf(0.0, (row + i) * Blocks.BLOCK_SIZE - source.y)
+				found = true
+				break
+		if not found:
+			return
+	var proximity := clampf(1.0 - distance / float(Blocks.BLOCK_SIZE * 3), 0.0, 1.0)
+	_shadow.visible = proximity > 0.0
+	_shadow.position.y = H + distance - 0.5
+	_shadow.modulate.a = proximity
+	_shadow.scale.x = 0.32 + 0.36 * proximity + _land_t
+
+
+## Use the same anchor as the pixel artist. Mirror around the grip, including
+## the rotation. The icons each have a different handle centre and neutral tilt.
 func _update_held() -> void:
-	if _held == null or inventory == null:
+	if _held == null:
 		return
-	var id := inventory.selected_item()
-	if id == "" or is_dead:
-		_held.visible = false
+	var id := inventory.selected_item() if inventory else ""
+	_held.visible = id != "" and not is_dead and _sprite.animation not in [&"dash", &"hang", &"swim", &"climb"]
+	if not _held.visible:
 		return
-	_held.visible = not blink_held()
 	if id != _held_id:
 		_held_id = id
 		_held.texture = Items.get_icon(id)
 
 	var d := Items.get_item(id)
-	var f := float(_facing)
-
-	# Same vertical bob/sway the body sprite uses, so the held item rides with it.
-	var bob := sin(_anim_t * 3.0) * (1.0 - _walk) * 0.4
-	var arm_sway := sin(_anim_t * 11.0) * _walk * 1.4   # arm pumps while walking
-
-	# Resting front-hand position (next to the hip), in right-facing coords.
-	# This matches where the composed Kenney arm/hand actually hangs.
-	var hand := Vector2(W * 0.5 + f * 4.6, H * 0.62 + bob - arm_sway)
-
-	# Ranged: aim the whole sprite at the cursor (rotation alone, no mirroring).
-	if d.get("ranged", false):
-		var dir := get_global_mouse_position() - (global_position + hand)
-		if absf(dir.x) > 0.5:
-			_facing = signi(int(signf(dir.x)))
-			hand = Vector2(W * 0.5 + float(_facing) * 4.6, H * 0.5 + bob)
-		_held.position = hand
-		_held.scale = Vector2(0.4, 0.4)
-		_held.rotation = dir.angle() + PI * 0.5
+	var ranged: bool = d.get("ranged", false)
+	var direction := aim_position() - _sprite.global_position
+	if ranged and absf(direction.x) > 1.0 and not Events.is_modal_open():
+		_facing = 1 if direction.x > 0.0 else -1
+		_sprite.flip_h = _facing < 0
+	var sign_x := float(_facing)
+	var grip := HERO_RONIN.grip(_sprite.animation, _sprite.frame)
+	_held.position = _sprite.position + grip * Vector2(sign_x, 1)
+	_held.modulate = _sprite.modulate
+	if ranged:
+		_held.offset = Vector2(-9, -25)
+		_held.scale = Vector2(0.53, 0.53)
+		_held.rotation = direction.angle() + 0.90
 		return
 
-	# Melee/tools: compute the pose in right-facing terms, then mirror with
-	# scale.x — flipping the x scale mirrors BOTH the texture and the rotation
-	# cleanly, so pickaxe/axe heads face the correct way when walking left.
-	var is_tool: bool = d.get("tool_kind", "") != "" or d.get("type", "") == Items.TYPE_WEAPON
-	var ang_r: float
-	if is_tool and _attack_t > 0.0:
-		var prog := _swing_phase
-		prog = prog * prog * (3.0 - 2.0 * prog)      # smoothstep → smoother arc
-		ang_r = lerpf(-1.35, 1.1, prog)              # over-the-shoulder → forward chop
-		# Glue the grip to HeroRonin's ACTUAL hand as it moves through wind-up →
-		# strike → chop (positions in right-facing sprite space; mirrored by facing).
-		# This stops the weapon floating detached from the arm.
-		var p_wind := Vector2(8.0, 6.0)
-		var p_strike := Vector2(14.0, 12.0)
-		var p_chop := Vector2(15.0, 21.0)
-		var hp: Vector2 = p_wind.lerp(p_strike, prog / 0.5) if prog < 0.5 else p_strike.lerp(p_chop, (prog - 0.5) / 0.5)
-		hand = Vector2(W * 0.5 + f * (hp.x - W * 0.5), hp.y + bob)
-	elif is_tool:
-		ang_r = 0.5                                  # relaxed ready pose, tip up
-	else:
-		ang_r = 0.25                                 # blocks/consumables held up
-	_held.position = hand
-	_held.scale = Vector2(0.4 * f, 0.4)
-	_held.rotation = ang_r
+	var kind: String = d.get("tool_kind", "")
+	var tool: bool = not kind.is_empty() or d.get("type", "") == Items.TYPE_WEAPON
+	var angle := 0.80 if tool else 0.22
+	var tilt := 0.0
+	_held.offset = Vector2(-16, -27) if tool else Vector2(-13, -21)
+	if kind == "pickaxe":
+		_held.offset = Vector2(-13, -25)
+		tilt = 0.39
+	elif kind == "axe":
+		_held.offset = Vector2(-15, -26)
+		tilt = 0.18
+	if tool and _sprite.animation in [&"attack", &"moving_attack"]:
+		var p := _swing_phase
+		angle = lerpf(-1.28, 1.94, smoothstep(0.17, 0.61, p))
+		angle = lerpf(angle, 0.80, smoothstep(0.72, 1.0, p))
+	elif tool and _sprite.animation == &"walk":
+		# Keep the tool clear of the face as the character swings the arm.
+		angle += 0.46 * cos(_stride * TAU)
+	var size := 0.55 if tool else 0.38
+	_held.scale = Vector2(size * sign_x, size)
+	_held.rotation = (angle - tilt) * sign_x
 
 
-func blink_held() -> bool:
-	return _invuln > 0.0 and int(_invuln * 15.0) % 2 == 0
+# Dash echoes share the current sprite textures; no particle nodes, generated
+# textures or timers are allocated per frame. Their positions are in world space.
+func _record_echo() -> void:
+	var pos := _sprite.global_position
+	if not _echoes.is_empty() and pos.distance_squared_to(_echoes.back().pos) < 100.0:
+		return
+	_echoes.append({
+		"pos": pos, "time": _anim_t, "facing": _facing,
+		"tex": _sprite.sprite_frames.get_frame_texture(_sprite.animation, _sprite.frame)
+	})
+
+
+func _draw_motion() -> void:
+	for echo in _echoes:
+		var opacity: float = clampf(1.0 - (_anim_t - float(echo.time)) / ECHO_DURATION, 0.0, 1.0)
+		var pos: Vector2 = echo.pos - global_position
+		draw_set_transform(pos, 0.0, Vector2(float(echo.facing), 1.0))
+		draw_texture(echo.tex, Vector2(-HERO_RONIN.W, -HERO_RONIN.H) * 0.5,
+			Color(0.36, 1.65, 1.96, 0.38 * opacity))
+		draw_rect(Rect2(-17, -2, 10.0 * opacity, 1), Color(0.51, 1.51, 1.6, 0.54 * opacity))
+		draw_rect(Rect2(-9, 7, 5.0 * opacity, 1), Color(1.7, 1.2, 0.65, 0.48 * opacity))
+	if not _echoes.is_empty():
+		draw_set_transform(Vector2.ZERO)
+	if _splash_t > 0.0:
+		var t := 1.0 - _splash_t / SPLASH_DURATION
+		var water := _splash_origin - global_position
+		for side in [-1.0, 1.0]:
+			for i in range(4):
+				var displace := Vector2(side * (3.0 + (10.0 + 5.0*i)*t), (60.0*t - 29.0 - 9.0*i)*t)
+				draw_rect(Rect2((water + displace).round(), Vector2(2, 2)), Color(0.65, 0.95, 1.0, 1.0-t))
+			draw_rect(Rect2(water.x + side * (5 + 19*t) - 4, water.y, 8, 1), Color(0.52, 0.86, 1.0, 0.75 * (1.0-t)))
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1133,7 +1254,15 @@ func _invoke_timers(delta: float) -> void:
 	_attack_cd   = max(0.0, _attack_cd - delta)
 	_knockback_t = max(0.0, _knockback_t - delta)
 	_dash_cd     = max(0.0, _dash_cd - delta)
-	_step_cooldown = max(0.0, _step_cooldown - delta)   # --- ADDED: step-assist hysteresis ---
+	_step_cooldown = maxf(0.0, _step_cooldown - delta)
+	_land_t = maxf(0.0, _land_t - delta)
+	_brake_t = maxf(0.0, _brake_t - delta)
+	_dash_t = maxf(0.0, _dash_t - delta)
+	_dash_buffer = maxf(0.0, _dash_buffer - delta)
+	_splash_t = maxf(0.0, _splash_t - delta)
+	_step_lift = move_toward(_step_lift, 0.0, delta * 160.0)
+	while not _echoes.is_empty() and _anim_t - float(_echoes.front().time) >= ECHO_DURATION:
+		_echoes.pop_front()
 
 
 func _handle_movement(delta: float) -> void:
@@ -1147,17 +1276,23 @@ func _handle_movement(delta: float) -> void:
 	var accel: float
 	if not is_on_floor():
 		accel = AIR_ACCEL
+	elif dir * velocity.x < 0.0:
+		accel = GROUND_DECEL * 1.3
+		if absf(velocity.x) > WALK_SPEED * 0.75:
+			_brake_t = 0.07
 	elif dir != 0.0:
 		accel = GROUND_ACCEL
 	else:
 		accel = GROUND_DECEL
 	velocity.x = move_toward(velocity.x, target, accel * delta)
 	if dir != 0.0:
-		_facing = signi(int(dir))
+		_facing = 1 if dir > 0.0 else -1
 
 
 func apply_knockback(v: Vector2) -> void:
 	velocity = v
+	_dash_t = 0.0
+	_dash_buffer = 0.0
 	_knockback_t = 0.18
 	# Drop any pending jump so a buffered/coyote jump doesn't fire mid-knockback
 	# (a "phantom" hop after being shoved).
@@ -1170,10 +1305,18 @@ func _handle_jump(delta: float) -> void:
 	# landing still triggers on touchdown (forgiving, less "ate my input").
 	if Input.is_action_just_pressed("jump"):
 		_jump_buffer = JUMP_BUFFER_TIME
+		_short_hop = false
 	else:
 		_jump_buffer = maxf(0.0, _jump_buffer - delta)
+		# A tap released just before touching down must still be a short hop.
+		if _jump_buffer > 0.0 and Input.is_action_just_released("jump"):
+			_short_hop = true
 	if _jump_buffer > 0.0 and _coyote_timer > 0.0:
 		velocity.y = jump_impulse()
+		if _short_hop and not Input.is_action_just_released("jump"):
+			velocity.y *= 0.45
+		_land_t = 0.0
+		_step_lift = 0.0
 		_coyote_timer = 0.0
 		_jump_buffer = 0.0
 		Events.player_jumped.emit()
@@ -1191,9 +1334,15 @@ func jump_impulse() -> float:
 
 func _handle_dash() -> void:
 	if Events.is_modal_open():
+		_dash_buffer = 0.0
 		return
-	if not Input.is_action_just_pressed("dash") or _dash_cd > 0.0:
+	if Input.is_action_just_pressed("dash"):
+		_dash_buffer = DASH_BUFFER
+	if _dash_buffer <= 0.0 or _dash_cd > 0.0:
 		return
+	_dash_buffer = 0.0
+	_dash_t = DASH_TIME
+	_land_t = 0.0
 	_dash_cd = DASH_CD
 	_invuln = maxf(_invuln, DASH_TIME)   # brief i-frames to dodge through attacks
 	_knockback_t = DASH_TIME             # preserve the dash velocity this window
@@ -1223,13 +1372,15 @@ func _step_assist() -> void:
 	var dir := Input.get_axis("move_left", "move_right")
 	if dir == 0.0:
 		return
-	var side := signi(int(dir))
+	var side := 1 if dir > 0.0 else -1
 	if signi(int(round(get_wall_normal().x))) == side:
 		return   # the wall is on the far side / not what we're pressing into
 	var bs := float(Blocks.BLOCK_SIZE)
 	# Column just past the body's leading edge; floor row directly beneath the feet.
 	var ahead_col := floori((global_position.x + W * 0.5 + side * (W * 0.5 + 2.0)) / bs)
-	var floor_row := floori((global_position.y + H) / bs)
+	# CharacterBody2D stops a small safe_margin above the collision face.
+	# Sample just below the feet so a ledge is never mistaken for a wall.
+	var floor_row := floori((global_position.y + H + 0.5) / bs)
 	# Climbable step = solid one tile up, with two tiles of air above it for the body.
 	if not Blocks.is_solid(_chunk_manager.get_block(ahead_col, floor_row - 1)):
 		return
@@ -1248,9 +1399,15 @@ func _step_assist() -> void:
 	var lift := clampf((global_position.y + H) - step_top, 0.0, bs)
 	if lift <= 0.5:
 		return   # already level with the step — nothing to climb (avoids a 0-lift toggle)
-	global_position.y -= lift
+	# A body placed exactly at the upper corner can be classified as
+	# grounded yet unable to move horizontally by the slide solver. Give
+	# it one safe margin of clearance and put the toe on the checked tile.
+	global_position.y = step_top - H - safe_margin
+	global_position.x += float(side) * (safe_margin + 0.35)
+	# Ease just the drawing up the step. Collision is resolved immediately.
+	_step_lift = minf(lift * 0.48, 8.0)
 	velocity.y = 0.0
-	_step_cooldown = 0.10   # ~6 physics frames: long enough to settle, short enough to feel instant
+	_step_cooldown = 0.075
 	# The wall hit just zeroed horizontal speed; restore forward momentum so climbing
 	# a staircase flows continuously instead of stuttering (re-accelerating) per step.
 	velocity.x = float(side) * maxf(absf(velocity.x), WALK_SPEED * 0.6)
@@ -1291,7 +1448,10 @@ func _handle_mining(delta: float) -> void:
 			if Blocks.is_breakable(bid):
 				var speed := _mining_speed_for(bid) * _mine_mult()
 				if speed > 0.0:
-					_attack_t = 0.3   # drive mining animation
+					var aim_x := aim_position().x - global_position.x - W * 0.5
+					if absf(aim_x) > 2.0:
+						_facing = 1 if aim_x > 0.0 else -1
+					_attack_t = SWING_DUR
 					var time_per_block := float(Blocks.get_hardness(bid)) / (speed * 5.0)
 					_mine_timer += delta
 					_emit_mining(target, clampf(_mine_timer / time_per_block, 0.0, 1.0))
@@ -1312,8 +1472,12 @@ func _handle_mining(delta: float) -> void:
 
 func _emit_mining(target: Vector2i, frac: float) -> void:
 	# Only emit on meaningful change to avoid spamming the bus every frame.
-	if absf(frac - _mine_emit) < 0.02:
-		return
+	if target == _emitted_target:
+		if frac == _mine_emit:
+			return
+		if frac > 0.0 and frac < 1.0 and absf(frac - _mine_emit) < 0.02:
+			return
+	_emitted_target = target
 	_mine_emit = frac
 	Events.mining_progress.emit(target, frac)
 
@@ -1371,7 +1535,10 @@ func _try_attack() -> void:
 			return
 
 	_attack_cd = float(d.get("attack_speed", 0.4))
-	_attack_t = 0.3   # drive attack animation
+	_attack_t = SWING_DUR
+	var aim_x := aim_position().x - global_position.x - W * 0.5
+	if absf(aim_x) > 2.0:
+		_facing = 1 if aim_x > 0.0 else -1
 	Events.player_attack.emit()
 
 	var base_dmg := int(d.get("damage", 10)) + _level_damage_bonus()
@@ -1433,7 +1600,7 @@ func _has_clear_los(from: Vector2, to: Vector2) -> bool:
 
 func _fire_projectile(d: Dictionary, dmg: int, crit: bool, ammo_def: Dictionary = {}) -> void:
 	var origin := global_position + Vector2(W * 0.5, H * 0.4)
-	var dir := get_global_mouse_position() - origin
+	var dir := aim_position() - origin
 	if dir.length() < 1.0:
 		dir = Vector2(_facing, 0)
 	dir = dir.normalized()
@@ -1651,8 +1818,16 @@ func _do_place(target: Vector2i) -> void:
 
 # ── Helpers ─────────────────────────────────────────────────────────────────
 
+var replay_pointer := Vector2.INF
+
+func aim_position() -> Vector2:
+	if OS.has_feature("editor") and replay_pointer.is_finite():
+		return get_canvas_transform().affine_inverse()*replay_pointer
+	return get_global_mouse_position()
+
+
 func _mouse_block() -> Vector2i:
-	var p := get_global_mouse_position()
+	var p := aim_position()
 	return Vector2i(floori(p.x / Blocks.BLOCK_SIZE), floori(p.y / Blocks.BLOCK_SIZE))
 
 
@@ -1739,6 +1914,21 @@ func respawn(spawn_pos: Vector2) -> void:
 	_knockback_t = 0.0
 	_jump_buffer = 0.0
 	_coyote_timer = 0.0
+	_dash_t = 0.0
+	_dash_cd = 0.0
+	_dash_buffer = 0.0
+	_step_cooldown = 0.0
+	_step_lift = 0.0
+	_land_t = 0.0
+	_brake_t = 0.0
+	_attack_t = 0.0
+	_attack_cd = 0.0
+	_swing_phase = 0.0
+	_splash_t = 0.0
+	_echoes.clear()
+	_swimming = false
+	_climbing = false
+	_was_on_floor = true
 	global_position = spawn_pos
 	Events.player_hp_changed.emit(hp, effective_max_hp())
 	Events.oxygen_changed.emit(oxygen, MAX_OXYGEN)
@@ -1754,6 +1944,7 @@ func _die() -> void:
 
 func _draw() -> void:
 	if _use_sprite:
+		_draw_motion()
 		_draw_hp_bar()
 		return
 
@@ -1811,8 +2002,10 @@ func _draw_hp_bar() -> void:
 	var max_hp := effective_max_hp()
 	if hp < max_hp:
 		var ratio := float(hp) / float(max_hp)
-		draw_rect(Rect2(0, -8, float(W), 2.5), Color(0.3, 0.0, 0.0))
-		draw_rect(Rect2(0, -8, float(W) * ratio, 2.5), Color(0.2, 0.95, 0.3))
+		var y := _sprite.position.y - SPRITE_H * 0.5 - 5 if _use_sprite else -8.0
+		draw_rect(Rect2(-3, y-1, W+6, 4), Color("#15182a"))
+		draw_rect(Rect2(-2, y, W+4, 2), Color("#673142"))
+		draw_rect(Rect2(-2, y, ceilf(float(W+4)*ratio), 2), Color("#76ecc2") if ratio > 0.25 else Color("#ff7859"))
 
 
 func _draw_held_tool(hand: Vector2, f: float) -> void:

@@ -11,15 +11,12 @@ const HOLD      := 3.8            # seconds fully visible (slower, lets dialogue
 const FADE      := 0.7           # seconds to fade out
 const RISE      := 26.0          # bubble bottom sits this far above the NPC origin
 const TAIL_DROP := 10.0          # how far the tail dips toward the mouth
-const FONT_SIZE := 13
+const FONT_SIZE := 15
 
-# Muted kraft-paper tone (NOT near-white): the world's WorldEnvironment has
-# glow_bloom on, which makes any bright fill blow out into a white glare blob. A
-# mid-tone parchment stays clearly below that, so the balloon reads as paper, not a
-# light source. Dark ink + outline keep it legible.
-const BG      := Color("#b9a87f")   # parchment (~0.66 luma — below bloom glare)
-const OUTLINE := Color("#241a10")   # dark ink border
-const INK     := Color("#221a10")   # text
+# World-space speech remains unlit and high contrast under coloured lamps.
+const BG      := Color("#0b2235")
+const OUTLINE := Color("#4e9199")
+const INK     := Color("#ffefd1")
 
 var _text : String = ""
 var _t    : float  = 0.0            # time left (hold + fade)
@@ -30,7 +27,7 @@ func _ready() -> void:
 	z_index = 90                     # ABOVE the DarknessOverlay (z80) so dialogue stays
 	z_as_relative = false            # readable underground/at night, not buried in black
 	# UNSHADED so the dynamic 2D lights (torches, windows, the player's carry-light)
-	# can NOT additively push the parchment fill past the bloom threshold (1.0) and
+	# can NOT additively push the fill past the bloom threshold (1.0) and
 	# blow the balloon out into a glowing white blob inside a lit house. The bubble
 	# always renders at its authored tone, well below glare — no matter the lighting.
 	var mat := CanvasItemMaterial.new()

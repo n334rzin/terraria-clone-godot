@@ -19,13 +19,14 @@ const H     := 64            # region height in tiles
 const RAMP  := 7.0           # tiles below a column's surface to reach full dark
 const MAX_DARK := 0.97       # all-but-black unlit underground → torches are REQUIRED to see
 const UNDERWORLD_DARK := 0.55  # the molten hell layer stays dimly self-lit, not a black void
-const PLAYER_R := 4.0        # the carry-glow reveal radius (tiles) — just a small safety bubble
+const PLAYER_R := 6.0        # shorter reach than a torch, without a blind spot below the feet
 const RECOMPUTE_DT := 0.08
 
 var _player
 var _generator
 var _chunk_manager
 
+var _mask : ShaderMaterial
 var _img : Image
 var _tex : ImageTexture
 var _origin : Vector2i = Vector2i(0, 0)   # region top-left, in tiles
@@ -46,9 +47,24 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR   # soft darkness gradients
 	# UNSHADED: the world's additive torch/carry Light2D must NOT brighten this dark
 	# quad — reveal is done in the computed texture, not by the lights.
-	var mat := CanvasItemMaterial.new()
-	mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
-	material = mat
+	# Static light sources use a cached mask. The moving carry light is a
+	# sub-tile radial falloff, so each step glides instead of popping 16 px.
+	var shader := Shader.new()
+	shader.code = """
+shader_type canvas_item;
+render_mode unshaded;
+uniform vec2 player_tile;
+uniform float radius;
+void fragment() {
+	vec2 tile = UV / TEXTURE_PIXEL_SIZE;
+	float fade = smoothstep(0.11, 1.0, distance(tile, player_tile) / radius);
+	COLOR = vec4(0.0, 0.0, 0.0, texture(TEXTURE, UV).a * fade);
+}
+"""
+	_mask = ShaderMaterial.new()
+	_mask.shader = shader
+	_mask.set_shader_parameter("radius", PLAYER_R)
+	material = _mask
 	_img = Image.create(W, H, false, Image.FORMAT_RGBA8)
 	_tex = ImageTexture.create_from_image(_img)
 	if Events.block_placed.is_connected(_on_block_changed) == false:
@@ -67,13 +83,15 @@ func _process(dt: float) -> void:
 	var ptile := Vector2i(
 		floori(_player.global_position.x / TILE),
 		floori(_player.global_position.y / TILE))
-	if _t > 0.0 and ptile == _last_tile and not _dirty:
-		return
-	_t = RECOMPUTE_DT
-	_last_tile = ptile
-	_dirty = false
-	_recompute(ptile)
-	queue_redraw()
+	# Keep a safe margin during teleports. Ordinary movement does not
+	# require rebaking thousands of tiles on every single step.
+	if _dirty or _t <= 0.0 or ptile.distance_squared_to(_last_tile) > 64:
+		_t = RECOMPUTE_DT
+		_last_tile = ptile
+		_dirty = false
+		_recompute(ptile)
+		queue_redraw()
+	_mask.set_shader_parameter("player_tile", _player.global_position / TILE - Vector2(_origin))
 
 
 func _recompute(ptile: Vector2i) -> void:
@@ -100,9 +118,7 @@ func _recompute(ptile: Vector2i) -> void:
 				a = clampf(float(d) / RAMP, 0.0, 1.0) * maxd
 			_img.set_pixel(cx, cy, Color(0, 0, 0, a))
 
-	# 2) Carve light: the player's carry-glow always reveals a pocket...
-	_carve(ptile, PLAYER_R)
-	# ...plus every emissive block in the region (torches, furnace, lava, crystals).
+	# 2) Carve the light from each emissive block (torches, furnace, lava, crystals).
 	for cy in range(H):
 		var by := _origin.y + cy
 		for cx in range(W):

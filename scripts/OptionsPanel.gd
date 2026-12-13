@@ -1,196 +1,87 @@
-## OptionsPanel.gd
-## Reusable settings overlay (audio volumes + fullscreen). Instanced by the main
-## menu and the pause menu. Reads/writes the Settings autoload live.
-
 class_name OptionsPanel
 extends CanvasLayer
 
 signal closed
-
+const UI := preload("res://scripts/FrontUI.gd")
 
 func _ready() -> void:
-	layer = 25
-	process_mode = Node.PROCESS_MODE_ALWAYS   # responsive even while paused
-	_build()
-
-
-func _build() -> void:
-	var dim := ColorRect.new()
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0, 0, 0, 0.78)
-	add_child(dim)
-
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
-
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(380, 0)
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.07, 0.09, 0.15, 0.99)
-	st.set_corner_radius_all(14)
-	st.set_border_width_all(2)
-	st.border_color = Color(0.4, 0.6, 1.0, 0.5)
-	st.set_content_margin_all(20)
-	panel.add_theme_stylebox_override("panel", st)
-	center.add_child(panel)
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 14)
-	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_child(vb)
-
-	var title := Label.new()
-	title.text = "OPÇÕES"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 24)
-	title.add_theme_color_override("font_color", Color("#ffe566"))
-	vb.add_child(title)
-
-	_add_slider(vb, "Volume Mestre", Settings.master_vol, Settings.set_master)
-	_add_slider(vb, "Música",        Settings.music_vol,  Settings.set_music)
-	_add_slider(vb, "Efeitos",       Settings.sfx_vol,    Settings.set_sfx)
-
-	var fs := CheckButton.new()
-	fs.text = "Tela cheia"
-	fs.button_pressed = Settings.fullscreen
-	fs.toggled.connect(func(on): Settings.set_fullscreen(on))
-	vb.add_child(fs)
-
-	_add_quality_selector(vb)
-	_add_daylength_selector(vb)
-	_add_difficulty_selector(vb)
-
-	var back := Button.new()
-	back.text = "VOLTAR"
-	back.custom_minimum_size = Vector2(220, 44)
-	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	back.add_theme_font_size_override("font_size", 17)
-	var nrm := StyleBoxFlat.new()
-	nrm.bg_color = Color(0.10, 0.12, 0.20, 0.90)
-	nrm.set_corner_radius_all(6)
-	nrm.set_border_width_all(1)
-	nrm.border_color = Color(0.4, 0.6, 1.0, 0.4)
-	var hov := nrm.duplicate() as StyleBoxFlat
-	hov.bg_color = Color(0.18, 0.26, 0.46, 0.97)
-	hov.set_border_width_all(2)
-	hov.border_color = Color("#88bbff")
-	back.add_theme_stylebox_override("normal", nrm)
-	back.add_theme_stylebox_override("hover", hov)
-	back.add_theme_stylebox_override("pressed", hov)
-	back.add_theme_stylebox_override("focus", hov)
-	back.pressed.connect(func(): closed.emit(); queue_free())
+	layer = 32
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	var vb := UI.centered(self,610,10)
+	vb.add_child(UI.label("Opções",38,UI.TEXT,true))
+	vb.add_child(UI.label("SOM",20,UI.ICE))
+	_slider(vb,"Volume geral",Settings.master_vol,Settings.set_master)
+	_slider(vb,"Música",Settings.music_vol,Settings.set_music)
+	_slider(vb,"Efeitos",Settings.sfx_vol,Settings.set_sfx)
+	vb.add_child(UI.label("IMAGEM E CÂMERA",20,UI.ICE))
+	_choices(vb,"Qualidade",["Baixa","Média","Alta","Extrema"],Settings.QUALITY_TIERS.find(Settings.graphics_quality),func(k): Settings.set_graphics_quality(Settings.QUALITY_TIERS[k]))
+	_choices(vb,"Tela",["Janela","Tela cheia"],int(Settings.fullscreen),func(k): Settings.set_fullscreen(k==1))
+	_slider(vb,"Zoom",Settings.camera_zoom,Settings.set_zoom,1.4,2.4)
+	_slider(vb,"Tremor de câmera",Settings.shake_amount,Settings.set_shake)
+	vb.add_child(UI.label("EXPEDIÇÃO",20,UI.ICE))
+	_choices(vb,"Duração do dia",["Normal","Longo","Muito longo"],[1.0,1.5,2.0].find(Settings.day_length_mult),func(k): Settings.set_day_length_mult([1.0,1.5,2.0][k]))
+	_choices(vb,"Dificuldade",["Tranquila","Normal","Difícil"],Settings.difficulty,Settings.set_difficulty)
+	var back := UI.button("Voltar",_close)
 	vb.add_child(back)
+	back.grab_focus()
 
+func _close() -> void:
+	if not is_queued_for_deletion():
+		closed.emit()
+		queue_free()
 
-## Graphics-quality picker: four mutually-exclusive buttons (ButtonGroup), reflecting
-## and setting Settings.graphics_quality live.
-func _add_quality_selector(parent: VBoxContainer) -> void:
-	var row := VBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
-	var lbl := Label.new()
-	lbl.text = "Qualidade gráfica"
-	lbl.add_theme_font_size_override("font_size", 14)
-	lbl.add_theme_color_override("font_color", Color("#cfe0f0"))
-	row.add_child(lbl)
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		_close()
 
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 6)
-	row.add_child(hb)
-
-	var labels := { "low": "Baixo", "medium": "Médio", "high": "Alto", "extreme": "Extremo" }
-	var bg := ButtonGroup.new()
-	for tier in Settings.QUALITY_TIERS:
-		var b := Button.new()
-		b.text = str(labels.get(tier, tier))
-		b.toggle_mode = true
-		b.button_group = bg
-		b.button_pressed = (Settings.graphics_quality == tier)
-		b.custom_minimum_size = Vector2(74, 32)
-		b.pressed.connect(Settings.set_graphics_quality.bind(tier))
-		hb.add_child(b)
+func _line(parent: Control, text: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",8)
+	var l := UI.label(text,23,UI.PALE)
+	l.custom_minimum_size.x = 188
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	parent.add_child(row)
+	row.add_child(l)
+	return row
 
+func _slider(parent: Control, caption: String, value: float, change: Callable, lo:=0.0, hi:=1.0) -> void:
+	var row := _line(parent,caption)
+	var slide := HSlider.new()
+	slide.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slide.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slide.min_value = lo
+	slide.max_value = hi
+	slide.step = 0.05
+	slide.value = value
+	slide.add_theme_stylebox_override("slider",UI.box(Color("#2b4657"),Color.TRANSPARENT,3,0))
+	slide.add_theme_stylebox_override("grabber_area",UI.box(UI.ICE,Color.TRANSPARENT,3,0))
+	slide.add_theme_stylebox_override("grabber_area_highlight",UI.box(UI.SUN,Color.TRANSPARENT,3,0))
+	row.add_child(slide)
+	var meter := UI.label("%d%%"%roundi(value*100),22,UI.TEXT)
+	meter.custom_minimum_size.x = 56
+	meter.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(meter)
+	slide.value_changed.connect(func(v):
+		meter.text = "%d%%"%roundi(v*100)
+		change.call(v))
 
-## Day-length picker: three mutually-exclusive buttons setting Settings.day_length_mult
-## (Normal / Longo / Muito longo → 1×/1.5×/2× the day-night cycle).
-func _add_daylength_selector(parent: VBoxContainer) -> void:
-	var row := VBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
-	var lbl := Label.new()
-	lbl.text = "Duração do dia"
-	lbl.add_theme_font_size_override("font_size", 14)
-	lbl.add_theme_color_override("font_color", Color("#cfe0f0"))
-	row.add_child(lbl)
+func _choices(parent: Control, caption: String, choices: Array, active: int, change: Callable) -> void:
+	var row := _line(parent,caption)
+	var group := ButtonGroup.new()
+	for idx in range(choices.size()):
+		var opt := UI.button(choices[idx],change.bind(idx),Vector2(85,34))
+		_style_toggle(opt)
+		opt.toggle_mode = true
+		opt.button_group = group
+		opt.set_pressed_no_signal(idx==active)
+		opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(opt)
 
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 6)
-	row.add_child(hb)
-
-	var opts := [["Normal", 1.0], ["Longo", 1.5], ["Muito longo", 2.0]]
-	var bg := ButtonGroup.new()
-	for opt: Array in opts:
-		var b := Button.new()
-		b.text = str(opt[0])
-		b.toggle_mode = true
-		b.button_group = bg
-		b.button_pressed = is_equal_approx(Settings.day_length_mult, float(opt[1]))
-		b.custom_minimum_size = Vector2(96, 32)
-		b.pressed.connect(Settings.set_day_length_mult.bind(float(opt[1])))
-		hb.add_child(b)
-	parent.add_child(row)
-
-
-## Difficulty picker: three mutually-exclusive buttons setting Settings.difficulty
-## via set_difficulty (Tranquilo / Normal / Difícil → 0/1/2). Player damage taken and
-## enemy spawn rate scale with this. Mirrors _add_daylength_selector's style.
-func _add_difficulty_selector(parent: VBoxContainer) -> void:
-	var row := VBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
-	var lbl := Label.new()
-	lbl.text = "Dificuldade"
-	lbl.add_theme_font_size_override("font_size", 14)
-	lbl.add_theme_color_override("font_color", Color("#cfe0f0"))
-	row.add_child(lbl)
-
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 6)
-	row.add_child(hb)
-
-	var opts := [["Tranquilo", 0], ["Normal", 1], ["Difícil", 2]]
-	var bg := ButtonGroup.new()
-	for opt: Array in opts:
-		var lvl: int = int(opt[1])
-		var b := Button.new()
-		b.text = str(opt[0])
-		b.toggle_mode = true
-		b.button_group = bg
-		b.button_pressed = (Settings.difficulty == lvl)
-		b.custom_minimum_size = Vector2(96, 32)
-		b.pressed.connect(Settings.set_difficulty.bind(lvl))
-		hb.add_child(b)
-	parent.add_child(row)
-
-
-func _add_slider(parent: VBoxContainer, label_text: String, value: float, setter: Callable) -> void:
-	var row := VBoxContainer.new()
-	row.add_theme_constant_override("separation", 2)
-	var lbl := Label.new()
-	lbl.add_theme_font_size_override("font_size", 14)
-	lbl.add_theme_color_override("font_color", Color("#cfe0f0"))
-	row.add_child(lbl)
-
-	var slider := HSlider.new()
-	slider.min_value = 0.0
-	slider.max_value = 1.0
-	slider.step = 0.05
-	slider.value = value
-	slider.custom_minimum_size = Vector2(320, 18)
-	row.add_child(slider)
-
-	var refresh := func(v): lbl.text = "%s   %d%%" % [label_text, int(round(v * 100.0))]
-	refresh.call(value)
-	slider.value_changed.connect(func(v):
-		setter.call(v)
-		refresh.call(v))
-	parent.add_child(row)
+func _style_toggle(opt: Button) -> void:
+	opt.add_theme_font_size_override("font_size",21)
+	opt.add_theme_color_override("font_focus_color",UI.INK)
+	opt.focus_entered.connect(func():
+		opt.add_theme_color_override("font_focus_color",UI.INK if opt.button_pressed else UI.TEXT))
+	opt.toggled.connect(func(on):
+		opt.add_theme_color_override("font_focus_color",UI.INK if on else UI.TEXT))

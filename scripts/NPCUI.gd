@@ -72,11 +72,17 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("interact"):
+	if _root.visible and event.is_action_pressed("ui_cancel"):
+		_close()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("interact") and (_root.visible or not Events.is_modal_open()):
 		if _root.visible:
 			_close()
+			get_viewport().set_input_as_handled()
 		else:
 			_open_nearest()
+			if _root.visible:
+				get_viewport().set_input_as_handled()
 
 
 func _open_nearest() -> void:

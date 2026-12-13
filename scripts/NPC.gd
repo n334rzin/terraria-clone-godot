@@ -818,7 +818,20 @@ class NPCManager extends Node2D:
 	## After a short beat (the player gets to see the empty ground + meet the Guide), the
 	## Guide announces it and raises its own cabin in view.
 	func _delayed_guide_build(plot: int) -> void:
-		await get_tree().create_timer(GUIDE_BUILD_DELAY).timeout
+		_after_build_delay(GUIDE_BUILD_DELAY,_raise_guide_home.bind(plot))
+
+	# Construction belongs to this village. Pausing freezes the work and leaving
+	# the world also frees pending timers, including their callbacks.
+	func _after_build_delay(delay: float, action: Callable) -> void:
+		var timer := Timer.new()
+		timer.one_shot = true
+		timer.process_mode = Node.PROCESS_MODE_PAUSABLE
+		add_child(timer)
+		timer.timeout.connect(action)
+		timer.timeout.connect(timer.queue_free)
+		timer.start(delay)
+
+	func _raise_guide_home(plot: int) -> void:
 		if chunk_manager == null or not is_inside_tree():
 			return
 		if is_instance_valid(_guide):
@@ -1128,7 +1141,9 @@ class NPCManager extends Node2D:
 		for d in layout["doors"]:
 			_doors[d] = false
 		_build_puff(cx)
-		await get_tree().create_timer(0.6).timeout
+		_after_build_delay(0.6,_finish_house.bind(cx,layout))
+
+	func _finish_house(cx: int, layout: Dictionary) -> void:
 		if chunk_manager == null or not is_inside_tree():
 			return
 		# Stage B — the trimmings: windows, roof, furniture, and a lamppost out front.

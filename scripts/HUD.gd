@@ -1,766 +1,641 @@
-## HUD.gd
-## In-game heads-up display: HP / mana / XP bars, item hotbar (real icons +
-## counts), depth indicator, FPS, buff/cooldown chips, boss bar and transient
-## toast messages. Driven by the Inventory + Events bus.
-## Polished pass: styled gradient bars, framed stat panel, animated bar fills,
-## clearer selected-slot highlight, and a low-health screen vignette/pulse.
-
+## Event-driven, screen-space cockpit. Each panel has its own draw list so that
+## changing one counter never rebuilds the hotbar or all the other controls.
 class_name HUD
 extends CanvasLayer
 
+const Ink := preload("res://scripts/HudInk.gd")
 const SLOT_COUNT := Inventory.HOTBAR_SIZE
-const SLOT_SIZE  := 46
-const SLOT_GAP   := 4
-const BAR_WIDTH  := 208
+const SLOT_SIZE := 50
+const SLOT_GAP := 4
+const BELT_WIDTH := SLOT_COUNT * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP + 16
+const UNIT := 310
+const EDGE := 18
+const NOTICE_MAX := 538
+const MAX_PENDING := 6
 
-const FONT_PATH := "res://assets/fonts/VT323-Regular.ttf"
-
-# Palette
-const C_HP_HI   := Color("#ff5a5a")
-const C_HP_LO   := Color("#a01818")
-const C_MANA_HI := Color("#5aa6ff")
-const C_MANA_LO := Color("#2452b8")
-const C_XP_HI   := Color("#ffe566")
-const C_XP_LO   := Color("#c79a18")
-# --- ADDED: survival --- hunger = warm orange/brown, thirst = blue.
-const C_FOOD_HI := Color("#ffae52")
-const C_FOOD_LO := Color("#9a531a")
-const C_WATER_HI := Color("#52b4ff")
-const C_WATER_LO := Color("#1f5aa8")
-const C_PANEL   := Color(0.05, 0.07, 0.11, 0.72)
-const C_GOLD    := Color("#ffe566")
-# Core-9 cyan accent — the signature color threaded through the whole HUD.
-const C_ACCENT  := Color("#7fe0ff")
-
-# PT-BR names for the active-buff chips (hover tooltip), so the colored timers
-# aren't mystery icons. Keyed by Buffs.DEFS id; unknown ids fall back gracefully.
 const BUFF_NAMES := {
-	"regen":          "Regeneração",
-	"alchemy_regen":  "Regeneração (alquimia)",
-	"burn":           "Queimadura",
-	"slow":           "Lentidão",
-	"alchemy_swift":  "Agilidade",
-	"alchemy_shield": "Escudo alquímico",
-	"mine_haste":     "Mineração acelerada",
-	"archery":        "Arquearia",
-	"magic_power":    "Poder mágico",
-	"ironskin":       "Pele de ferro",
-	"lifeforce":      "Força vital",
-	"cozy_fire":      "Fogueira aconchegante",
+	"regen": "Regeneração", "alchemy_regen": "Regeneração (alquimia)",
+	"burn": "Queimadura", "slow": "Lentidão", "alchemy_swift": "Agilidade",
+	"alchemy_shield": "Escudo alquímico", "mine_haste": "Mineração acelerada",
+	"archery": "Arquearia", "magic_power": "Poder mágico", "ironskin": "Pele de ferro",
+	"lifeforce": "Força vital", "cozy_fire": "Fogueira aconchegante",
+}
+const BUFF_ICONS := {
+	"regen": "cross", "alchemy_regen": "cross", "burn": "flame", "slow": "slow",
+	"alchemy_swift": "fast", "alchemy_shield": "shield", "mine_haste": "pick",
+	"archery": "arrow", "magic_power": "spark", "ironskin": "shield",
+	"lifeforce": "heart", "cozy_fire": "flame",
 }
 
-var _font : Font = null
-
-var _inventory : Inventory
-
-var _hp_bar      : ProgressBar
-var _hp_label    : Label
-var _mana_bar    : ProgressBar   # --- ADDED: progression ---
-var _mana_label  : Label
-var _oxygen_bar  : ProgressBar   # breath underwater (hidden when full)
-# --- ADDED: survival --- hunger + thirst meters
-var _hunger_bar   : ProgressBar
-var _hunger_label : Label
-var _thirst_bar   : ProgressBar
-var _thirst_label : Label
-var _zone_label : Label
-var _depth_label : Label
-var _fps_label   : Label
-var _toast_panel : PanelContainer
-var _toast_label : Label
-var _toast_timer : float = 0.0
-# FIFO of pending toasts (each entry: [text:String, color:Color]) so a burst of
-# messages is shown one-at-a-time for its full readable duration instead of being
-# instantly overwritten. Capped so it can never back up forever.
-var _toast_queue : Array = []
-const _TOAST_QUEUE_MAX : int = 6
-var _buffs_box   : HBoxContainer
-var _quest_label : Label
-var _level_label : Label
-var _xp_bar      : ProgressBar
-var _boss_box    : VBoxContainer
-var _boss_bar    : ProgressBar
-var _boss_name   : Label
-
-var _hotbar       : HBoxContainer
-var _slot_panels  : Array = []   # Panel
-var _slot_icons   : Array = []   # TextureRect
-var _slot_counts  : Array = []   # Label
-var _item_name    : Label        # selected item name, shown above the hotbar (Terraria-style)
-
-# Low-health vignette (red pulse when critically wounded)
-var _low_vig      : TextureRect
-var _low_active   : bool = false
-var _low_t        : float = 0.0
-
-# Smoothed bar display values (tween toward the real value for juicy fills)
-var _hp_shown   : float = -1.0
-var _mana_shown : float = -1.0
+var _ink := Ink.new()
+var _inventory: Inventory
+var _vitals: Control
+var _track: Control
+var _belt: Control
+var _boss: Control
+var _notice: Control
+var _fps: Control
+var _buffs_box: Control
+var _scene: Control
+var _portrait: Texture2D
+var _low_vig: TextureRect
+var _hp := Vector2i(Player.MAX_HP, Player.MAX_HP)
+var _mana := Vector2i(Player.MAX_MANA_START, Player.MAX_MANA_START)
+var _oxygen := 1.0
+var _hunger := 1.0
+var _thirst := 1.0
+var _level := 1
+var _xp := Vector2i(0, 30)
+var _xp_display := 0.0
+var _mana_display := 1.0
+var _health_tail := 1.0
+var _hurt_flash := 0.0
+var _level_flash := 0.0
+var _dash_timer := 0.0
+var _selection_pop := 0.0
+var _critical_time := 0.0
+var _depth := 0
+var _minute := -1
+var _quest := {}
+var _quest_flash := 0.0
+var _boss_hp := Vector2i(1, 1)
+var _boss_tail := 1.0
+var _boss_name := ""
+var _boss_timer := 0.0
+var _toast_queue: Array = []
+var _toast_text := ""
+var _toast_color := Color.WHITE
+var _toast_timer := 0.0
+var _toast_age := 0.0
+var _fps_seconds := 0.0
+var _buff_values: Array = []
+var _buff_hover := -1
 
 
 func _ready() -> void:
 	layer = 10
-	if ResourceLoader.exists(FONT_PATH):
-		_font = load(FONT_PATH)
+	_scene = Control.new()
+	_scene.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scene.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	add_child(_scene)
+	_scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_low_vignette()
-	_build_stat_panel()
-	_build_hotbar()
-	_build_labels()
+	_vitals = _canvas("Vitals", _draw_vitals)
+	_track = _canvas("Navigator", _draw_track)
+	_belt = _canvas("QuickAccess", _draw_belt)
+	_buffs_box = _canvas("Modifiers", _draw_buffs)
+	_boss = _canvas("Boss", _draw_boss)
+	_boss.visible = false
+	_notice = _canvas("Notice", _draw_notice)
+	_notice.visible = false
+	_fps = _canvas("Performance", _draw_fps)
+	_fps.visible = false
+	_scene.resized.connect(_layout)
+	_layout()
 	_connect_events()
-	_refresh_hotbar()
+	_refresh_portrait()
+	# World spawns the player BEFORE the HUD and finishes applying a saved
+	# inventory later in the same tick. Sample both vitals after that transaction.
+	call_deferred("_sync_player")
+
+
+func _canvas(title: String, painter: Callable) -> Control:
+	var node := Control.new()
+	node.name = title
+	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scene.add_child(node)
+	node.draw.connect(painter)
+	return node
+
+
+func _layout() -> void:
+	var s := _scene.size.floor()
+	_vitals.position = Vector2(EDGE, EDGE)
+	_vitals.size = Vector2(UNIT, 158)
+	_track.position = Vector2(s.x - EDGE - UNIT, EDGE)
+	_track.size = Vector2(UNIT, 170)
+	_belt.position = Vector2(floorf((s.x - BELT_WIDTH) * 0.5), s.y - EDGE - 66)
+	_belt.size = Vector2(BELT_WIDTH, 66)
+	_buffs_box.size = Vector2(UNIT, 120)
+	_layout_buffs()
+	_boss.position = Vector2(floorf(s.x * 0.5) - 229, EDGE)
+	_boss.size = Vector2(458, 56)
+	_notice.position.x = floorf((s.x - _notice.size.x) * 0.5)
+	_fps.position = Vector2(EDGE, s.y - EDGE - 20)
+	_fps.size = Vector2(112, 20)
+
+
+func _layout_buffs() -> void:
+	_buffs_box.position = Vector2(EDGE, EDGE + (166 if _oxygen < 0.995 else 138))
 
 
 func set_inventory(inv: Inventory) -> void:
 	_inventory = inv
-	if is_inside_tree():
+	if is_node_ready():
 		_refresh_hotbar()
 
 
-# ── Style helpers ────────────────────────────────────────────────────────────
+func _sync_player() -> void:
+	var world := get_parent()
+	if world == null or not world.has_method("get_player"):
+		return
+	var player: Player = world.get_player()
+	if not is_instance_valid(player):
+		return
+	_on_hp_changed(player.hp, player.effective_max_hp())
+	_on_mana_changed(player.mana, player.effective_max_mana())
+	_on_oxygen_changed(player.oxygen, Player.MAX_OXYGEN)
+	_hurt_flash = 0.0
+	_health_tail = _ratio(_hp)
+	_mana_display = _ratio(_mana)
 
-## A rounded, vertically-shaded fill stylebox (gives bars a gel/gradient feel).
-## A bright top edge + darker bottom border reads as a glossy gradient sheen.
-func _bar_fill(hi: Color, lo: Color) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = hi
-	s.set_corner_radius_all(3)
-	# Faux gradient: bright top highlight, darker grounded bottom.
-	s.border_width_top    = 1
-	s.border_width_bottom = 3
-	s.border_color = lo
-	# A soft inner glow gives the fill a lit, energized feel.
-	s.shadow_color = Color(hi.r, hi.g, hi.b, 0.35)
-	s.shadow_size  = 2
-	return s
-
-
-func _bar_bg() -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = Color(0.02, 0.04, 0.06, 0.70)
-	s.set_corner_radius_all(3)
-	s.set_border_width_all(1)
-	s.border_color = Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.22)
-	return s
-
-
-func _style_bar(bar: ProgressBar, hi: Color, lo: Color) -> void:
-	bar.show_percentage = false
-	bar.add_theme_stylebox_override("background", _bar_bg())
-	bar.add_theme_stylebox_override("fill", _bar_fill(hi, lo))
-
-
-## Shared Core-9 panel skin: subtle rounded border, slight transparency, a faint
-## cyan accent rim so every framed cluster reads as one cohesive system.
-func _panel_style() -> StyleBoxFlat:
-	var pst := StyleBoxFlat.new()
-	pst.bg_color = C_PANEL
-	pst.set_corner_radius_all(7)
-	pst.set_border_width_all(1)
-	pst.border_color = Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.28)
-	pst.set_content_margin_all(10)
-	# A thin cyan accent stripe down the left edge ties the panels together.
-	pst.border_width_left = 3
-	pst.shadow_color = Color(0, 0, 0, 0.45)
-	pst.shadow_size  = 6
-	return pst
-
-
-func _stat_label(text: String, size: int, color: Color) -> Label:
-	var l := Label.new()
-	l.text = text
-	if _font != null:
-		l.add_theme_font_override("font", _font)
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", color)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	l.add_theme_constant_override("outline_size", 4)
-	return l
-
-
-# ── Build ──────────────────────────────────────────────────────────────────────
-
-func _build_stat_panel() -> void:
-	# A framed, semi-opaque panel groups the vital bars in the top-left corner.
-	var frame := PanelContainer.new()
-	frame.position = Vector2(14, 14)
-	frame.add_theme_stylebox_override("panel", _panel_style())
-	add_child(frame)
-
-	var container := VBoxContainer.new()
-	container.add_theme_constant_override("separation", 4)
-	frame.add_child(container)
-
-	_hp_label = _stat_label("HP  100 / 100", 19, Color("#ffd7d7"))
-	container.add_child(_hp_label)
-
-	_hp_bar = ProgressBar.new()
-	_hp_bar.custom_minimum_size = Vector2(BAR_WIDTH, 16)
-	_hp_bar.min_value = 0.0
-	_hp_bar.max_value = 100.0
-	_hp_bar.value     = 100.0
-	_style_bar(_hp_bar, C_HP_HI, C_HP_LO)
-	container.add_child(_hp_bar)
-
-	# --- ADDED: progression --- mana bar just under the HP bar.
-	_mana_label = _stat_label("MP  20 / 20", 16, Color("#bcd6ff"))
-	container.add_child(_mana_label)
-
-	_mana_bar = ProgressBar.new()
-	_mana_bar.custom_minimum_size = Vector2(BAR_WIDTH, 11)
-	_mana_bar.min_value = 0.0
-	_mana_bar.max_value = float(Player.MAX_MANA_START)
-	_mana_bar.value     = float(Player.MAX_MANA_START)
-	_style_bar(_mana_bar, C_MANA_HI, C_MANA_LO)
-	container.add_child(_mana_bar)
-
-	# Air/breath bar — only visible while underwater (hidden when full).
-	_oxygen_bar = ProgressBar.new()
-	_oxygen_bar.custom_minimum_size = Vector2(BAR_WIDTH, 9)
-	_oxygen_bar.min_value = 0.0
-	_oxygen_bar.max_value = Player.MAX_OXYGEN
-	_oxygen_bar.value     = Player.MAX_OXYGEN
-	_oxygen_bar.show_percentage = false
-	_style_bar(_oxygen_bar, Color("#7fe0ff"), Color("#1f5a78"))
-	_oxygen_bar.visible = false
-	container.add_child(_oxygen_bar)
-
-	# --- ADDED: survival --- hunger + thirst sit side-by-side under the vitals so the
-	# two needs read as a paired "survival" cluster (warm food / cool water). Each is a
-	# compact labelled bar matching the framed HP/MP language above.
-	var sep := HSeparator.new()
-	var sep_st := StyleBoxFlat.new()
-	sep_st.bg_color = Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.16)
-	sep_st.content_margin_top = 2
-	sep_st.content_margin_bottom = 2
-	sep.add_theme_stylebox_override("separator", sep_st)
-	container.add_child(sep)
-
-	var needs := HBoxContainer.new()
-	needs.add_theme_constant_override("separation", 10)
-	container.add_child(needs)
-
-	var food_col := VBoxContainer.new()
-	food_col.add_theme_constant_override("separation", 2)
-	needs.add_child(food_col)
-	_hunger_label = _stat_label("Fome  100%", 15, Color("#ffd9ad"))
-	food_col.add_child(_hunger_label)
-	_hunger_bar = ProgressBar.new()
-	_hunger_bar.custom_minimum_size = Vector2((BAR_WIDTH - 10) * 0.5, 12)
-	_hunger_bar.min_value = 0.0
-	_hunger_bar.max_value = 100.0
-	_hunger_bar.value     = 100.0
-	_style_bar(_hunger_bar, C_FOOD_HI, C_FOOD_LO)
-	food_col.add_child(_hunger_bar)
-
-	var water_col := VBoxContainer.new()
-	water_col.add_theme_constant_override("separation", 2)
-	needs.add_child(water_col)
-	_thirst_label = _stat_label("Sede  100%", 15, Color("#b9defb"))
-	water_col.add_child(_thirst_label)
-	_thirst_bar = ProgressBar.new()
-	_thirst_bar.custom_minimum_size = Vector2((BAR_WIDTH - 10) * 0.5, 12)
-	_thirst_bar.min_value = 0.0
-	_thirst_bar.max_value = 100.0
-	_thirst_bar.value     = 100.0
-	_style_bar(_thirst_bar, C_WATER_HI, C_WATER_LO)
-	water_col.add_child(_thirst_bar)
-
-	_buffs_box = HBoxContainer.new()
-	_buffs_box.add_theme_constant_override("separation", 4)
-	container.add_child(_buffs_box)
-
-
-func _build_hotbar() -> void:
-	_hotbar = HBoxContainer.new()
-	_hotbar.add_theme_constant_override("separation", SLOT_GAP)
-	_hotbar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	# Center horizontally, sit near the bottom
-	_hotbar.position = Vector2(-(SLOT_COUNT * (SLOT_SIZE + SLOT_GAP)) * 0.5, -SLOT_SIZE - 14)
-	add_child(_hotbar)
-
-	for i in range(SLOT_COUNT):
-		var panel := Panel.new()
-		panel.custom_minimum_size = Vector2(SLOT_SIZE, SLOT_SIZE)
-
-		var icon := TextureRect.new()
-		icon.position           = Vector2(6, 6)
-		icon.size               = Vector2(SLOT_SIZE - 12, SLOT_SIZE - 12)
-		icon.expand_mode        = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode       = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.texture_filter     = CanvasItem.TEXTURE_FILTER_NEAREST
-		panel.add_child(icon)
-
-		var slot_num := Label.new()
-		slot_num.text = str((i + 1) % 10)
-		slot_num.position = Vector2(4, 0)
-		if _font != null:
-			slot_num.add_theme_font_override("font", _font)
-		slot_num.add_theme_font_size_override("font_size", 14)
-		slot_num.add_theme_color_override("font_color", Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.55))
-		slot_num.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
-		slot_num.add_theme_constant_override("outline_size", 2)
-		panel.add_child(slot_num)
-
-		var cnt := Label.new()
-		cnt.position           = Vector2(0, SLOT_SIZE - 19)
-		cnt.size               = Vector2(SLOT_SIZE - 5, 16)
-		cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		if _font != null:
-			cnt.add_theme_font_override("font", _font)
-		cnt.add_theme_font_size_override("font_size", 16)
-		cnt.add_theme_color_override("font_color", Color.WHITE)
-		cnt.add_theme_color_override("font_outline_color", Color.BLACK)
-		cnt.add_theme_constant_override("outline_size", 3)
-		panel.add_child(cnt)
-
-		_hotbar.add_child(panel)
-		_slot_panels.append(panel)
-		_slot_icons.append(icon)
-		_slot_counts.append(cnt)
-
-	# Selected-item name floating just above the hotbar — a Terraria touch so you can
-	# always read what you're holding; it gives a soft pop when you switch slots.
-	_item_name = Label.new()
-	_item_name.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_item_name.custom_minimum_size = Vector2(360, 0)
-	_item_name.position = Vector2(-180, -SLOT_SIZE - 14 - 30)
-	_item_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_item_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if _font != null:
-		_item_name.add_theme_font_override("font", _font)
-	_item_name.add_theme_font_size_override("font_size", 20)
-	_item_name.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	_item_name.add_theme_constant_override("outline_size", 4)
-	_item_name.pivot_offset = Vector2(180, 12)   # centre pivot so the pop scales in place
-	add_child(_item_name)
-
-
-func _build_labels() -> void:
-	# Top-right column: depth, level/XP, quest tracker — framed for legibility.
-	var frame := PanelContainer.new()
-	frame.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	frame.position = Vector2(-282, 14)
-	frame.add_theme_stylebox_override("panel", _panel_style())
-	add_child(frame)
-
-	var tr := VBoxContainer.new()
-	tr.add_theme_constant_override("separation", 4)
-	tr.custom_minimum_size = Vector2(248, 0)
-	frame.add_child(tr)
-
-	# Terraria-style depth ZONE headline (aligned to the biome bands), with the exact
-	# block depth as a smaller sub-line beneath it.
-	_zone_label = _stat_label("Superfície de Ferro", 22, C_ACCENT)
-	tr.add_child(_zone_label)
-	_depth_label = _stat_label("Prof: 0 blocos", 15, Color("#9fc0d2"))
-	tr.add_child(_depth_label)
-
-	# A faint cyan rule separates the depth readout from progression below.
-	var rule := HSeparator.new()
-	var rule_st := StyleBoxFlat.new()
-	rule_st.bg_color = Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.18)
-	rule_st.content_margin_top = 1
-	rule_st.content_margin_bottom = 1
-	rule.add_theme_stylebox_override("separator", rule_st)
-	tr.add_child(rule)
-
-	_level_label = _stat_label("Nível 1", 19, C_GOLD)
-	# Pivot at center so the level-up pop scales without drifting.
-	_level_label.pivot_offset = Vector2(40, 12)
-	tr.add_child(_level_label)
-
-	_xp_bar = ProgressBar.new()
-	_xp_bar.custom_minimum_size = Vector2(248, 9)
-	_xp_bar.min_value = 0
-	_xp_bar.max_value = 30
-	_xp_bar.value = 0
-	_style_bar(_xp_bar, C_XP_HI, C_XP_LO)
-	tr.add_child(_xp_bar)
-
-	_quest_label = Label.new()
-	if _font != null:
-		_quest_label.add_theme_font_override("font", _font)
-	_quest_label.add_theme_font_size_override("font_size", 17)
-	_quest_label.add_theme_color_override("font_color", Color("#cfe9ff"))
-	_quest_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	_quest_label.add_theme_constant_override("outline_size", 3)
-	_quest_label.add_theme_constant_override("line_spacing", 0)
-	_quest_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_quest_label.custom_minimum_size = Vector2(248, 0)
-	_quest_label.text = ""
-	tr.add_child(_quest_label)
-
-	# FPS — discreet, bottom-left, out of the way of the stat panel.
-	_fps_label = Label.new()
-	_fps_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_fps_label.position = Vector2(10, -24)
-	if _font != null:
-		_fps_label.add_theme_font_override("font", _font)
-	_fps_label.add_theme_font_size_override("font_size", 15)
-	_fps_label.add_theme_color_override("font_color", Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.5))
-	_fps_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
-	_fps_label.add_theme_constant_override("outline_size", 2)
-	add_child(_fps_label)
-
-	# Toast: a framed, semi-opaque chip centered near the top — pops in on event.
-	_toast_panel = PanelContainer.new()
-	_toast_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_toast_panel.position = Vector2(-200, 86)
-	_toast_panel.custom_minimum_size = Vector2(400, 0)
-	var tst := StyleBoxFlat.new()
-	tst.bg_color = Color(0.04, 0.06, 0.10, 0.82)
-	tst.set_corner_radius_all(6)
-	tst.set_border_width_all(1)
-	tst.border_color = Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.45)
-	tst.set_content_margin_all(8)
-	tst.shadow_color = Color(0, 0, 0, 0.5)
-	tst.shadow_size  = 8
-	_toast_panel.add_theme_stylebox_override("panel", tst)
-	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_toast_panel.modulate.a = 0.0
-	add_child(_toast_panel)
-
-	_toast_label = Label.new()
-	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	if _font != null:
-		_toast_label.add_theme_font_override("font", _font)
-	_toast_label.add_theme_font_size_override("font_size", 21)
-	_toast_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	_toast_label.add_theme_constant_override("outline_size", 5)
-	_toast_panel.add_child(_toast_label)
-
-	# Boss bar (top-center, hidden until a boss spawns)
-	_boss_box = VBoxContainer.new()
-	_boss_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_boss_box.position = Vector2(-220, 14)
-	_boss_box.custom_minimum_size = Vector2(440, 0)
-	_boss_box.add_theme_constant_override("separation", 2)
-	_boss_box.visible = false
-	add_child(_boss_box)
-
-	_boss_name = _stat_label("", 20, Color("#ff8a78"))
-	_boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_boss_box.add_child(_boss_name)
-
-	_boss_bar = ProgressBar.new()
-	_boss_bar.custom_minimum_size = Vector2(440, 15)
-	_style_bar(_boss_bar, Color("#ff5544"), Color("#7a1410"))
-	_boss_box.add_child(_boss_bar)
-
-
-func _build_low_vignette() -> void:
-	# Red radial vignette layered above the world; pulses when HP is critical.
-	var grad := Gradient.new()
-	grad.set_color(0, Color(0.6, 0.0, 0.0, 0.0))
-	grad.add_point(0.55, Color(0.6, 0.0, 0.0, 0.0))
-	grad.set_color(1, Color(0.7, 0.0, 0.0, 0.85))
-	var gt := GradientTexture2D.new()
-	gt.gradient  = grad
-	gt.fill      = GradientTexture2D.FILL_RADIAL
-	gt.fill_from = Vector2(0.5, 0.5)
-	gt.fill_to   = Vector2(1.0, 1.0)
-	gt.width  = 256
-	gt.height = 256
-	_low_vig = TextureRect.new()
-	_low_vig.texture      = gt
-	_low_vig.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_low_vig.stretch_mode = TextureRect.STRETCH_SCALE
-	_low_vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_low_vig.modulate.a   = 0.0
-	add_child(_low_vig)
-
-
-# ── Events ────────────────────────────────────────────────────────────────────
 
 func _connect_events() -> void:
+	Appearance.changed.connect(_refresh_portrait)
 	Events.player_hp_changed.connect(_on_hp_changed)
-	Events.mana_changed.connect(_on_mana_changed)   # --- ADDED: progression ---
+	Events.mana_changed.connect(_on_mana_changed)
 	Events.oxygen_changed.connect(_on_oxygen_changed)
-	Events.hunger_changed.connect(_on_hunger_changed)   # --- ADDED: survival ---
-	Events.thirst_changed.connect(_on_thirst_changed)   # --- ADDED: survival ---
+	Events.hunger_changed.connect(_on_hunger_changed)
+	Events.thirst_changed.connect(_on_thirst_changed)
 	Events.player_depth_changed.connect(_on_depth_changed)
 	Events.inventory_changed.connect(_refresh_hotbar)
-	Events.selected_slot_changed.connect(func(_i): _refresh_hotbar(); _pop_item_name())
-	if not Events.toast.is_connected(_on_toast):
-		Events.toast.connect(_on_toast)
+	Events.selected_slot_changed.connect(_on_select)
+	Events.player_dashed.connect(func(_pos): _dash_timer = Player.DASH_CD)
 	Events.buffs_changed.connect(_on_buffs_changed)
 	Events.xp_changed.connect(_on_xp_changed)
 	Events.quest_updated.connect(_on_quest_updated)
 	Events.boss_spawned.connect(_on_boss_spawned)
 	Events.boss_health.connect(_on_boss_health)
-	Events.boss_defeated.connect(func(_id): _boss_box.visible = false)
-	Events.boss_despawned.connect(func(): _boss_box.visible = false)
+	Events.boss_defeated.connect(func(_id): _boss.hide())
+	Events.boss_despawned.connect(_boss.hide)
 	Events.level_up.connect(_on_level_up)
+	Events.toast.connect(_on_toast)
 
 
-func _on_boss_spawned(boss_name: String, max_hp: int) -> void:
-	_boss_box.visible = true
-	_boss_box.modulate.a = 0.0
-	_boss_name.text   = boss_name
-	_boss_bar.max_value = max_hp
-	_boss_bar.value     = max_hp
-	create_tween().tween_property(_boss_box, "modulate:a", 1.0, 0.4)
+func _refresh_portrait() -> void:
+	_portrait = HeroRonin.texture(Appearance.sel)
+	_vitals.queue_redraw()
 
 
-func _on_boss_health(current: int, maximum: int) -> void:
-	_boss_bar.max_value = maximum
-	create_tween().tween_property(_boss_bar, "value", float(current), 0.25)
+func _build_low_vignette() -> void:
+	var grad := Gradient.new()
+	grad.colors = PackedColorArray([Color(Ink.CORAL, 0), Color(Ink.CORAL, 0), Color("#b12c36")])
+	grad.offsets = PackedFloat32Array([0.0, 0.52, 1.0])
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1, 1)
+	tex.width = 192
+	tex.height = 192
+	_low_vig = TextureRect.new()
+	_low_vig.texture = tex
+	_low_vig.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_low_vig.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_low_vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_low_vig.modulate.a = 0
+	_scene.add_child(_low_vig)
+	_low_vig.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
-func _on_xp_changed(current: int, needed: int, level: int) -> void:
-	_level_label.text = "Nível %d" % level
-	_xp_bar.max_value = needed
-	create_tween().tween_property(_xp_bar, "value", float(current), 0.3)
-
-
-func _on_level_up(_level: int) -> void:
-	# A quick gold flash on the level label to celebrate the level-up.
-	var t := create_tween()
-	t.tween_property(_level_label, "scale", Vector2(1.35, 1.35), 0.12)
-	t.tween_property(_level_label, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-
-
-func _on_quest_updated(q: Dictionary) -> void:
-	if q.get("done", false) and q.get("id", "") == "":
-		_quest_label.text = "✓ " + q.get("title", "")
-		return
-	var progress := ""
-	if q.get("target", 0) > 0:
-		progress = "  (%d/%d)" % [int(q.get("progress", 0)), int(q.get("target", 0))]
-	_quest_label.text = "★ %s%s\n%s" % [q.get("title", ""), progress, q.get("desc", "")]
-
-
-func _on_buffs_changed(active: Array) -> void:
-	for c in _buffs_box.get_children():
-		c.queue_free()
-	for b in active:
-		var p := Panel.new()
-		p.custom_minimum_size = Vector2(38, 22)
-		# Hover tooltip names the buff + remaining time, so the colored chip is readable.
-		var bname: String = BUFF_NAMES.get(String(b.get("id", "")), String(b.get("id", "")))
-		p.tooltip_text = "%s — %ds" % [bname, int(ceil(b["time_left"]))]
-		var style := StyleBoxFlat.new()
-		style.bg_color = b["color"]
-		style.set_corner_radius_all(4)
-		style.set_border_width_all(1)
-		style.border_color = Color(1, 1, 1, 0.35)
-		p.add_theme_stylebox_override("panel", style)
-		var lbl := Label.new()
-		lbl.text = "%ds" % int(ceil(b["time_left"]))
-		if _font != null:
-			lbl.add_theme_font_override("font", _font)
-		lbl.add_theme_font_size_override("font_size", 15)
-		lbl.add_theme_color_override("font_color", Color.BLACK)
-		lbl.add_theme_color_override("font_outline_color", Color(1, 1, 1, 0.4))
-		lbl.add_theme_constant_override("outline_size", 1)
-		lbl.position = Vector2(5, 2)
-		# A subtle warning blink when the buff is about to expire.
-		if float(b.get("time_left", 99.0)) <= 3.0:
-			p.modulate.a = 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.012)
-		p.add_child(lbl)
-		_buffs_box.add_child(p)
+func _ratio(pair: Vector2i) -> float:
+	return clampf(float(pair.x) / maxi(1, pair.y), 0.0, 1.0)
 
 
 func _on_hp_changed(current: int, maximum: int) -> void:
-	_hp_bar.max_value = maximum
-	if _hp_shown < 0.0:
-		_hp_shown = float(current)
-		_hp_bar.value = float(current)
-	else:
-		create_tween().tween_property(_hp_bar, "value", float(current), 0.22)
-		_hp_shown = float(current)
-	_hp_label.text = "HP  %d / %d" % [current, maximum]
-	# Arm the low-health vignette below 30%.
-	_low_active = maximum > 0 and float(current) / float(maximum) <= 0.30 and current > 0
+	if current < _hp.x:
+		_hurt_flash = 0.24
+	_hp = Vector2i(current, maximum)
+	_health_tail = maxf(_health_tail, _ratio(_hp))
+	_vitals.queue_redraw()
 
 
-# --- ADDED: progression ---
 func _on_mana_changed(current: int, maximum: int) -> void:
-	_mana_bar.max_value = maximum
-	if _mana_shown < 0.0:
-		_mana_shown = float(current)
-		_mana_bar.value = float(current)
-	else:
-		create_tween().tween_property(_mana_bar, "value", float(current), 0.18)
-		_mana_shown = float(current)
-	_mana_label.text = "MP  %d / %d" % [current, maximum]
+	_mana = Vector2i(current, maximum)
+	_vitals.queue_redraw()
 
 
-## Air bar: only on-screen while underwater / recovering (hidden when full).
+func _on_xp_changed(current: int, needed: int, level: int) -> void:
+	_xp = Vector2i(current, needed)
+	_level = level
+	_vitals.queue_redraw()
+
+
+func _on_level_up(level: int) -> void:
+	_level = level
+	_level_flash = 0.65
+	_xp_display = 0.0
+
+
 func _on_oxygen_changed(current: float, maximum: float) -> void:
-	if _oxygen_bar == null:
-		return
-	_oxygen_bar.max_value = maximum
-	_oxygen_bar.value = current
-	_oxygen_bar.visible = current < maximum - 0.05
+	_oxygen = clampf(current / maxf(maximum, 0.01), 0.0, 1.0)
+	_layout_buffs()
+	_vitals.queue_redraw()
 
 
-# --- ADDED: survival ─────────────────────────────────────────────────────────
-## Hunger meter: smooth fill + percentage readout. The label flashes a warning tint
-## when the stomach is nearly empty (so the looming starvation DoT is legible).
 func _on_hunger_changed(current: float, maximum: float) -> void:
-	if _hunger_bar == null:
-		return
-	_hunger_bar.max_value = maximum
-	create_tween().tween_property(_hunger_bar, "value", current, 0.25)
-	var pct: int = 0 if maximum <= 0.0 else int(round(current / maximum * 100.0))
-	_hunger_label.text = "Fome  %d%%" % pct
-	_hunger_label.add_theme_color_override("font_color",
-		Color("#ff7a52") if current <= maximum * 0.20 else Color("#ffd9ad"))
+	_hunger = clampf(current / maxf(maximum, 0.01), 0.0, 1.0)
+	_vitals.queue_redraw()
 
 
-## Thirst meter: mirror of hunger, in the cool water palette.
 func _on_thirst_changed(current: float, maximum: float) -> void:
-	if _thirst_bar == null:
-		return
-	_thirst_bar.max_value = maximum
-	create_tween().tween_property(_thirst_bar, "value", current, 0.25)
-	var pct: int = 0 if maximum <= 0.0 else int(round(current / maximum * 100.0))
-	_thirst_label.text = "Sede  %d%%" % pct
-	_thirst_label.add_theme_color_override("font_color",
-		Color("#ff7a52") if current <= maximum * 0.20 else Color("#b9defb"))
+	_thirst = clampf(current / maxf(maximum, 0.01), 0.0, 1.0)
+	_vitals.queue_redraw()
 
+
+func _draw_vitals() -> void:
+	var c := _vitals
+	var flash := _hurt_flash / 0.24
+	var xp_tint := Ink.AMBER.lerp(Ink.IVORY, _level_flash / 0.65)
+	var air := _oxygen < 0.995
+	Ink.panel(c, Rect2(0, 0, UNIT, 158 if air else 130), Ink.TURQUOISE.lerp(Ink.CORAL, flash))
+	# A cropped bust from the player's actual customisation. The frame is 3×
+	# native scale; no filtering or fractional sampling of the sprite.
+	Ink.plate(c, Rect2(12, 11, 62, 58), Ink.RIM)
+	Ink.plate(c, Rect2(14, 13, 58, 54), Color("#214452").lerp(Ink.CORAL, flash))
+	for j in range(4):
+		Ink.rect(c, 16, 18 + j * 12, 54, 1, Color(Ink.TURQUOISE, 0.16))
+	if _portrait:
+		c.draw_texture_rect_region(_portrait, Rect2(16, 13, 54, 54), Rect2(floorf(_portrait.get_width() * 0.5) - 9, 0, 18, 18))
+	Ink.rect(c, 20, 67, 46, 2, Ink.TURQUOISE)
+	Ink.label(c, "NV. %d" % _level, Rect2(8, 70, 70, 20), 20, xp_tint, HORIZONTAL_ALIGNMENT_CENTER)
+	_ink.icon(c, "heart", 82, 11, Ink.CORAL.lerp(Ink.IVORY, flash))
+	Ink.meter(c, Rect2(111, 16, 112, 13), _ratio(_hp), Ink.CORAL, 8, _health_tail)
+	Ink.label(c, "%d/%d" % [_hp.x, _hp.y], Rect2(226, 11, 70, 22), 20, Ink.IVORY, HORIZONTAL_ALIGNMENT_RIGHT)
+	_ink.icon(c, "bolt", 82, 39, Ink.TURQUOISE)
+	Ink.meter(c, Rect2(111, 45, 112, 10), _mana_display, Ink.TURQUOISE, 4)
+	Ink.label(c, "%d/%d" % [_mana.x, _mana.y], Rect2(226, 39, 70, 22), 20, Ink.IVORY, HORIZONTAL_ALIGNMENT_RIGHT)
+	Ink.label(c, "XP", Rect2(83, 68, 26, 21), 20, xp_tint)
+	Ink.meter(c, Rect2(111, 76, 112, 6), _xp_display, xp_tint)
+	Ink.label(c, "%d/%d" % [_xp.x, _xp.y], Rect2(226, 68, 70, 21), 19, Ink.SOFT, HORIZONTAL_ALIGNMENT_RIGHT)
+	Ink.rect(c, 13, 93, UNIT - 26, 1, Ink.LINE)
+	_draw_need(c, 14, "food", "Fome", _hunger, Ink.AMBER)
+	Ink.rect(c, 154, 101, 1, 19, Ink.LINE)
+	_draw_need(c, 166, "drop", "Sede", _thirst, Ink.SKY)
+	if air:
+		var air_color := Ink.SKY if _oxygen > 0.24 else Ink.CORAL
+		_ink.icon(c, "air", 14, 125, air_color)
+		Ink.label(c, "Ar", Rect2(44, 125, 28, 22), 20, Ink.IVORY)
+		Ink.meter(c, Rect2(72, 132, 165, 8), _oxygen, air_color, 5)
+		Ink.label(c, "%d%%" % roundi(_oxygen * 100), Rect2(240, 125, 56, 22), 20, air_color, HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+func _draw_need(c: Control, x: int, glyph: String, title: String, fill: float, tint: Color) -> void:
+	var col := tint if fill > 0.20 else Ink.CORAL
+	_ink.icon(c, glyph, x, 98, col)
+	Ink.label(c, title, Rect2(x + 27, 97, 55, 18), 19, Ink.SOFT)
+	Ink.label(c, "%d%%" % roundi(fill * 100), Rect2(x + 79, 97, 49, 18), 19, col, HORIZONTAL_ALIGNMENT_RIGHT)
+	Ink.meter(c, Rect2(x + 27, 116, 101, 4), fill, col)
+
+
+# Buffs can re-emit every frame. Cache what is actually visible (id and
+# rounded seconds) rather than constructing/deleting Control trees on each tick.
+func _on_buffs_changed(active: Array) -> void:
+	var dirty := _buff_values.size() != active.size()
+	if not dirty:
+		for i in range(active.size()):
+			if active[i].id != _buff_values[i].id or ceili(active[i].time_left) != ceili(_buff_values[i].time_left):
+				dirty = true
+				break
+	if dirty:
+		_buff_values = active.duplicate(true)
+		_buff_hover = -1
+		_buffs_box.queue_redraw()
+
+
+func _buff_pos(index: int) -> Vector2:
+	return Vector2((index % 5) * 63, floorf(index / 5.0) * 30)
+
+
+func _draw_buffs() -> void:
+	var c := _buffs_box
+	for i in range(_buff_values.size()):
+		var b: Dictionary = _buff_values[i]
+		var p := _buff_pos(i)
+		var tint: Color = b.color
+		var seconds := ceili(b.time_left)
+		var chip := Rect2(p, Vector2(58, 25))
+		Ink.plate(c, chip, tint if i == _buff_hover else Ink.RIM)
+		Ink.plate(c, chip.grow(-1), Ink.INK)
+		_ink.icon(c, BUFF_ICONS.get(b.id, "spark"), int(p.x) + 7, int(p.y) + 6, tint, 1)
+		Ink.label(c, "%ds" % seconds, Rect2(p.x + 17, p.y, 35, 24), 19, Ink.IVORY, HORIZONTAL_ALIGNMENT_RIGHT)
+		var ratio := clampf(seconds / maxf(b.duration, 1.0), 0, 1)
+		Ink.rect(c, p.x + 5, p.y + 23, maxf(2, roundf(48 * ratio)), 2, tint)
+	if _buff_hover >= 0 and _buff_hover < _buff_values.size():
+		var effect: Dictionary = _buff_values[_buff_hover]
+		var y := ceili(_buff_values.size() / 5.0) * 30
+		var caption: String = BUFF_NAMES.get(effect.id, effect.id)
+		var w := ceilf(UITheme.body_font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x) + 24
+		Ink.plate(c, Rect2(0, y, w, 30), Ink.INK)
+		Ink.label(c, caption, Rect2(12, y, w - 20, 30), 20, Ink.IVORY)
+
+
+func _hover_buffs() -> void:
+	if _buff_values.is_empty():
+		return
+	var point := _buffs_box.get_local_mouse_position()
+	var idx := -1
+	for i in range(_buff_values.size()):
+		if Rect2(_buff_pos(i), Vector2(58, 25)).has_point(point):
+			idx = i
+			break
+	if idx != _buff_hover:
+		_buff_hover = idx
+		_buffs_box.queue_redraw()
 
 func _on_depth_changed(depth_blocks: int) -> void:
-	var zi := _zone_info(depth_blocks)
-	var zname: String = zi[0]
-	var zcol: Color = zi[1]
-	_zone_label.text = zname
-	_zone_label.add_theme_color_override("font_color", zcol)
-	_depth_label.text = "Prof: %d blocos" % depth_blocks
+	if _depth != depth_blocks:
+		_depth = depth_blocks
+		_track.queue_redraw()
 
 
-## Geological depth zone for an absolute block row, aligned to the world's biome
-## wall bands (silicon ≥179, flesh ≥317) and the underworld row (≥419), themed to
-## Core-9. Returns [name, colour]. The surface/cave split is an absolute band (like
-## Terraria's layers), so it is approximate over uneven terrain.
 func _zone_info(by: int) -> Array:
 	if by >= 419:
-		return ["O Abismo Senciente", Color("#ff6a5a")]
+		return ["O Abismo Senciente", Ink.CORAL]
 	if by >= 317:
-		return ["Câmaras de Carne", Color("#e8675f")]
+		return ["Câmaras de Carne", Color("#ff9d99")]
 	if by >= 179:
-		return ["Jardins de Silício", Color("#79d68a")]
+		return ["Jardins de Silício", Color("#9ce2a1")]
 	if by >= 110:
-		return ["Cavernas de Ferro", Color("#cfe9ff")]
-	return ["Superfície de Ferro", C_ACCENT]
+		return ["Cavernas de Ferro", Color("#b8d1ff")]
+	return ["Superfície de Ferro", Ink.TURQUOISE]
 
 
-# How long a toast stays fully on-screen: a comfortable base read time plus a
-# little extra for longer messages (capped) so a wall of text isn't cut off.
+func _on_quest_updated(q: Dictionary) -> void:
+	if q == _quest:
+		return
+	if q.get("id") != _quest.get("id") or q.get("desc") != _quest.get("desc"):
+		_quest_flash = 0.5
+	_quest = q.duplicate()
+	_track.queue_redraw()
+
+
+## The Guide can wander or spawn on either side of the landing site. Use the
+## actual nearest Guide rather than assuming the first hut is on the right.
+func _guide_offset() -> Vector2:
+	var player := get_tree().get_first_node_in_group("player") as Player
+	if player == null:
+		return Vector2.INF
+	var best := Vector2.INF
+	for npc in get_tree().get_nodes_in_group("npcs"):
+		if not npc is NPC or npc.npc_type != "guide":
+			continue
+		var to_npc: Vector2 = npc.global_position - player.global_position
+		if to_npc.length_squared() < best.length_squared():
+			best = to_npc
+	return best
+
+
+func _draw_guide_hint(desc: String) -> void:
+	var c := _track
+	var offset := _guide_offset()
+	var near := offset.length() < NPCUI.TALK_RANGE
+	var key := Rect2(16, 100, 23, 21)
+	Ink.plate(c, key, Ink.TURQUOISE if near else Ink.RIM)
+	Ink.label(c, "F", key, 20, Ink.INK if near else Ink.IVORY, HORIZONTAL_ALIGNMENT_CENTER)
+	Ink.label(c, desc, Rect2(46, 100, 148, 21), 20)
+	if not near and offset.is_finite():
+		var dist := ceili(offset.length() / Blocks.BLOCK_SIZE)
+		Ink.label(c, "%d blocos" % dist, Rect2(194, 100, 78, 21), 18, Ink.AMBER, HORIZONTAL_ALIGNMENT_RIGHT)
+		var tip := Vector2(289, 110)
+		var dir := offset.normalized()
+		var side := dir.orthogonal() * 5
+		c.draw_colored_polygon(PackedVector2Array([
+			(tip + dir * 6).round(), (tip - dir * 6 + side).round(),
+			(tip - dir * 3).round(), (tip - dir * 6 - side).round()
+		]), Ink.AMBER)
+
+
+func _draw_track() -> void:
+	var c := _track
+	var zone := _zone_info(_depth)
+	var tint: Color = zone[1]
+	var desc: String = _quest.get("desc", "")
+	var q_height := ceilf(UITheme.body_font.get_multiline_string_size(desc, HORIZONTAL_ALIGNMENT_LEFT, UNIT - 32, 20).y)
+	Ink.panel(c, Rect2(0, 0, UNIT, 69 if _quest.is_empty() else 111 + q_height), tint)
+	Ink.label(c, zone[0], Rect2(16, 10, UNIT - 24, 26), 25, tint)
+	var mins := maxi(_minute, 0)
+	var daytime := mins >= 266 and mins < 1174
+	_ink.icon(c, "sun" if daytime else "moon", 15, 37, Ink.AMBER if daytime else Ink.SKY)
+	Ink.label(c, "%02d:%02d" % [floori(mins / 60.0), mins % 60], Rect2(44, 37, 56, 23), 20)
+	Ink.rect(c, 103, 40, 1, 17, Ink.LINE)
+	# Use the same conversion as story quests and bounties.
+	var meters := Progression.depth_meters(_depth)
+	Ink.label(c, "Prof. %d m" % meters, Rect2(117, 37, 104, 23), 20, Ink.SOFT)
+	Ink.label(c, "Y %d" % _depth, Rect2(226, 37, 68, 23), 20, Ink.SOFT, HORIZONTAL_ALIGNMENT_RIGHT)
+	if _quest.is_empty():
+		return
+	var gold := Ink.AMBER.lerp(Ink.IVORY, _quest_flash * 2)
+	Ink.rect(c, 16, 67, UNIT - 32, 1, Ink.LINE)
+	_ink.icon(c, "marker", 15, 77, gold)
+	var title: String = _quest.get("title", "")
+	var target := int(_quest.get("target", 0))
+	var current := int(_quest.get("progress", 0))
+	var count := "%d/%d" % [current, target] if target > 1 else ""
+	var count_w := ceilf(UITheme.body_font.get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x)
+	var available := UNIT - 60 - count_w
+	var point_size := 22
+	while point_size > 16 and UITheme.body_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, point_size).x > available:
+		point_size -= 1
+	Ink.label(c, title, Rect2(44, 75, available, 25), point_size, gold)
+	Ink.label(c, count, Rect2(UNIT - 18 - count_w, 75, count_w + 2, 25), 19, Ink.IVORY, HORIZONTAL_ALIGNMENT_RIGHT)
+	if _quest.get("id", "") == "chamado_de_sam":
+		_draw_guide_hint(desc)
+		return
+	c.draw_multiline_string(UITheme.body_font, Vector2(16, 100 + UITheme.body_font.get_ascent(20)), desc,
+			HORIZONTAL_ALIGNMENT_LEFT, UNIT - 32, 20, -1, Ink.IVORY)
+
+
+func _refresh_hotbar() -> void:
+	_belt.queue_redraw()
+
+
+func _on_select(_index: int) -> void:
+	_selection_pop = 0.18
+	_refresh_hotbar()
+
+
+func _draw_belt() -> void:
+	if _inventory == null:
+		return
+	var c := _belt
+	Ink.panel(c, Rect2(0, 0, BELT_WIDTH, 66))
+	var lift := roundi(4 * _selection_pop / 0.18)
+	for i in range(SLOT_COUNT):
+		var selected := i == _inventory.selected
+		var x := 8 + i * (SLOT_SIZE + SLOT_GAP)
+		var y := 8 - (4 + lift if selected else 0)
+		var slot := _inventory.get_slot(i)
+		var id: String = slot["id"]
+		var rarity: Color = Items.rarity_color(id) if id != "" else Ink.SOFT
+		var r := Rect2(x, y, SLOT_SIZE, SLOT_SIZE)
+		var edge := Ink.AMBER if selected else Ink.LINE
+		var fill := Color("#163042") if id != "" else Color("#0a1b2a")
+		Ink.plate(c, r, edge)
+		Ink.plate(c, r.grow(-2 if selected else -1), Color("#443533") if selected else fill)
+		if selected:
+			Ink.rect(c, x + 8, y, SLOT_SIZE - 16, 2, Ink.IVORY)
+			Ink.rect(c, x + 12, 58, SLOT_SIZE - 24, 3, Ink.AMBER)
+		if id != "":
+			var icon: Texture2D = Items.get_icon(id)
+			if icon:
+				var dest := Rect2(x + 10, y + 9, 32, 32)
+				c.draw_texture_rect(icon, Rect2(dest.position + Vector2(0, 2), dest.size), false, Ink.SHADOW)
+				c.draw_texture_rect(icon, dest, false)
+			if int(slot["count"]) > 1:
+				Ink.label(c, str(slot["count"]), Rect2(x + 2, y + 29, 43, 19), 19, Ink.IVORY, HORIZONTAL_ALIGNMENT_RIGHT, 4)
+			if Items.get_rarity(id) != Items.RARITY_WHITE:
+				Ink.rect(c, x + 5, y + SLOT_SIZE - 7, 7, 3, rarity)
+		Ink.label(c, str((i + 1) % 10), Rect2(x + 5, y + 1, 16, 17), 17,
+				Ink.AMBER if selected else Ink.SOFT, HORIZONTAL_ALIGNMENT_LEFT, 3)
+	var item := _inventory.selected_item()
+	if not item.is_empty():
+		var text := Items.item_name(item)
+		var col: Color = Items.rarity_color(item).lerp(Ink.IVORY, 0.3)
+		var w := ceilf(UITheme.body_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x) + 34
+		var chip := Rect2(floorf((BELT_WIDTH - w) * 0.5), -34 - lift, w, 28)
+		Ink.plate(c, chip, Color(Ink.INK, 0.93))
+		Ink.label(c, text, chip, 21, col, HORIZONTAL_ALIGNMENT_CENTER)
+	# The peripheral shortcuts stay out of the aiming area. The left-hand
+	# charge indicator sweeps back to full as the dash becomes available.
+	var charge := 1.0 - _dash_timer / Player.DASH_CD
+	Ink.plate(c, Rect2(-76, 9, 68, 52), Color(Ink.INK, 0.92))
+	_ink.icon(c, "fast", -71, 17, Ink.TURQUOISE if charge >= 1.0 else Ink.SOFT, 1)
+	Ink.label(c, "Shift", Rect2(-57, 11, 45, 24), 19, Ink.TURQUOISE if charge >= 1.0 else Ink.SOFT, HORIZONTAL_ALIGNMENT_CENTER)
+	Ink.meter(c, Rect2(-66, 47, 48, 5), charge, Ink.TURQUOISE, 3)
+	var x_key := BELT_WIDTH + 8
+	Ink.plate(c, Rect2(x_key, 9, 63, 52), Color(Ink.INK, 0.92))
+	_ink.icon(c, "pocket", x_key + 8, 12, Ink.SOFT)
+	_ink.icon(c, "map", x_key + 8, 36, Ink.SOFT)
+	Ink.label(c, "E", Rect2(x_key + 40, 12, 16, 22), 20, Ink.IVORY)
+	Ink.label(c, "M", Rect2(x_key + 40, 36, 16, 22), 20, Ink.IVORY)
+
+
+func _on_boss_spawned(boss_name: String, max_hp: int) -> void:
+	_boss_name = boss_name
+	_boss_hp = Vector2i(max_hp, max_hp)
+	_boss_tail = 1.0
+	_boss_timer = 0.3
+	_boss.modulate.a = 0.0
+	_boss.show()
+	_boss.queue_redraw()
+
+
+func _on_boss_health(current: int, maximum: int) -> void:
+	_boss_hp = Vector2i(current, maximum)
+	_boss.queue_redraw()
+
+
+func _draw_boss() -> void:
+	var c := _boss
+	Ink.panel(c, Rect2(0, 0, c.size.x, 56), Ink.CORAL)
+	_ink.icon(c, "boss", 15, 9, Ink.CORAL)
+	Ink.label(c, _boss_name, Rect2(45, 7, 278, 26), 23)
+	Ink.label(c, "%d/%d" % [_boss_hp.x, _boss_hp.y], Rect2(319, 7, 123, 26), 20, Ink.CORAL, HORIZONTAL_ALIGNMENT_RIGHT)
+	Ink.meter(c, Rect2(16, 36, c.size.x - 32, 10), _ratio(_boss_hp), Ink.CORAL, 4, _boss_tail)
+
+
 func _toast_duration(text: String) -> float:
-	return 3.0 + min(float(text.length()) * 0.03, 2.5)
+	return clampf(1.85 + text.length() * 0.04, 2.5, 6.0)
 
 
 func _on_toast(text: String, color: Color) -> void:
-	# A toast is already showing: don't clobber it.
-	if _toast_timer > 0.0:
-		# A repeated identical message just refreshes the hold (no duplicate queued).
-		if text == _toast_label.text:
-			_toast_timer = max(_toast_timer, _toast_duration(text))
-			return
-		# Otherwise queue it (FIFO) so it gets its own full read time.
-		if _toast_queue.size() < _TOAST_QUEUE_MAX:
-			_toast_queue.append([text, color])
-		else:
-			# Queue is full — replace the oldest pending entry so the newest
-			# (most relevant) message still gets through without backing up.
-			_toast_queue[0] = [text, color]
+	if text.strip_edges().is_empty():
 		return
-	_show_toast(text, color)
+	if _toast_timer <= 0.0:
+		_show_toast(text, color)
+		return
+	if text == _toast_text:
+		_toast_timer = _toast_duration(text)
+		return
+	for item in _toast_queue:
+		if item[0] == text:
+			return
+	if _toast_queue.size() >= MAX_PENDING:
+		_toast_queue.pop_front()
+	_toast_queue.append([text, color])
 
 
-# Actually display a toast right now (also drives the pop-in animation).
 func _show_toast(text: String, color: Color) -> void:
-	_toast_label.text = text
-	_toast_label.add_theme_color_override("font_color", color)
-	_toast_panel.modulate.a = 1.0
-	# A small pop-in (scale from the panel center) so toasts feel alive.
-	_toast_panel.pivot_offset = _toast_panel.size * 0.5
-	_toast_panel.scale = Vector2(0.85, 0.85)
-	create_tween().tween_property(_toast_panel, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_toast_text = text
+	_toast_color = color
 	_toast_timer = _toast_duration(text)
+	_toast_age = 0.0
+	_notice.modulate.a = 0
+	var content := UITheme.body_font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, NOTICE_MAX - 62, 21)
+	_notice.size = Vector2(minf(NOTICE_MAX, ceilf(content.x) + 62), maxf(46, ceilf(content.y) + 24))
+	_notice.position.x = floorf((_scene.size.x - _notice.size.x) * 0.5)
+	_notice.show()
+	_notice.queue_redraw()
 
 
-# ── Per-frame ─────────────────────────────────────────────────────────────────
+func _draw_notice() -> void:
+	var c := _notice
+	Ink.panel(c, Rect2(Vector2.ZERO, c.size), _toast_color)
+	_ink.icon(c, "radio", 14, floori(c.size.y * 0.5) - 11, _toast_color)
+	c.draw_multiline_string(UITheme.body_font, Vector2(46, 12 + UITheme.body_font.get_ascent(21)),
+			_toast_text, HORIZONTAL_ALIGNMENT_LEFT, c.size.x - 60, 21, -1, _toast_color.lerp(Ink.IVORY, 0.6))
+
+
+func _update_notice(dt: float) -> void:
+	if _toast_timer <= 0:
+		return
+	_toast_timer -= dt
+	_toast_age += dt
+	var intro := minf(1, _toast_age * 6)
+	_notice.modulate.a = clampf(minf(intro, _toast_timer * 2.5), 0.0, 1.0)
+	# Reserve the first row for a boss or the interactive first-run hints.
+	_notice.position.y = 86 - roundi(6 * (1.0 - intro) ** 2)
+	if _toast_timer <= 0.0:
+		_notice.hide()
+		if not _toast_queue.is_empty():
+			var next: Array = _toast_queue.pop_front()
+			_show_toast(next[0], next[1])
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F3:
+		_fps.visible = not _fps.visible
+		get_viewport().set_input_as_handled()
+
+
+func _draw_fps() -> void:
+	Ink.label(_fps, "%d FPS" % Engine.get_frames_per_second(), Rect2(0, 0, 112, 20), 19, Ink.SOFT, HORIZONTAL_ALIGNMENT_LEFT, 3)
+
 
 func _process(delta: float) -> void:
-	_fps_label.text = "FPS: %d" % Engine.get_frames_per_second()
-	if _toast_timer > 0.0:
-		_toast_timer -= delta
-		# Last 0.6s fades out (kept from before, just over a longer hold).
-		if _toast_timer < 0.6:
-			_toast_panel.modulate.a = max(_toast_timer, 0.0) / 0.6
-		# Current toast finished — advance to the next pending one (if any).
-		if _toast_timer <= 0.0 and not _toast_queue.is_empty():
-			var next_toast: Array = _toast_queue.pop_front()
-			_show_toast(next_toast[0], next_toast[1])
-
-	# Low-health vignette pulse.
-	if _low_active:
-		_low_t += delta
-		var pulse: float = 0.45 + 0.35 * (0.5 - 0.5 * cos(_low_t * 6.0))
-		_low_vig.modulate.a = move_toward(_low_vig.modulate.a, pulse, delta * 4.0)
-	else:
-		_low_vig.modulate.a = move_toward(_low_vig.modulate.a, 0.0, delta * 3.0)
-
-
-# ── Hotbar rendering ──────────────────────────────────────────────────────────
-
-func _refresh_hotbar() -> void:
-	if _inventory == null:
-		return
-	for i in range(SLOT_COUNT):
-		var slot := _inventory.get_slot(i)
-		var icon : TextureRect = _slot_icons[i]
-		var cnt  : Label       = _slot_counts[i]
-		if slot["id"] == "":
-			icon.texture = null
-			cnt.text     = ""
-		else:
-			icon.texture = Items.get_icon(slot["id"])
-			cnt.text     = str(slot["count"]) if slot["count"] > 1 else ""
-		_style_slot(_slot_panels[i], i == _inventory.selected, slot["id"])
-	_refresh_item_name()
-
-
-## Shows the currently-selected item's name above the hotbar, tinted by its rarity.
-func _refresh_item_name() -> void:
-	if _item_name == null or _inventory == null:
-		return
-	var id: String = _inventory.get_slot(_inventory.selected)["id"]
-	if id == "":
-		_item_name.text = ""
-		return
-	_item_name.text = Items.item_name(id)
-	_item_name.add_theme_color_override("font_color", Items.rarity_color(id))
-
-
-## A quick scale pop when the selection changes, so the readout feels responsive.
-func _pop_item_name() -> void:
-	if _item_name == null or _item_name.text == "":
-		return
-	_item_name.scale = Vector2(1.18, 1.18)
-	create_tween().tween_property(_item_name, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-
-
-func _style_slot(panel: Panel, selected: bool, item_id: String) -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.07, 0.11, 0.82)
-	style.set_corner_radius_all(5)
-	if selected:
-		# Bright cyan Core-9 frame + lit fill so the active slot pops at a glance.
-		style.bg_color = Color(0.08, 0.18, 0.24, 0.92)
-		style.set_border_width_all(2)
-		style.border_color = C_ACCENT
-		style.shadow_color = Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.5)
-		style.shadow_size  = 7
-	else:
-		style.set_border_width_all(1)
-		# Tint the border faintly by item rarity so the bar reads as a loadout.
-		if item_id != "":
-			style.border_color = Items.rarity_color(item_id).lerp(Color(1, 1, 1, 0.25), 0.35)
-			style.border_color.a = 0.5
-		else:
-			style.border_color = Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, 0.18)
-	panel.add_theme_stylebox_override("panel", style)
+	if _fps.visible:
+		_fps_seconds -= delta
+		if _fps_seconds <= 0.0:
+			_fps_seconds = 0.4
+			_fps.queue_redraw()
+	var minute := floori(fposmod(Progression.play_time / Lighting.DAY_DURATION, 1.0) * 1440.0)
+	if minute != _minute or _quest_flash > 0.0:
+		_minute = minute
+		_quest_flash = maxf(0.0, _quest_flash - delta)
+		_track.queue_redraw()
+	if _hurt_flash > 0.0 or _level_flash > 0.0 or _health_tail != _ratio(_hp) or _xp_display != _ratio(_xp) or _mana_display != _ratio(_mana):
+		_hurt_flash = maxf(0.0, _hurt_flash - delta)
+		_level_flash = maxf(0.0, _level_flash - delta)
+		if _hurt_flash < 0.12:
+			_health_tail = move_toward(_health_tail, _ratio(_hp), delta * 0.9)
+		_mana_display = move_toward(_mana_display, _ratio(_mana), delta * 3.2)
+		_xp_display = move_toward(_xp_display, _ratio(_xp), delta * 2.6)
+		_vitals.queue_redraw()
+	if _dash_timer > 0.0 or _selection_pop > 0.0:
+		_dash_timer = maxf(0, _dash_timer - delta)
+		_selection_pop = maxf(0, _selection_pop - delta)
+		_belt.queue_redraw()
+	if _boss.visible and (_boss_tail != _ratio(_boss_hp) or _boss_timer > 0.0):
+		_boss_timer = maxf(0, _boss_timer - delta)
+		_boss.modulate.a = 1.0 - _boss_timer / 0.3
+		_boss_tail = move_toward(_boss_tail, _ratio(_boss_hp), delta * 0.7)
+		_boss.queue_redraw()
+	_hover_buffs()
+	_update_notice(delta)
+	if _hp.x > 0 and _ratio(_hp) <= 0.30:
+		_critical_time += delta
+		var pulse := 0.39 - 0.13 * cos(_critical_time * 5.0)
+		_low_vig.modulate.a = move_toward(_low_vig.modulate.a, pulse, delta * 3)
+	elif _low_vig.modulate.a > 0.0:
+		_low_vig.modulate.a = move_toward(_low_vig.modulate.a, 0.0, delta * 3)

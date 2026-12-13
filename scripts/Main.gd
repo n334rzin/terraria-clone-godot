@@ -13,11 +13,20 @@ var _gameover : GameOverUI
 
 
 func _ready() -> void:
+	get_tree().auto_accept_quit = false
 	# Dev capture harness — lets the assistant SEE the game without a human:
 	#   godot --path . --resolution 1280x720 -- shot <menu|world> [frames] [seed]
 	# Renders for real (run WITHOUT --headless), waits for actual drawn frames,
 	# saves user://shots/<scene>.png, then quits.
 	var args := OS.get_cmdline_user_args()
+	# Developer diagnostics mutate the world and test saving. Never treat
+	# arbitrary command line arguments as QA commands in a shipped build.
+	if not OS.has_feature("editor"):
+		_show_menu()
+		return
+	if args.size() > 0 and args[0] == "studio_check" and OS.has_feature("editor"):
+		_studio_check()
+		return
 	if args.size() > 0 and args[0] == "shot":
 		_run_capture(args)
 		return
@@ -360,6 +369,12 @@ func _run_invui(args: Array) -> void:
 ## panel CLOSED the same press mines normally. This is the "inventory not working"
 ## regression: the player polls Input directly, so an open panel must gate world
 ## actions via Events.is_modal_open().  Run WITHOUT --headless:  -- uiblock [seed]
+func _aim_for_test(point: Vector2) -> void:
+	# Replays supply viewport coordinates independent of desktop focus or window
+	# placement. Player still performs the complete camera and tile conversion.
+	_world.get_player().replay_pointer = point
+
+
 func _run_uiblock(args: Array) -> void:
 	var seed_v : int = int(args[1]) if args.size() > 1 else 7
 	_on_start_requested(seed_v)
@@ -383,10 +398,11 @@ func _run_uiblock(args: Array) -> void:
 	# Aim the cursor exactly at a cell 2 tiles to the player's right (in reach).
 	var target := Vector2i(px + 2, surf - 1)
 	var tw := Vector2(target.x * bs + bs * 0.5, target.y * bs + bs * 0.5)
-	var screen: Vector2 = get_viewport().get_visible_rect().size * 0.5 + (tw - player.global_position) * _world._camera.zoom
-	Input.warp_mouse(screen)
+	var screen: Vector2 = player.get_canvas_transform() * tw
+	_aim_for_test(screen)
 	await _settle(4)
 	var mapped := player._mouse_block()
+	print("AIM screen=", screen," aim=",player.aim_position()," target=",target, " mapped=",mapped, " world=", player.aim_position())
 	var in_reach := player._in_reach(target, Player.MINE_REACH)
 
 	# CASE A — panel CLOSED: a held mine press SHOULD break the block (DIRT ~0.6s).
@@ -413,8 +429,9 @@ func _run_uiblock(args: Array) -> void:
 		str(mapped == target), str(in_reach), str(modal_open), str(modal_closed)])
 	print("UIBLOCK | broke_closed=%s (want true)  broke_open=%s (want false)" % [
 		str(broke_closed), str(broke_open)])
-	print("UIBLOCK | RESULT=%s" % ("PASS" if (broke_closed and not broke_open and modal_open and not modal_closed) else "FAIL"))
-	get_tree().quit()
+	var passed := mapped == target and in_reach and broke_closed and not broke_open and modal_open and not modal_closed
+	print("UIBLOCK | RESULT=%s" % ("PASS" if passed else "FAIL"))
+	await _shutdown(0 if passed else 1)
 
 
 ## Mined-name check: pins the player, places a COPPER_ORE under the cursor, mines it,
@@ -438,8 +455,8 @@ func _run_minename(args: Array) -> void:
 	await _settle(8)
 	var target := Vector2i(px + 2, surf - 1)
 	var tw := Vector2(target.x * bs + bs * 0.5, target.y * bs + bs * 0.5)
-	var screen: Vector2 = get_viewport().get_visible_rect().size * 0.5 + (tw - player.global_position) * _world._camera.zoom
-	Input.warp_mouse(screen)
+	var screen: Vector2 = player.get_canvas_transform() * tw
+	_aim_for_test(screen)
 	cm.set_block(target.x, target.y, Blocks.COPPER_ORE)   # a rarer drop → name pops in colour
 	await _settle(4)
 	Input.action_press("mine")
@@ -542,11 +559,11 @@ func _run_pause(args: Array) -> void:
 	pm._toggle()                                   # open the pause overlay
 	for i in range(8):
 		await get_tree().process_frame
-	get_viewport().get_texture().get_image().save_png(dir + "/pause.png")
+	_screen_image().save_png(dir + "/pause.png")
 	pm._on_howto()                                 # open the COMO JOGAR card
 	for i in range(8):
 		await get_tree().process_frame
-	get_viewport().get_texture().get_image().save_png(dir + "/howto.png")
+	_screen_image().save_png(dir + "/howto.png")
 	print("PAUSE done abs=%s" % ProjectSettings.globalize_path(dir + "/pause.png"))
 	get_tree().quit()
 
@@ -2303,7 +2320,7 @@ func _run_music(args: Array) -> void:
 		e.queue_free()
 	await get_tree().create_timer(1.2).timeout
 	print("MUSIC | enemies gone: in_combat=%s track=%s (want day/night)" % [str(AudioManager._in_combat), AudioManager._cur_track])
-	get_tree().quit()
+	await _shutdown()
 
 
 ## Underground Aethel-lab showcase — locates the nearest generated lab to spawn,
@@ -3553,7 +3570,7 @@ func _settle(frames: int) -> void:
 
 
 func _qa_save(vp: Viewport, dir: String, name: String) -> void:
-	vp.get_texture().get_image().save_png("%s/%s.png" % [dir, name])
+	_screen_image().save_png("%s/%s.png" % [dir, name])
 
 
 ## Teleports the player to (px, by), then carves a small air pocket so the
@@ -3590,7 +3607,7 @@ func _run_play(args: Array) -> void:
 	var dir := "user://shots/play"
 	DirAccess.make_dir_recursive_absolute(dir)
 	# Aim the cursor just below-right of screen centre so mining / swings hit nearby.
-	Input.warp_mouse(vp.get_visible_rect().size * 0.5 + Vector2(24, 30))
+	_aim_for_test(vp.get_visible_rect().size * 0.5 + Vector2(24, 30))
 	await _settle(8)
 	# Spawn a few enemies so the run actually exercises (and shows) combat.
 	var px := int(player.global_position.x / bs)
@@ -4258,16 +4275,40 @@ func _release(a: String) -> void:
 		Input.action_release(a)
 
 
+func _screen_image() -> Image:
+	var image := get_viewport().get_texture().get_image()
+	if image.get_format() in [Image.FORMAT_RGBH,Image.FORMAT_RGBAH,Image.FORMAT_RGBAF]:
+		image.convert(Image.FORMAT_RGBA8)
+		image.linear_to_srgb()
+	return image
+
+
+func _studio_check() -> void:
+	var check = preload("res://scripts/StudioCheck.gd").new()
+	add_child(check)
+	await check.run(self)
+
+
 func _run_capture(args: Array) -> void:
 	var scene  : String = args[1] if args.size() > 1 else "menu"
 	var frames : int    = int(args[2]) if args.size() > 2 else 90
 	var seed_v : int    = int(args[3]) if args.size() > 3 else 12345
 
-	if scene == "world":
+	if scene in ["world","dawn","night","sunset","desk","pack","landing"]:
 		_on_start_requested(seed_v)
-		Progression.play_time = 210.0   # midday, so terrain colours are lit
+		Progression.play_time = {"world":210.0,"dawn":112.0,"night":12.0,"sunset":312.0}.get(scene,112.0)
+		if scene == "pack":
+			_world._inv_ui._toggle()
+		if scene == "desk":
+			var pause = _world.find_children("*","PauseMenu",true,false)[0]
+			pause._toggle()
+			pause._on_options()
 	else:
 		_show_menu()
+		if scene == "look":
+			_menu._open_customizer_for_capture()
+		elif scene == "settings":
+			_menu._open_options()
 
 	# Wait for genuinely rendered frames (this signal only fires when the GPU
 	# actually draws — so if nothing renders, we hang and the launcher times out,
@@ -4277,18 +4318,20 @@ func _run_capture(args: Array) -> void:
 
 	var dir := "user://shots"
 	DirAccess.make_dir_recursive_absolute(dir)
-	var img := get_viewport().get_texture().get_image()
+	var img := _screen_image()
 	var path := dir + "/" + scene + ".png"
 	var err := img.save_png(path)
 	print("CAPTURE %s -> %s (err=%d) abs=%s" % [scene, path, err, ProjectSettings.globalize_path(path)])
-	get_tree().quit()
+	await _shutdown()
 
 
 # ── Menu ──────────────────────────────────────────────────────────────────────
 
 func _show_menu() -> void:
+	get_tree().paused = false
 	_menu = MainMenu.new()
 	_menu.start_requested.connect(_on_start_requested)
+	_menu.quit_requested.connect(_shutdown)
 	_menu.continue_requested.connect(_on_continue_requested)
 	add_child(_menu)
 	if not Events.quit_to_menu.is_connected(_on_back_to_menu):
@@ -4304,7 +4347,7 @@ func _on_start_requested(seed_val: int) -> void:
 	_world.start(seed_val)
 	# Open in a bright morning: the first impression should be daylight + safe
 	# (surface enemies are night-only), not waking up in the dark with monsters.
-	Progression.play_time = 55.0
+	Progression.play_time = 112.0
 
 	# Hand the same inventory to the narrative spine and activate the Core-9
 	# storyline. StoryManager is a global autoload and becomes the SINGLE source
@@ -4332,7 +4375,7 @@ func _on_continue_requested() -> void:
 		return
 	_world = World.new()
 	add_child(_world)
-	_world.start(int(data.get("seed", 0)))
+	_world.start(int(data.get("seed", 0)),int(data.get("grove_version",1))<2)
 	_world.apply_save(data)
 	# Same wiring as a fresh run: StoryManager owns the quest HUD, QuestSystem keeps XP.
 	# Restore the saved story progress; only fall back to a fresh begin_story() when the
@@ -4343,6 +4386,8 @@ func _on_continue_requested() -> void:
 		StoryManager.begin_story()
 	if not Events.game_over.is_connected(_on_game_over):
 		Events.game_over.connect(_on_game_over)
+	if not Events.game_won.is_connected(_on_game_won):
+		Events.game_won.connect(_on_game_won)
 
 
 # ── Game Over ─────────────────────────────────────────────────────────────────
@@ -4369,6 +4414,8 @@ func _on_respawn() -> void:
 
 func _on_game_won() -> void:
 	var layer := CanvasLayer.new()
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().paused = true
 	layer.layer = 30
 	add_child(layer)
 	var bg := ColorRect.new()
@@ -4389,7 +4436,7 @@ func _on_game_won() -> void:
 	box.add_child(title)
 	var sub := Label.new()
 	sub.text = "Você derrubou os três chefes e voltou vivo à superfície de Core-9.\nTempo: %s  •  Mortes: %d" % [
-		"%d:%02d" % [int(Progression.play_time) / 60, int(Progression.play_time) % 60],
+		"%d:%02d" % [int(Progression.elapsed) / 60, int(Progression.elapsed) % 60],
 		Progression.death_count]
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_color_override("font_color", Color("#aaccdd"))
@@ -4402,7 +4449,10 @@ func _on_game_won() -> void:
 		layer.queue_free()
 		_on_back_to_menu())
 	box.add_child(btn)
-	SaveSystem.delete()
+	btn.grab_focus()
+	# A finished colony stays explorable. Restoring _won prevents a second ending.
+	if not _world.save_game():
+		sub.text += "\nFalha ao salvar. Verifique o espaço em disco."
 
 
 func _on_back_to_menu() -> void:
@@ -4417,4 +4467,25 @@ func _on_back_to_menu() -> void:
 	if Events.game_won.is_connected(_on_game_won):
 		Events.game_won.disconnect(_on_game_won)
 	Progression.stop_run()
+	StoryManager.reset()
 	_show_menu()
+
+var _closing := false
+
+func _notification(what: int) -> void:
+	if what==NOTIFICATION_WM_CLOSE_REQUEST and is_inside_tree():
+		_shutdown()
+
+func _shutdown(code: int = 0) -> void:
+	if _closing:
+		return
+	_closing = true
+	get_tree().paused = true
+	if is_instance_valid(_menu):
+		_menu.stop_theme()
+	AudioManager.shutdown()
+	# Allow queued stream stops to reach the mixer before the scene is freed.
+	var end := Time.get_ticks_msec() + 200
+	while Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+	get_tree().quit(code)

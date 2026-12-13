@@ -42,6 +42,8 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not _is_open and Events.is_modal_open():
+		return
 	if event.is_action_pressed("interact"):
 		if _is_open:
 			_close()

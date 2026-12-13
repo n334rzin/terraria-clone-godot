@@ -23,6 +23,8 @@ var _craft_filter : String = ""
 var _tip_panel   : PanelContainer
 var _tip_box     : VBoxContainer
 
+const UI := preload("res://scripts/FrontUI.gd")
+var _craftable_only := false
 const COLS := 10   # 10 wide → the top row IS the hotbar (matches the HUD)
 
 var _move_src : int = -1   # slot picked up for moving (left-click), -1 = none
@@ -46,8 +48,12 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("inventory"):
+	if _root.visible and event.is_action_pressed("ui_cancel"):
 		_toggle()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("inventory") and (_root.visible or not Events.is_modal_open()):
+		_toggle()
+		get_viewport().set_input_as_handled()
 
 
 func _toggle() -> void:
@@ -58,6 +64,9 @@ func _toggle() -> void:
 	Events.set_modal(self, _root.visible)
 	if _root.visible:
 		_refresh()
+	else:
+		_search_field.release_focus()
+		_hide_tooltip()
 
 
 # ── Build ──────────────────────────────────────────────────────────────────────
@@ -69,26 +78,18 @@ func _build() -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0, 0, 0, 0.45)
+	dim.color = Color("#040d20b8")
 	# Click the backdrop while holding a picked-up stack to DROP it into the world.
 	dim.gui_input.connect(_on_backdrop_input)
 	_root.add_child(dim)
 
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(center)
 	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.custom_minimum_size = Vector2(740, 470)
-	panel.position = Vector2(-370, -235)
-	# Opaque, framed background so the busy game world doesn't bleed through.
-	var pst := StyleBoxFlat.new()
-	pst.bg_color = Color(0.07, 0.08, 0.12, 0.985)
-	pst.set_corner_radius_all(14)
-	pst.set_border_width_all(2)
-	pst.border_color = Color(0.4, 0.55, 0.85, 0.55)
-	pst.set_content_margin_all(18)
-	pst.shadow_color = Color(0, 0, 0, 0.5)
-	pst.shadow_size = 10
-	panel.add_theme_stylebox_override("panel", pst)
-	_root.add_child(panel)
+	panel.add_theme_stylebox_override("panel",UI.panel(22))
+	center.add_child(panel)
 
 	var hbox := HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 18)
@@ -96,19 +97,19 @@ func _build() -> void:
 
 	# ── Left: backpack ─────────────────────────────────────────────────────────
 	var left := VBoxContainer.new()
-	left.custom_minimum_size = Vector2(380, 0)
+	left.custom_minimum_size = Vector2(467, 0)
 	hbox.add_child(left)
 
 	var inv_title := Label.new()
-	inv_title.text = "INVENTÁRIO"
-	inv_title.add_theme_font_size_override("font_size", 18)
+	inv_title.text = "Mochila"
+	inv_title.add_theme_font_size_override("font_size", 31)
 	inv_title.add_theme_color_override("font_color", Color("#ffe566"))
 	left.add_child(inv_title)
 
 	# Equipped gear row
 	var equip_title := Label.new()
-	equip_title.text = "Equipado (clique p/ remover):"
-	equip_title.add_theme_font_size_override("font_size", 11)
+	equip_title.text = "Equipamento  /  Clique para remover"
+	equip_title.add_theme_font_size_override("font_size", 18)
 	equip_title.add_theme_color_override("font_color", Color("#aaccff"))
 	left.add_child(equip_title)
 
@@ -118,10 +119,10 @@ func _build() -> void:
 
 	# Summed defence + stat bonuses from worn gear (so the loadout's payoff is legible).
 	_equip_totals = Label.new()
-	_equip_totals.add_theme_font_size_override("font_size", 12)
+	_equip_totals.add_theme_font_size_override("font_size", 18)
 	_equip_totals.add_theme_color_override("font_color", Color("#bfe9c8"))
 	_equip_totals.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_equip_totals.custom_minimum_size = Vector2(380, 0)
+	_equip_totals.custom_minimum_size = Vector2(467, 0)
 	left.add_child(_equip_totals)
 
 	var sep := HSeparator.new()
@@ -134,27 +135,33 @@ func _build() -> void:
 	left.add_child(_backpack_grid)
 
 	var hint := Label.new()
-	hint.text = "A fila de cima é a HOTBAR. Esquerdo: pega/move/troca (clique no fundo p/ LARGAR) • Direito: usa/equipa"
+	hint.text = "A primeira fileira é a barra de atalhos.\nClique para mover ou trocar. Use o botão direito para equipar ou usar. Clique fora da mochila para soltar o item."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.custom_minimum_size = Vector2(380, 0)
-	hint.add_theme_font_size_override("font_size", 11)
+	hint.custom_minimum_size = Vector2(467, 0)
+	hint.add_theme_font_size_override("font_size", 18)
 	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.5))
 	left.add_child(hint)
+	var space := Control.new()
+	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.add_child(space)
+	var close := UI.button("Voltar ao jogo   [Esc]",_toggle,Vector2(200,38))
+	left.add_child(close)
 
 	# ── Right: crafting ─────────────────────────────────────────────────────────
 	var right := VBoxContainer.new()
-	right.custom_minimum_size = Vector2(300, 0)
+	right.custom_minimum_size = Vector2(464, 0)
 	hbox.add_child(right)
 
 	var craft_title := Label.new()
-	craft_title.text = "FABRICAÇÃO"
-	craft_title.add_theme_font_size_override("font_size", 18)
+	craft_title.text = "Fabricação"
+	craft_title.add_theme_font_size_override("font_size", 31)
 	craft_title.add_theme_color_override("font_color", Color("#88ccff"))
 	right.add_child(craft_title)
 
 	_station_label = Label.new()
-	_station_label.add_theme_font_size_override("font_size", 11)
+	_station_label.add_theme_font_size_override("font_size", 18)
 	_station_label.add_theme_color_override("font_color", Color("#aaccaa"))
+	_station_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	right.add_child(_station_label)
 
 	# Search / filter field — type to narrow the recipe list by name.
@@ -165,11 +172,26 @@ func _build() -> void:
 	_search_field.text_changed.connect(func(t: String):
 		_craft_filter = t.strip_edges().to_lower()
 		_refresh_crafting())
-	right.add_child(_search_field)
+	var search := HBoxContainer.new()
+	_search_field.add_theme_stylebox_override("normal",UI.box(Color("#102b3f"),Color("#34596b"),6,1))
+	_search_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_search_field.add_theme_font_size_override("font_size",21)
+	search.add_child(_search_field)
+	var toggle := Button.new()
+	UI.skin(toggle,19)
+	toggle.toggle_mode = true
+	toggle.text = "Só disponíveis"
+	toggle.custom_minimum_size.x = 148
+	toggle.toggled.connect(func(pressed):
+		_craftable_only = pressed
+		toggle.add_theme_color_override("font_focus_color",UI.INK if pressed else UI.TEXT)
+		_refresh_crafting())
+	search.add_child(toggle)
+	right.add_child(search)
 
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(300, 380)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(450, 388)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	right.add_child(scroll)
 
 	_craft_list = VBoxContainer.new()
@@ -193,7 +215,7 @@ func _build_tooltip() -> void:
 	st.shadow_color = Color(0, 0, 0, 0.6)
 	st.shadow_size = 8
 	_tip_panel.add_theme_stylebox_override("panel", st)
-	_tip_panel.custom_minimum_size = Vector2(190, 0)
+	_tip_panel.custom_minimum_size = Vector2(252, 0)
 	_tip_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tip_panel.visible = false
 	_tip_panel.z_index = 100
@@ -209,7 +231,7 @@ func _build_tooltip() -> void:
 func _tip_line(text: String, size: int, color: Color, italic: bool = false) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_font_size_override("font_size", size+5)
 	l.add_theme_color_override("font_color", color)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -462,7 +484,7 @@ func _mark_move_source(btn: Button) -> void:
 ## show a faint centred label (HEAD/CHEST/…).
 func _make_icon_button(item_id: String, placeholder: String, count: int = 0) -> Button:
 	var btn := Button.new()
-	btn.custom_minimum_size = Vector2(44, 44)
+	btn.custom_minimum_size = Vector2(65 if placeholder != "" else 44, 44)
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.clip_contents = true
 	if item_id != "":
@@ -485,7 +507,7 @@ func _make_icon_button(item_id: String, placeholder: String, count: int = 0) -> 
 			pl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 			pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			pl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			pl.add_theme_font_size_override("font_size", 10)
+			pl.add_theme_font_size_override("font_size", 14)
 			pl.add_theme_color_override("font_color", Color(0.55, 0.70, 0.95, 0.5))
 			pl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			btn.add_child(pl)
@@ -501,7 +523,7 @@ func _count_label(n: int) -> Label:
 	l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	l.offset_right = -3
 	l.offset_bottom = -1
-	l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_font_size_override("font_size", 18)
 	l.add_theme_color_override("font_color", Color.WHITE)
 	l.add_theme_color_override("font_outline_color", Color.BLACK)
 	l.add_theme_constant_override("outline_size", 3)
@@ -607,7 +629,7 @@ func _refresh_crafting() -> void:
 	var stations := _player.nearby_stations() if _player else {}
 	var names := ["Mãos"]
 	for st in stations:
-		names.append(st.capitalize())
+		names.append(STATION_LABELS.get(st,st.capitalize()))
 	_station_label.text = "Estações: " + ", ".join(names)
 
 	# Group ALL recipes by station (including stations you're NOT near) so the crafting
@@ -619,6 +641,11 @@ func _refresh_crafting() -> void:
 		if _craft_filter != "" and not Items.item_name(recipe_id).to_lower().contains(_craft_filter):
 			continue
 		var station: String = Items.RECIPES[recipe_id].get("station", "")
+		if _craftable_only:
+			if station!="" and not stations.has(station) and not Progression.station_unlocked(station):
+				continue
+			if not _inventory.has_materials(Items.RECIPES[recipe_id].get("materials",{})):
+				continue
 		if not groups.has(station):
 			groups[station] = []
 		groups[station].append(recipe_id)
@@ -637,15 +664,15 @@ func _refresh_crafting() -> void:
 		var near : bool = station == "" or stations.has(station) or Progression.station_unlocked(station)
 		var hdr : String = STATION_LABELS.get(station, station.capitalize())
 		if not near:
-			hdr += "  🔒 (descubra a estação)"
+			hdr += "   /   Descubra a estação"
 		_craft_list.add_child(_group_header(hdr))
 		for recipe_id in groups[station]:
 			_craft_list.add_child(_make_recipe_row(recipe_id, Items.RECIPES[recipe_id], near))
 
 	if not any:
 		var note := Label.new()
-		note.text = "Nada para fabricar aqui." if _craft_filter == "" else "Nenhuma receita corresponde."
-		note.add_theme_font_size_override("font_size", 12)
+		note.text = "Faltam materiais para fabricar." if _craftable_only else "Nenhuma receita corresponde."
+		note.add_theme_font_size_override("font_size", 18)
 		note.add_theme_color_override("font_color", Color(1, 1, 1, 0.45))
 		_craft_list.add_child(note)
 
@@ -653,7 +680,7 @@ func _refresh_crafting() -> void:
 func _group_header(text: String) -> Label:
 	var l := Label.new()
 	l.text = text.to_upper()
-	l.add_theme_font_size_override("font_size", 12)
+	l.add_theme_font_size_override("font_size", 18)
 	l.add_theme_color_override("font_color", Color("#88ccff"))
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
 	l.add_theme_constant_override("outline_size", 2)
@@ -669,7 +696,7 @@ func _make_recipe_row(recipe_id: String, recipe: Dictionary, near: bool = true) 
 	for mid in materials:
 		var need := int(materials[mid])
 		var have := _inventory.count_item(mid)
-		var mark := "" if have >= need else " ✗"
+		var mark := "" if have >= need else " (falta)"
 		mat_parts.append("%s %d/%d%s" % [Items.item_name(mid), have, need, mark])
 	var yield_n := int(recipe.get("yield", 1))
 	var suffix := (" (x%d)" % yield_n) if yield_n > 1 else ""
@@ -677,13 +704,18 @@ func _make_recipe_row(recipe_id: String, recipe: Dictionary, near: bool = true) 
 	var btn := Button.new()
 	btn.text = "%s%s\n   %s" % [Items.item_name(recipe_id), suffix, ", ".join(mat_parts)]
 	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	btn.custom_minimum_size = Vector2(0, 46)
+	btn.custom_minimum_size = Vector2(0, 54)
+	btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	btn.add_theme_stylebox_override("normal",UI.box(Color("#123642") if can else Color("#0f2537"),Color("#317164") if can else Color("#223d4d"),6,1))
+	btn.add_theme_stylebox_override("hover",UI.box(Color("#1d4154"),UI.ICE,6,1))
+	btn.add_theme_constant_override("outline_size",0)
+	btn.add_theme_constant_override("h_separation",12)
 	btn.icon = Items.get_icon(recipe_id)
-	btn.add_theme_font_size_override("font_size", 12)
+	btn.add_theme_font_size_override("font_size", 18)
 	# NOT disabled even when uncraftable — a disabled Button emits no mouse_entered, so the
 	# player could never inspect a locked recipe's tooltip. The click is gated in _on_craft
 	# instead (with a reason toast); the greyed-red text signals it's not yet craftable.
-	btn.add_theme_color_override("font_color", Items.rarity_color(recipe_id) if can else Color("#aa6f6f"))
+	btn.add_theme_color_override("font_color", Items.rarity_color(recipe_id) if can else Color("#e3b195"))
 	btn.pressed.connect(_on_craft.bind(recipe_id))
 	# Rich tooltip describing the crafted result.
 	btn.mouse_entered.connect(func():

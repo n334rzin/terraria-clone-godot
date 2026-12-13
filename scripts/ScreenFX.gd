@@ -34,10 +34,11 @@ var _flash_rect : ColorRect
 var _flash      : float = 0.0
 # --- ADDED: biome weather --- a full-screen colour wash that eases in while a biome
 # storm rages: warm sandy haze for a sandstorm, a pale-white whiteout for a blizzard.
-# Surface-only, like the rain dim. _biome_wx is the kind; _bwx eases 0→1.
+# Surface-only, like the rain dim. The two independent fades preserve storm colour.
 var _bwx_rect : ColorRect
 var _biome_wx : String = ""
-var _bwx      : float = 0.0
+var _snow_mix : float = 0.0
+var _dust_mix : float = 0.0
 
 const DISTORT_CODE := """
 shader_type canvas_item;
@@ -69,8 +70,8 @@ void fragment() {
 	float dist = length(d);
 	float ang = atan(d.y, d.x);
 	float rays = 0.78 + 0.22 * sin(ang * 13.0 + time * 0.4);
-	float falloff = smoothstep(0.95, 0.0, dist);
-	float a = rays * falloff * falloff * strength * 0.18;
+	float falloff = 1.0 - smoothstep(0.0, 0.95, dist);
+	float a = rays * falloff * falloff * strength * 0.13;
 	COLOR = vec4(vec3(1.0, 0.95, 0.78) * a, a);
 }
 """
@@ -127,7 +128,7 @@ func _ready() -> void:
 	add_child(_flash_rect)
 	Events.lightning.connect(func(): _flash = 1.0)
 	# Biome-weather wash — a plain coloured rect (no shader) above the overcast dim whose
-	# colour + alpha are driven each frame from the eased _bwx. Tint is chosen by kind.
+	# colour and alpha follow the individual storm intensities.
 	_bwx_rect = ColorRect.new()
 	_bwx_rect.color = Color(0.80, 0.68, 0.42, 0.0)
 	_bwx_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -204,15 +205,15 @@ func _process(dt: float) -> void:
 	_rain_dim.color = Color(0.10, 0.13, 0.22, _rain * 0.22 * (1.0 - cave))
 	_flash = move_toward(_flash, 0.0, dt * 5.0)   # fast decay
 	_flash_rect.color = Color(0.85, 0.90, 1.0, _flash * 0.55 * (1.0 - cave))
-	# Biome-weather wash: ease in/out, surface-only (1 - cave). Sandstorm = warm sandy
-	# haze; blizzard = a pale whiteout. This haze is the dominant "a storm is raging" cue
-	# (more than the particles), so it's pushed fairly strong while staying playable.
-	_bwx = move_toward(_bwx, 1.0 if _biome_wx != "" else 0.0, dt * 0.7)
-	if _biome_wx == "blizzard":
-		_bwx_rect.color = Color(0.90, 0.94, 1.0, _bwx * 0.42 * (1.0 - cave))
-	else:
-		# Sandstorm (and the fade-out of either) uses the warm sandy tint.
-		_bwx_rect.color = Color(0.82, 0.66, 0.38, _bwx * 0.48 * (1.0 - cave))
+	# The skyline carries most of the storm tint. Preserve the character’s
+	# silhouette and fade snow out as snow, without a sudden shift to ochre.
+	_snow_mix = move_toward(_snow_mix, 1.0 if _biome_wx == "blizzard" else 0.0, dt * 0.7)
+	_dust_mix = move_toward(_dust_mix, 1.0 if _biome_wx == "sandstorm" else 0.0, dt * 0.7)
+	var snow := Color(0.90, 0.94, 1.0)
+	var sand := Color(0.82, 0.66, 0.38)
+	var shade := sand.lerp(snow, _snow_mix / maxf(0.001, _snow_mix + _dust_mix))
+	shade.a = (0.22 * _snow_mix + 0.25 * _dust_mix) * (1.0 - cave)
+	_bwx_rect.color = shade
 
 	_distort_mat.set_shader_parameter("time", _time)
 	_distort_mat.set_shader_parameter("heat", _heat)
@@ -223,7 +224,7 @@ func _process(dt: float) -> void:
 	if _ray_rect.visible:
 		_ray_mat.set_shader_parameter("time", _time)
 		_ray_mat.set_shader_parameter("strength", _rays)
-		_ray_mat.set_shader_parameter("sun_uv", Vector2(t, 0.62 - 0.5 * sin(t * PI)))
+		_ray_mat.set_shader_parameter("sun_uv", SkyView.sun_uv(t, day_light))
 
 	if _fog_rect.visible:
 		_fog_mat.set_shader_parameter("time", _time)

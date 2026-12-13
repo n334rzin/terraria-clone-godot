@@ -1,14 +1,14 @@
 ## StoryBeatUI.gd — cinematic story cards for key narrative moments.
 ## Listens to StoryManager.act_changed (big ACT title cards) and story_beat (a few
-## curated high-drama beats) and presents each as a centered, letterboxed card that
+## curated high-drama beats) and presents each as a compact overhead card that
 ## fades in, holds, and fades out — so the story lands as an on-screen MOMENT instead
 ## of a fleeting toast. Spawned by StoryManager; the rest of the beats stay as S.A.M.
 ## transmissions so this doesn't spam a card for every line.
 extends CanvasLayer
 
-const HOLD     := 3.6
-const FADE_IN  := 0.8
-const FADE_OUT := 1.2
+const HOLD     := 2.45
+const FADE_IN  := 0.35
+const FADE_OUT := 0.65
 
 # Evocative subtitle under each Act title (keyed by StoryManager.Act enum int).
 const ACT_SUB := {
@@ -41,8 +41,10 @@ var _tween : Tween = null
 
 
 func _ready() -> void:
-	layer = 30
-	process_mode = Node.PROCESS_MODE_ALWAYS
+	layer = 10
+	process_mode = Node.PROCESS_MODE_PAUSABLE
+	Events.quit_to_menu.connect(_free_root)
+	Events.game_over.connect(_free_root)
 	if StoryManager != null:
 		if StoryManager.has_signal("act_changed"):
 			StoryManager.act_changed.connect(_on_act)
@@ -92,58 +94,42 @@ func _show_card(title: String, sub: String, title_size: int, accent: Color) -> v
 	_root.modulate.a = 0.0
 	add_child(_root)
 
-	# Light dim only — the card should READ over gameplay, not black it out. A heavy
-	# dim at the very start of a new game felt like the screen was being covered.
-	var dim := ColorRect.new()
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0, 0, 0, 0.18)
-	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(dim)
-
-	# Cinematic letterbox bars.
-	var top_bar := ColorRect.new()
-	top_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top_bar.offset_bottom = 70
-	top_bar.color = Color(0, 0, 0, 0.92)
-	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(top_bar)
-	var bot_bar := ColorRect.new()
-	bot_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bot_bar.offset_top = -70
-	bot_bar.color = Color(0, 0, 0, 0.92)
-	bot_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(bot_bar)
-
-	# Centred title + subtitle.
-	var vbox := VBoxContainer.new()
-	vbox.set_anchors_preset(Control.PRESET_CENTER)
-	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.custom_minimum_size = Vector2(760, 0)
-	vbox.position = Vector2(-380, -56)
-	_root.add_child(vbox)
-
-	var tlbl := Label.new()
-	tlbl.text = title
-	tlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	tlbl.add_theme_font_size_override("font_size", title_size)
-	tlbl.add_theme_color_override("font_color", accent)
-	vbox.add_child(tlbl)
-
-	if sub != "":
-		var sp := Control.new()
-		sp.custom_minimum_size = Vector2(0, 14)
-		vbox.add_child(sp)
-		var slbl := Label.new()
-		slbl.text = sub
-		slbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		slbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		slbl.custom_minimum_size = Vector2(760, 0)
-		slbl.add_theme_font_size_override("font_size", 20)
-		slbl.add_theme_color_override("font_color", Color(0.86, 0.92, 0.98, 0.95))
-		vbox.add_child(slbl)
-
+	var holder := CenterContainer.new()
+	holder.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	holder.offset_top = 28
+	holder.offset_left = -272
+	holder.offset_right = 272
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(holder)
+	var card := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#081a30e9")
+	style.border_color = accent
+	style.border_width_top = 2
+	style.set_content_margin_all(11)
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_theme_stylebox_override("panel",style)
+	holder.add_child(card)
+	var group := VBoxContainer.new()
+	group.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(group)
+	for line in [title,sub]:
+		if line == "":
+			continue
+		var lbl := Label.new()
+		lbl.text = line
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lbl.custom_minimum_size.x = 490
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.add_theme_color_override("font_color",accent if line==title else Color("#ffedce"))
+		lbl.add_theme_font_size_override("font_size",mini(title_size,30) if line==title else 20)
+		lbl.add_theme_constant_override("outline_size",0)
+		group.add_child(lbl)
+	_root.position.y = -14.0
 	_tween = create_tween()
 	_tween.tween_property(_root, "modulate:a", 1.0, FADE_IN)
+	_tween.parallel().tween_property(_root, "position:y", 0.0, FADE_IN).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_tween.tween_interval(HOLD)
 	_tween.tween_property(_root, "modulate:a", 0.0, FADE_OUT)
 	_tween.tween_callback(_free_root)

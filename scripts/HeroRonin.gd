@@ -1,41 +1,33 @@
-## HeroRonin.gd
-## The player's protagonist sprite — a modular pixel-art paper-doll at the townsfolk
-## size (24x34). The default look is the KOF-inspired hero the player chose (crimson
-## fringe, black bolero + popped white collar, white coat-tail, red boots), but every
-## region now has multiple STYLES as well as colours so the customiser can change the
-## hair, top, pants and shoes independently:
-##   hairstyle: franja / espetado / rabo / curto / moicano / longo
-##   top:       bolero / jaqueta / moletom / colete / camiseta / sobretudo
-##   pants:     justa / larga / bermuda / saia
-##   shoes:     botas / tenis / sapato / sandalia
-## compose(sel) returns the full pose set ({idle,walk1,walk2,jump,mine1,mine2,h}).
+## Core-9 scout. Pixel poses are rasterised once, on appearance changes.
+## Save slots keep their original indices. Poses use a single shared hand anchor
+## for the articulated forearm and held item, including mirrored frames.
 class_name HeroRonin
 
-const W := 24
-const H := 34
-const OUTLINE := Color(0.05, 0.05, 0.07)
-const GOLD := Color(0.87, 0.70, 0.28)
-const SOLE := Color(0.06, 0.06, 0.09)
-const WHITE := Color(0.93, 0.91, 0.85)
+const W := 32
+const H := 36
+const OUTLINE := Color("#101425")
+const INK := Color("#192437")
+const GOLD := Color("#ffb654")
+const COPPER := Color("#a45731")
+const ICE := Color("#86fff1")
+const TEAL := Color("#289eac")
+const WHITE := Color("#fff0ce")
 
-# ── Colour palettes (the customiser cycles an index into each) ─────────────────
 const HAIR := [
-	Color(0.82, 0.13, 0.13), Color(0.80, 0.82, 0.88), Color(0.16, 0.13, 0.18),
-	Color(0.86, 0.68, 0.30), Color(0.40, 0.26, 0.14), Color(0.20, 0.70, 0.66),
-	Color(0.56, 0.30, 0.72), Color(0.93, 0.93, 0.96),
+	Color("#da3d38"), Color("#c6cddf"), Color("#30243a"), Color("#dcaa4f"),
+	Color("#784228"), Color("#30b5ad"), Color("#9253bf"), Color("#f2e9f8"),
 ]
-const CLOTH := [   # top / jacket colour
-	Color(0.14, 0.14, 0.17), Color(0.15, 0.20, 0.34), Color(0.33, 0.11, 0.15),
-	Color(0.14, 0.27, 0.18), Color(0.27, 0.28, 0.33), Color(0.27, 0.14, 0.34),
+const CLOTH := [
+	Color("#214052"), Color("#304875"), Color("#752539"),
+	Color("#285041"), Color("#555969"), Color("#55346a"),
 ]
-const TRIM := [   # pants / boots colour
-	Color(0.66, 0.10, 0.12), Color(0.18, 0.34, 0.60), Color(0.16, 0.43, 0.25),
-	Color(0.41, 0.18, 0.53), Color(0.66, 0.50, 0.16), Color(0.18, 0.19, 0.23),
-	Color(0.12, 0.47, 0.47),
+const TRIM := [
+	Color("#a92e39"), Color("#325c9a"), Color("#2d7149"),
+	Color("#72368b"), Color("#b48330"), Color("#313343"), Color("#247d83"),
 ]
 const SKIN := [
-	Color(0.92, 0.76, 0.62), Color(0.86, 0.67, 0.51), Color(0.76, 0.57, 0.42),
-	Color(0.62, 0.44, 0.30), Color(0.47, 0.33, 0.22), Color(0.34, 0.24, 0.18),
+	Color("#f4c9a0"), Color("#e4b188"), Color("#ce9267"),
+	Color("#aa7150"), Color("#815337"), Color("#5f4030"),
 ]
 
 # ── Customiser slots ────────────────────────────────────────────────────────────
@@ -54,27 +46,70 @@ const DEFAULT_SEL := {
 	"calca": 0, "corcalca": 0, "sapato": 0, "pele": 2,
 }
 
+# Feet are measured at the sole, hands at the grip. The last three values are
+# shoulder lean, vertical compression and the trailing scarf's vertical offset.
+# Positive y points down. The planted foot is always at y=33.
+enum { FOOT, FAR_FOOT, HAND, FAR_HAND, LEAN, BOB, TAIL }
 const POSES := {
-	"idle":  { "legf": Vector2i(0, 0),  "legb": Vector2i(0, 0),  "arm": Vector2i(0, 0),  "bob": 0 },
-	"walk1": { "legf": Vector2i(2, 0),  "legb": Vector2i(-2, 0), "arm": Vector2i(1, 1),  "bob": -1 },
-	"walk2": { "legf": Vector2i(-2, 0), "legb": Vector2i(2, 0),  "arm": Vector2i(-1, 0), "bob": 0 },
-	"jump":  { "legf": Vector2i(2, -2), "legb": Vector2i(-2, -1),"arm": Vector2i(1, -5), "bob": -1 },
-	# A three-step overhead chop (wind-up → strike → follow-through). The Player drives
-	# the frame index from the swing progress so the body stays in sync with the held
-	# weapon's arc instead of looping/flickering.
-	"mine1": { "legf": Vector2i(0, 0),  "legb": Vector2i(0, 0),  "arm": Vector2i(-2, -8), "bob": 0 },
-	"mine2": { "legf": Vector2i(1, 0),  "legb": Vector2i(-1, 0), "arm": Vector2i(4, -2),  "bob": 0 },
-	"mine3": { "legf": Vector2i(1, 0),  "legb": Vector2i(-1, 0), "arm": Vector2i(5, 6),   "bob": 1 },
-	# Treading water — two alternating paddle frames. The body stays upright (the pose
-	# system only offsets limbs/bob); the legs scissor front/back and the front arm
-	# sweeps up-forward then pulls down-back, with the bob rocking the opposite way so
-	# it reads as a buoyant paddle/kick.
-	"swim":  { "legf": Vector2i(3, 1),  "legb": Vector2i(-3, -1), "arm": Vector2i(3, -4), "bob": -1 },
-	"swim2": { "legf": Vector2i(-3, -1),"legb": Vector2i(3, 1),   "arm": Vector2i(4, 5),  "bob": 1 },
+	"idle":    [Vector2i(13,33), Vector2i(19,33), Vector2i(16,23), Vector2i(21,22), 0,0,4],
+	"breathe": [Vector2i(13,33), Vector2i(19,33), Vector2i(16,22), Vector2i(21,21), 0,-1,6],
+	"blink":   [Vector2i(13,33), Vector2i(19,33), Vector2i(16,23), Vector2i(21,22), 0,0,5],
+	# Contact, weight, passing, flight. The arms counter-rotate with the feet.
+	"walk1":   [Vector2i(23,33), Vector2i(9,30),  Vector2i(8,20),  Vector2i(24,16), 2,0,0],
+	"load1":   [Vector2i(17,33), Vector2i(9,28),  Vector2i(9,22),  Vector2i(24,18), 2,1,1],
+	"pass1":   [Vector2i(11,33), Vector2i(16,29), Vector2i(15,23), Vector2i(21,21), 2,0,2],
+	"lift1":   [Vector2i(8,31),  Vector2i(21,30), Vector2i(21,19), Vector2i(14,20), 2,-1,1],
+	"walk2":   [Vector2i(9,30),  Vector2i(23,33), Vector2i(22,16), Vector2i(12,19), 2,0,-1],
+	"load2":   [Vector2i(9,28),  Vector2i(17,33), Vector2i(21,18), Vector2i(14,22), 2,1,0],
+	"pass2":   [Vector2i(16,29), Vector2i(11,33), Vector2i(16,23), Vector2i(20,21), 2,0,2],
+	"lift2":   [Vector2i(21,30), Vector2i(8,31),  Vector2i(10,21), Vector2i(24,18), 2,-1,1],
+	"rise":    [Vector2i(11,33), Vector2i(19,28), Vector2i(10,21), Vector2i(23,11), 1,-1,6],
+	"jump":    [Vector2i(10,30), Vector2i(19,28), Vector2i(8,19),  Vector2i(23,12), 1,-1,4],
+	"apex":    [Vector2i(11,28), Vector2i(20,30), Vector2i(7,17),  Vector2i(25,15), 1,0,1],
+	"fall":    [Vector2i(12,31), Vector2i(21,33), Vector2i(6,13),  Vector2i(25,13), 0,0,-4],
+	"brace":   [Vector2i(11,33), Vector2i(21,33), Vector2i(7,17),  Vector2i(25,17), 1,1,-6],
+	"land":    [Vector2i(11,33), Vector2i(21,33), Vector2i(17,30), Vector2i(25,23), 3,5,-4],
+	"recover": [Vector2i(12,33), Vector2i(20,33), Vector2i(13,26), Vector2i(23,23), 2,2,0],
+	"brake":   [Vector2i(9,33),  Vector2i(21,33), Vector2i(7,20),  Vector2i(21,20),-2,2,0],
+	"dash":    [Vector2i(6,31),  Vector2i(17,30), Vector2i(8,18),  Vector2i(26,19), 5,3,-3],
+	"dashout": [Vector2i(9,32),  Vector2i(21,31), Vector2i(9,20),  Vector2i(24,19), 3,1,-1],
+	"hurt":    [Vector2i(13,33), Vector2i(21,30), Vector2i(15,18), Vector2i(21,15),-3,1,-2],
+	"hang":    [Vector2i(13,33), Vector2i(19,30), Vector2i(17,10), Vector2i(21,9), -1,0,4],
+	"ride":    [Vector2i(14,31), Vector2i(22,31), Vector2i(18,21), Vector2i(23,19), 1,2,2],
+	"swim":    [Vector2i(10,31), Vector2i(22,29), Vector2i(7,15),  Vector2i(24,21), 1,0,0],
+	"stroke":  [Vector2i(12,32), Vector2i(19,32), Vector2i(12,23), Vector2i(25,17), 1,-1,-2],
+	"swim2":   [Vector2i(20,29), Vector2i(10,31), Vector2i(20,20), Vector2i(22,14), 1,0,-1],
+	"paddle":  [Vector2i(17,31), Vector2i(12,31), Vector2i(17,15), Vector2i(22,22), 1,1,2],
+	"climb":   [Vector2i(17,33), Vector2i(20,28), Vector2i(20,11), Vector2i(23,18), 1,0,3],
+	"grip1":   [Vector2i(18,31), Vector2i(20,30), Vector2i(21,14), Vector2i(22,15), 1,-1,4],
+	"climb2":  [Vector2i(19,28), Vector2i(18,33), Vector2i(20,19), Vector2i(22,10), 1,0,5],
+	"grip2":   [Vector2i(17,31), Vector2i(19,31), Vector2i(19,15), Vector2i(24,16), 1,-1,3],
+	"mine1":   [Vector2i(12,33), Vector2i(20,33), Vector2i(10,12), Vector2i(21,21),-1,0,4],
+	"reach":   [Vector2i(12,33), Vector2i(20,33), Vector2i(14,9),  Vector2i(23,19), 0,-1,4],
+	"mine2":   [Vector2i(12,33), Vector2i(20,33), Vector2i(22,14), Vector2i(21,21), 2,0,0],
+	"mine3":   [Vector2i(11,33), Vector2i(21,33), Vector2i(23,23), Vector2i(21,22), 3,2,-1],
+	"return":  [Vector2i(12,33), Vector2i(20,33), Vector2i(19,24), Vector2i(21,22), 1,1,1],
+}
+
+const CLIPS := {
+	"idle": ["idle", "breathe", "blink"],
+	"walk": ["walk1", "load1", "pass1", "lift1", "walk2", "load2", "pass2", "lift2"],
+	"jump": ["rise", "jump", "apex", "fall", "brace"],
+	"landing": ["land", "recover"], "brake": ["brake"],
+	"dash": ["dash", "dashout"], "hurt": ["hurt"], "hang": ["hang"], "ride": ["ride"],
+	"swim": ["swim", "stroke", "swim2", "paddle"],
+	"climb": ["climb", "grip1", "climb2", "grip2"],
+	"attack": ["mine1", "reach", "mine2", "mine3", "return"],
 }
 
 
-# ── Public API ───────────────────────────────────────────────────────────────────
+static func grip(animation: StringName, frame: int) -> Vector2:
+	if animation == &"moving_attack":
+		animation = &"attack"
+		frame = frame / CLIPS.walk.size()
+	var pose: String = CLIPS[animation][frame]
+	return Vector2(POSES[pose][HAND]) + Vector2(0.5, 0.5) - Vector2(W, H) * 0.5
+
 
 static func presets() -> Array:
 	return [
@@ -101,330 +136,272 @@ static func resolve(sel: Dictionary) -> Dictionary:
 	}
 
 
-static func compose(sel := {}) -> Dictionary:
+static func compose(sel := {}, armour := {}, include_strikes := false) -> Dictionary:
 	var kit := resolve(sel)
+	kit.merge(armour)
 	var out := { "h": H }
 	for pose_name in POSES:
-		out[pose_name] = ImageTexture.create_from_image(_render(POSES[pose_name], kit))
+		out[pose_name] = ImageTexture.create_from_image(_render(pose_name, kit))
+	if include_strikes:
+		# Bake the 5 × 8 combinations once. Legs follow distance, the upper
+		# body follows tool timing. The menu needs only the single poses.
+		var moving: Array[Texture2D] = []
+		for action in CLIPS.attack:
+			for stride in CLIPS.walk:
+				moving.append(ImageTexture.create_from_image(_render(action, kit, stride)))
+		out["moving_attack"] = moving
 	return out
 
 
 static func texture(sel := {}) -> Texture2D:
-	return ImageTexture.create_from_image(_render(POSES["idle"], resolve(sel)))
+	return ImageTexture.create_from_image(_render("idle", resolve(sel)))
 
 
-# ── Raster helpers ──────────────────────────────────────────────────────────────
-
-static func _px(img: Image, x: int, y: int, c: Color) -> void:
-	if x >= 0 and y >= 0 and x < W and y < H:
-		img.set_pixel(x, y, c)
-
+# A stroke is a chain of square dabs on the pixel grid. All limbs have two
+# segments, so feet can plant while knees flex and the shoulders keep moving.
 static func _rect(img: Image, x: int, y: int, w: int, h: int, c: Color) -> void:
-	for j in range(h):
-		for i in range(w):
-			_px(img, x + i, y + j, c)
-
-static func _disc(img: Image, cx: int, cy: int, r: int, c: Color) -> void:
-	for y in range(cy - r, cy + r + 1):
-		for x in range(cx - r, cx + r + 1):
-			if (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r:
-				_px(img, x, y, c)
-
-static func _limb(img: Image, a: Vector2i, b: Vector2i, half: int, c: Color) -> void:
-	var steps := maxi(absi(b.x - a.x), absi(b.y - a.y))
-	if steps == 0:
-		steps = 1
-	for i in range(steps + 1):
-		var t := float(i) / float(steps)
-		var x := int(round(lerpf(float(a.x), float(b.x), t)))
-		var y := int(round(lerpf(float(a.y), float(b.y), t)))
-		_rect(img, x - half, y - half, half * 2 + 1, half * 2 + 1, c)
+	img.fill_rect(Rect2i(x, y, w, h), c)
 
 
-# ── Render one pose ───────────────────────────────────────────────────────────────
+static func _stroke(img: Image, a: Vector2i, b: Vector2i, w: int, c: Color) -> void:
+	var span := maxi(1, maxi(absi(a.x - b.x), absi(a.y - b.y)))
+	var step := Vector2(b - a) / float(span)
+	var pt := Vector2(a)
+	var r := w >> 1
+	for i in range(span + 1):
+		_rect(img, roundi(pt.x) - r, roundi(pt.y) - r, w, w, c)
+		pt += step
 
-static func _render(pose: Dictionary, kit: Dictionary) -> Image:
+
+static func _stamp(img: Image, x: int, y: int, rows: Array, colors: Dictionary) -> void:
+	for row in rows:
+		for i in range(row.length()):
+			if row[i] != ".":
+				img.set_pixel(x+i, y, colors[row[i]])
+		y += 1
+
+
+static func _render(key: String, kit: Dictionary, stride: String = "") -> Image:
 	var img := Image.create(W, H, false, Image.FORMAT_RGBA8)
-	_draw(img, kit, pose)
+	var p: Array = POSES[key]
+	var legs: Array = p if stride.is_empty() else POSES[stride]
+	var tilt: int = p[LEAN]
+	var b: int = p[BOB]
+	var chest := Vector2i(16 + roundi(tilt * 0.65), 16+b)
+	var hip := Vector2i(16, 23 + roundi(b * 0.65))
+	var head := Vector2i(16+tilt, 2+b)
+	var neckline := chest + Vector2i(-4, -2)
+	var scarf := Vector2i(maxi(tilt + 3, 2), neckline.y + int(p[TAIL]))
+	# Split scarf, lit upper edge and a secondary, slightly delayed hem.
+	var cloth: Color = kit["jacket"]
+	var accent := GOLD if kit["top"] == 0 else cloth.lightened(0.45)
+	_stroke(img, neckline + Vector2i(0,2), scarf + Vector2i(3,3), 2, accent.darkened(0.38))
+	_stroke(img, neckline, scarf, 3, accent.darkened(0.21))
+	_stroke(img, neckline - Vector2i(0,1), scarf - Vector2i(0,1), 1, accent)
+	_rect(img, scarf.x, scarf.y, 2, 1, WHITE)
+	_arm(img, chest + Vector2i(3,1), p[FAR_HAND], kit, true)
+	_leg(img, hip + Vector2i(2,0), legs[FAR_FOOT], kit, true)
+	_leg(img, hip - Vector2i(2,0), legs[FOOT], kit, false)
+	_body(img, chest, hip, kit)
+	_head(img, head.x, head.y, kit, key in ["blink", "land", "hurt"])
+	# Wrap the collar below the chin, leaving the face free.
+	_stroke(img, neckline, chest + Vector2i(3,-1), 3, accent.darkened(0.28))
+	_stroke(img, neckline, chest + Vector2i(3,-1), 1, accent)
+	_rect(img, neckline.x, neckline.y-1, 3, 1, WHITE)
+	_arm(img, chest + Vector2i(-3,1), p[HAND], kit, false)
 	_outline(img)
 	return img
 
 
-static func _draw(img: Image, kit: Dictionary, pose: Dictionary) -> void:
-	var b: int = pose["bob"]
-	var lf: Vector2i = pose["legf"]
-	var lb: Vector2i = pose["legb"]
-	var am: Vector2i = pose["arm"]
-
+static func _head(img: Image, x: int, y: int, kit: Dictionary, closed: bool) -> void:
 	var hair: Color = kit["hair"]
+	var skin: Color = kit["skin"]
+	var sh := hair.darkened(0.40).lerp(INK, 0.23)
+	var hi := hair.lerp(Color("#ffd485"), 0.34)
+	var face := { "D": skin.darkened(0.25), "S": skin, "L": skin.lightened(0.18),
+		"T": skin.lerp(Color("#df5a3a"), 0.34), "H": sh, "K": OUTLINE, "W": WHITE }
+	_stamp(img, x-4, y+4, [
+		"HHDDSSSSSL", "HDDSSSHHHL", "HHDSSSSSSL", "HDDSSTSSSL",
+		"HHDDSTTSLL", ".HDDSSSSSD", "...DDSSSDS", "....DDSSD.",
+	], face)
+	_rect(img, x+3, y+6, 2, 1 if closed else 3, OUTLINE)
+	if not closed:
+		_rect(img, x+3, y+6, 1, 1, WHITE)
+		_rect(img, x+3, y+8, 1, 1, TEAL)
+	_rect(img, x+6, y+8, 1, 1, skin.lightened(0.14))
+	_rect(img, x+4, y+10, 1, 1, skin.darkened(0.42))
+
+	var ramp := { "D": sh, "R": hair, "H": hi, "W": hair.lightened(0.48) }
+	match kit["hairstyle"]:
+		0: # Side-swept crest with a broken sunlit edge
+			_stamp(img, x-7, y, [
+				"....HH..HHH...", "..DHRRHHHHRRH.", ".DHHRRRRRRRRRH", "RRRRRDRRRDRRR.",
+				".DRRDRDDRRDDR.", ".DRDDDDDRD.D..", "DDRDDD..D.....", ".DDDD.........",
+				"..DD..........", ".DD...........", "..D...........",
+			], ramp)
+		1:
+			_stamp(img, x-7, y, [
+				".H...H..H..H..", ".RH.HR.HR.HRH.", "DRRHRRHRRRRRH.", "DRRRRRRRDRRRRR",
+				".DRRDRRDDDD...", "DDDDDDD.......", ".DDD..........", ".DD...........",
+			], ramp)
+		2:
+			_stroke(img, Vector2i(x-5,y+4), Vector2i(x-9,y+10), 4, sh)
+			_stroke(img, Vector2i(x-7,y+8), Vector2i(x-8,y+15), 3, hair)
+			_rect(img, x-9, y+9, 1, 4, hi)
+			_rect(img, x-7, y+5, 2, 2, GOLD)
+			_stamp(img, x-5, y+1, ["..HHHHHHH..", ".HRRRRRRRH.", "HRRRRRRRRRH",
+				"RRRRRRDDDRR", "DRDDDDD...D", "DDDD.......", "DDD........"], ramp)
+		3:
+			_stamp(img, x-5, y+2, ["..HHHHHHHH.", ".HRRRRRRRRH", "HRRRRDDDDRD",
+				"RRRDD.....D", "DRD........", "DD.........", "DD........."], ramp)
+		4:
+			_rect(img, x-5, y+4, 11, 2, sh)
+			_rect(img, x-5, y+5, 3, 4, sh)
+			_stamp(img, x-2, y, [".HHHHHH", "HRRRRRR", "HRRRRR.", "DRRRDD.", "DDDD..."], ramp)
+		5:
+			_rect(img, x-6, y+5, 5, 11, sh)
+			_rect(img, x-6, y+6, 2, 9, hair)
+			_rect(img, x-6, y+7, 1, 5, hi)
+			_stamp(img, x-6, y, ["....HHHHHH..", "..HHHRRRRRH.", ".HRRRRRRRRRH",
+				"HRRRRRDRRRRR", "RRRRRDD.DRRR", "DRRRDD...DDR", "DRRDD......D", "DDRD........"], ramp)
+
+	# The sensor is slotted into the headband, so equipped metal reads on
+	# every hairstyle without removing the player's chosen hair and skin.
+	if kit.has("helmet"):
+		var helm: Color = kit["helmet"]
+		_stamp(img, x-6, y, ["...HHHHHHH...", ".HHMMMMMMMH..", "HMMMMMMMMMMH.",
+			"MMDDDDDDDDDDH", "MDDMMMMMMMMMM", "DDD..........", "DD..........."],
+			{"D":helm.darkened(0.45), "M":helm, "H":helm.lightened(0.4)})
+	_rect(img, x-6, y+5, 5, 2, INK)
+	_rect(img, x-6, y+5, 3, 1, COPPER)
+	_stamp(img, x-5, y+6, [".AA.", "AQQK", "AWWK", ".KK."],
+		{"A":GOLD, "K":INK, "Q":TEAL, "W":ICE})
+
+
+static func _body(img: Image, c: Vector2i, hip: Vector2i, kit: Dictionary) -> void:
+	var cloth: Color = kit["jacket"]
+	var dark := cloth.darkened(0.42)
+	var light := cloth.lightened(0.23)
+	var top: int = kit["top"]
+	var x := c.x
+	var y := c.y
+	_stroke(img, c + Vector2i(0,2), hip - Vector2i(0,3), 9, cloth)
+	_stroke(img, c + Vector2i(3,1), hip + Vector2i(3,-2), 3, dark)
+	_stroke(img, c - Vector2i(3,0), hip - Vector2i(3,2), 2, light)
+	match top:
+		0: # Expedition harness, relay clasp and lower trim
+			_stroke(img, c - Vector2i(2,0), hip + Vector2i(2,-1), 2, INK)
+			_stroke(img, c - Vector2i(2,0), hip + Vector2i(2,-1), 1, COPPER)
+			_rect(img, x+1, y+2, 3, 3, TEAL)
+			_rect(img, x+1, y+2, 2, 2, ICE)
+		1:
+			_stroke(img, c + Vector2i(1,0), hip + Vector2i(1,-2), 1, light)
+			_rect(img, x+1, y+2, 1, 2, GOLD)
+		2:
+			_rect(img, x-5, y-2, 3, 5, light)
+			_rect(img, x-1, y+2, 1, 2, WHITE)
+			_rect(img, x+3, y+2, 1, 2, WHITE)
+			_rect(img, hip.x-1, hip.y-3, 5, 2, dark)
+		3:
+			_stroke(img, c + Vector2i(1,0), hip + Vector2i(1,-2), 3, WHITE)
+			_rect(img, x+1, y+2, 1, 1, GOLD)
+		4:
+			_rect(img, x, y+1, 3, 2, TEAL)
+			_rect(img, x+1, y+2, 1, 2, ICE)
+		5:
+			_rect(img, hip.x-5, hip.y, 9, 5, cloth)
+			_rect(img, hip.x-5, hip.y+4, 9, 1, light)
+			_rect(img, hip.x+2, hip.y, 2, 5, dark)
+			_rect(img, hip.x+1, hip.y-5, 1, 10, dark)
+			_rect(img, x+1, y+2, 1, 1, GOLD)
+	if kit.has("chest_armor"):
+		var plate: Color = kit["chest_armor"]
+		_stamp(img, x-3, y, ["HHHHHHH.", "MMMMMMMH", "DMDDQDDM", ".DMQQQMD", "..DDQDD."],
+			{"D":plate.darkened(0.5),"H":plate.lightened(0.45),"M":plate,"Q":ICE})
+	_rect(img, hip.x-4, hip.y-1, 9, 2, INK)
+	_rect(img, hip.x-4, hip.y-1, 3, 2, COPPER)
+	_rect(img, hip.x+1, hip.y-1, 2, 2, GOLD)
+	_rect(img, hip.x+2, hip.y, 1, 1, COPPER)
+
+
+static func _arm(img: Image, shoulder: Vector2i, hand: Vector2i, kit: Dictionary, far: bool) -> void:
+	var top: int = kit["top"]
+	var sleeve: Color = WHITE if top == 3 else kit["jacket"]
+	var skin: Color = kit["skin"]
+	if far:
+		sleeve = sleeve.darkened(0.34)
+		skin = skin.darkened(0.32)
+	var elbow := (shoulder + hand) / 2
+	var delta := hand - shoulder
+	elbow += Vector2i(-1 if delta.x >= 0 else 1, 2 if absi(delta.y) < 5 else 0)
+	_stroke(img, shoulder, elbow, 4, sleeve.darkened(0.28))
+	_stroke(img, shoulder, elbow, 3, sleeve)
+	_stroke(img, elbow, hand, 3, skin if top == 4 else sleeve.darkened(0.16))
+	if not far:
+		var guard: Color = kit.get("chest_armor", sleeve)
+		_rect(img, shoulder.x-2, shoulder.y-2, 4, 1, guard.lightened(0.39))
+		_rect(img, shoulder.x-2, shoulder.y-1, 4, 2, guard)
+		_rect(img, shoulder.x-2, shoulder.y, 2, 1, GOLD)
+		var cuff := Vector2i(Vector2(hand).lerp(Vector2(elbow), 0.43).round())
+		_rect(img, cuff.x-2, cuff.y-1, 4, 3, INK)
+		_rect(img, cuff.x-2, cuff.y-1, 3, 1, TEAL)
+		_rect(img, cuff.x-2, cuff.y, 2, 1, ICE)
+	_rect(img, hand.x-1, hand.y-1, 3, 3, skin.darkened(0.3))
+	_rect(img, hand.x, hand.y-1, 2, 2, skin)
+
+
+static func _leg(img: Image, hip: Vector2i, foot: Vector2i, kit: Dictionary, far: bool) -> void:
 	var trim: Color = kit["trim"]
 	var skin: Color = kit["skin"]
-	var jac: Color = kit["jacket"]
-	var top: int = kit["top"]
-	# Collar / coat-tail accent: iconic off-white for the bolero & long coat, else a
-	# light tint of the garment so trims still read.
-	var accent: Color = WHITE if (top == 0 or top == 5) else jac.lightened(0.34)
-
-	# Sleeve treatment per top: most are long; the t-shirt bares the forearm; the
-	# vest shows shirt-coloured (accent) sleeves.
-	var sleeve: Color = jac
-	var short_sleeve := false
-	if top == 3:
-		sleeve = accent
-	elif top == 4:
-		short_sleeve = true
-
-	# ── Back arm (behind everything) ─────────────────────────────────────────────
-	_rect(img, 6, 16 + b, 2, 6, sleeve.darkened(0.26))
-	if short_sleeve:
-		_rect(img, 6, 19 + b, 2, 3, skin.darkened(0.18))    # bare forearm
-	else:
-		_rect(img, 6, 21 + b, 2, 1, accent.darkened(0.10))  # cuff
-	_disc(img, 7, 23 + b, 1, skin.darkened(0.22))
-
-	# ── Pants / legs ──────────────────────────────────────────────────────────────
-	_draw_pants(img, kit["pants"], trim, skin, lf, lb, b)
-
-	# ── Shoes ───────────────────────────────────────────────────────────────────────
-	_draw_shoes(img, kit["shoes"], trim, skin, lf, lb, b)
-
-	# ── Top (torso garment) ──────────────────────────────────────────────────────
-	_draw_top(img, top, jac, accent, skin, b)
-
-	# ── Neck + slim choker (shared) ──────────────────────────────────────────────
-	_rect(img, 11, 11 + b, 3, 1, skin.darkened(0.22))
-	if top == 0:
-		_rect(img, 10, 12 + b, 5, 1, Color(0.10, 0.10, 0.12))
-
-	# ── Head: face ────────────────────────────────────────────────────────────────
-	var skin_l := skin.lightened(0.14)
-	var skin_d := skin.darkened(0.22)
-	_rect(img, 8, 5 + b, 8, 7, skin)
-	_rect(img, 8, 5 + b, 8, 2, skin_l)
-	_rect(img, 14, 6 + b, 2, 5, skin_d)
-	_px(img, 8, 11 + b, Color(0, 0, 0, 0))
-	_px(img, 15, 11 + b, Color(0, 0, 0, 0))
-
-	# ── Hair (style-dependent) ───────────────────────────────────────────────────
-	_draw_hair(img, kit["hairstyle"], hair, b)
-
-	# eyes/brow/nose/mouth (the franja covers the right eye; others show both)
-	_px(img, 9, 7 + b, hair.darkened(0.34))                 # left brow
-	_rect(img, 9, 8 + b, 2, 1, OUTLINE)                     # left eye
-	_px(img, 9, 8 + b, Color(0.72, 0.76, 0.82))
-	if kit["hairstyle"] != 0:                               # right eye (hidden under the franja)
-		_px(img, 13, 7 + b, hair.darkened(0.34))
-		_rect(img, 13, 8 + b, 2, 1, OUTLINE)
-		_px(img, 13, 8 + b, Color(0.66, 0.70, 0.76))
-	_px(img, 11, 9 + b, skin_d)                             # nose
-	_px(img, 10, 10 + b, skin_d)                            # mouth
-
-	# ── Front arm (over the top); hand swings with the pose ──────────────────────
-	var sh := Vector2i(16, 16 + b)
-	var hd := Vector2i(16 + am.x, 22 + b + am.y)
-	if short_sleeve:
-		_limb(img, sh, Vector2i(16, 18 + b), 1, sleeve)     # short sleeve cap
-		_limb(img, Vector2i(16, 18 + b), hd, 1, skin)       # bare forearm
-		_rect(img, hd.x - 1, hd.y, 2, 2, skin)
-	else:
-		_limb(img, sh, hd, 1, sleeve)
-		_px(img, sh.x, sh.y, sleeve.lightened(0.16))
-		_rect(img, hd.x - 1, hd.y - 1, 2, 2, accent)        # cuff
-		_rect(img, hd.x - 1, hd.y + 1, 2, 2, skin)          # hand
+	var style: int = kit["pants"]
+	var shoes: int = kit["shoes"]
+	if far:
+		trim = trim.darkened(0.39)
+		skin = skin.darkened(0.34)
+	var ankle := foot - Vector2i(0, 2)
+	var knee := (hip + ankle) / 2
+	knee.x += clampi(10 - (foot.y - hip.y), 1, 4)
+	var size := 5 if style == 1 else 4
+	_stroke(img, hip, knee, size, trim.darkened(0.25))
+	_stroke(img, hip, knee, size-1, trim)
+	_stroke(img, knee, ankle, size-1, skin if style >= 2 else trim.darkened(0.28))
+	if not far and style < 2:
+		_rect(img, knee.x-1, knee.y-1, 3, 1, trim.lightened(0.23))
+	if style == 3 and not far:
+		_rect(img, 12, hip.y, 8, 3, trim)
+		_rect(img, 11, hip.y+3, 10, 2, trim)
+		_rect(img, 11, hip.y+4, 10, 1, trim.darkened(0.28))
+	if kit.has("legs_armor"):
+		var plate: Color = kit["legs_armor"]
+		_rect(img, knee.x-2, knee.y-1, 5, 3, plate.darkened(0.44))
+		_rect(img, knee.x-1, knee.y-1, 4, 2, plate.darkened(0.2) if far else plate)
+		_rect(img, knee.x, knee.y-1, 3, 1, plate.lightened(0.35))
+	var x := foot.x
+	var y := foot.y
+	var boot := [COPPER, trim, Color("#47323c"), skin]
+	var col: Color = boot[shoes]
+	_rect(img, x-2, y-2, 4, 3, col.darkened(0.27))
+	_rect(img, x+1, y-1, 3, 2, col)
+	_rect(img, x-2, y, 6, 1, WHITE.darkened(0.32 if far else 0.0) if shoes == 1 else OUTLINE)
+	if shoes == 0:
+		_rect(img, x-2, y-4, 4, 3, trim.darkened(0.22))
+		_rect(img, x-2, y-4, 4, 1, COPPER if far else GOLD)
+		_rect(img, x+1, y-2, 2, 1, trim.lightened(0.25))
+	elif shoes == 3:
+		_rect(img, x+1, y-1, 1, 1, INK)
+	elif not far:
+		_rect(img, x+1, y-2, 2, 1, col.lightened(0.5))
 
 
-# ── Part: hair ────────────────────────────────────────────────────────────────────
-static func _draw_hair(img: Image, style: int, hair: Color, b: int) -> void:
-	var hl := hair.lightened(0.24)
-	var hd := hair.darkened(0.34)
-	match style:
-		0:   # franja (KOF fringe over the right eye + spike)
-			_rect(img, 7, 2 + b, 9, 4, hair)
-			_rect(img, 7, 2 + b, 9, 1, hl)
-			_px(img, 7, 2 + b, Color(0, 0, 0, 0)); _px(img, 15, 2 + b, Color(0, 0, 0, 0))
-			_rect(img, 7, 5 + b, 2, 3, hair)
-			_rect(img, 12, 5 + b, 4, 3, hair)
-			_rect(img, 13, 8 + b, 3, 2, hair)
-			_px(img, 15, 10 + b, hair); _px(img, 15, 11 + b, hd)
-			_px(img, 12, 5 + b, hl); _px(img, 14, 4 + b, hl); _px(img, 13, 7 + b, hd)
-		1:   # espetado (spiky)
-			_rect(img, 7, 4 + b, 9, 3, hair)
-			_rect(img, 7, 4 + b, 9, 1, hl)
-			for sx: int in [7, 9, 11, 13, 15]:              # upward spikes
-				_px(img, sx, 3 + b, hair); _px(img, sx, 2 + b, hd)
-			_px(img, 9, 1 + b, hair); _px(img, 13, 1 + b, hair)
-			_rect(img, 7, 6 + b, 2, 2, hair)                # sideburn
-		2:   # rabo (ponytail tied at the back, tail hanging down behind)
-			_rect(img, 7, 2 + b, 9, 4, hair)                # crown
-			_rect(img, 7, 2 + b, 9, 1, hl)
-			_px(img, 7, 2 + b, Color(0, 0, 0, 0)); _px(img, 15, 2 + b, Color(0, 0, 0, 0))
-			_rect(img, 7, 5 + b, 1, 2, hair)                # small left fringe
-			_rect(img, 5, 5 + b, 3, 2, hair)                # gathered at the back
-			_rect(img, 4, 7 + b, 3, 3, hair)                # upper tail
-			_rect(img, 3, 10 + b, 3, 4, hair)               # lower tail (drifts back + down)
-			_rect(img, 3, 10 + b, 1, 4, hl)
-			_px(img, 4, 14 + b, hd)                         # tip
-		3:   # curto (short neat cut)
-			_rect(img, 7, 3 + b, 9, 3, hair)
-			_rect(img, 7, 3 + b, 9, 1, hl)
-			_px(img, 7, 3 + b, Color(0, 0, 0, 0)); _px(img, 15, 3 + b, Color(0, 0, 0, 0))
-			_rect(img, 7, 5 + b, 1, 2, hair); _rect(img, 15, 5 + b, 1, 2, hd)
-			_px(img, 9, 4 + b, hl)
-		4:   # moicano (mohawk: tall centre strip, shaved sides)
-			_rect(img, 10, 0 + b, 3, 6, hair)               # centre crest
-			_rect(img, 10, 0 + b, 1, 6, hl)
-			_px(img, 11, 0 + b, hl)
-			_rect(img, 7, 4 + b, 2, 2, hd)                  # shaved/short sides
-			_rect(img, 14, 4 + b, 2, 2, hd)
-		5:   # longo (long hair falling past the shoulders)
-			_rect(img, 7, 2 + b, 9, 5, hair)                # crown + fringe
-			_rect(img, 7, 2 + b, 9, 1, hl)
-			_px(img, 7, 2 + b, Color(0, 0, 0, 0)); _px(img, 15, 2 + b, Color(0, 0, 0, 0))
-			_rect(img, 6, 5 + b, 2, 11, hair)               # left fall
-			_rect(img, 16, 5 + b, 2, 11, hd)                # right fall (shaded)
-			_px(img, 6, 5 + b, hl)
-
-
-# ── Part: top / torso garment ──────────────────────────────────────────────────
-static func _draw_top(img: Image, style: int, jac: Color, accent: Color, skin: Color, b: int) -> void:
-	var jl := jac.lightened(0.16)
-	var jd := jac.darkened(0.30)
-	var ad := accent.darkened(0.18)
-	var skin_d := skin.darkened(0.22)
-	match style:
-		0:   # bolero — cropped black jacket + popped white collar + tail + gold studs
-			_rect(img, 10, 21 + b, 5, 8, accent)            # white coat-tail
-			_rect(img, 10, 21 + b, 1, 8, accent.lightened(0.06))
-			_rect(img, 14, 21 + b, 1, 8, ad)
-			_px(img, 12, 24 + b, ad); _px(img, 12, 27 + b, ad)
-			_rect(img, 11, 29 + b, 3, 1, ad); _px(img, 12, 30 + b, ad)
-			_rect(img, 8, 15 + b, 9, 6, jac)                # bolero body
-			_rect(img, 8, 15 + b, 2, 6, jl)
-			_rect(img, 15, 15 + b, 2, 6, jd)
-			_px(img, 12, 16 + b, GOLD); _px(img, 12, 18 + b, GOLD); _px(img, 12, 20 + b, GOLD)
-			_rect(img, 7, 12 + b, 3, 2, accent)             # collar wings
-			_px(img, 6, 12 + b, accent); _px(img, 9, 14 + b, accent)
-			_rect(img, 14, 12 + b, 3, 2, ad)
-			_px(img, 17, 12 + b, ad); _px(img, 14, 14 + b, ad)
-			_rect(img, 11, 13 + b, 3, 3, skin)              # open chest V
-			_px(img, 12, 15 + b, skin_d)
-		1:   # jaqueta — full zip-up jacket
-			_rect(img, 8, 13 + b, 9, 10, jac)
-			_rect(img, 8, 13 + b, 2, 10, jl)
-			_rect(img, 15, 13 + b, 2, 10, jd)
-			_rect(img, 8, 13 + b, 9, 1, jl)                 # collar line
-			_rect(img, 12, 13 + b, 1, 10, accent)           # zipper
-			_px(img, 12, 21 + b, GOLD)                      # zip pull
-		2:   # moletom — hoodie with a hood + pocket + drawstrings
-			_rect(img, 8, 13 + b, 9, 10, jac)
-			_rect(img, 8, 13 + b, 2, 10, jl)
-			_rect(img, 15, 13 + b, 2, 10, jd)
-			_rect(img, 7, 11 + b, 11, 3, jd)                # hood bunched at the neck
-			_rect(img, 7, 11 + b, 11, 1, jl)
-			_rect(img, 10, 18 + b, 5, 3, jd)                # front pocket
-			_px(img, 11, 14 + b, accent); _px(img, 13, 14 + b, accent)   # drawstrings
-		3:   # colete — vest over a shirt (shirt = accent sleeves)
-			_rect(img, 8, 13 + b, 9, 10, accent)            # shirt base
-			_rect(img, 8, 13 + b, 9, 1, accent.lightened(0.1))
-			_rect(img, 8, 13 + b, 3, 10, jac)               # vest left panel
-			_rect(img, 14, 13 + b, 3, 10, jd)               # vest right panel
-			_rect(img, 8, 13 + b, 1, 10, jl)
-			_px(img, 12, 16 + b, GOLD); _px(img, 12, 19 + b, GOLD)
-		4:   # camiseta — simple t-shirt, crew neck
-			_rect(img, 8, 13 + b, 9, 10, jac)
-			_rect(img, 8, 13 + b, 9, 2, jl)
-			_rect(img, 15, 13 + b, 2, 10, jd)
-			_rect(img, 11, 13 + b, 3, 2, skin)              # crew-neck skin
-			_px(img, 12, 14 + b, skin_d)
-		5:   # sobretudo — long coat with split tail + collar
-			_rect(img, 9, 21 + b, 7, 10, jac)               # long coat skirt
-			_rect(img, 9, 21 + b, 1, 10, jl)
-			_rect(img, 15, 21 + b, 1, 10, jd)
-			_rect(img, 12, 22 + b, 1, 9, jd)                # centre split
-			_rect(img, 8, 13 + b, 9, 9, jac)                # upper coat
-			_rect(img, 8, 13 + b, 2, 9, jl)
-			_rect(img, 15, 13 + b, 2, 9, jd)
-			_rect(img, 7, 12 + b, 4, 2, accent)             # lapel left
-			_rect(img, 13, 12 + b, 4, 2, ad)                # lapel right
-			_rect(img, 12, 15 + b, 1, 7, accent)            # inner placket
-
-
-# ── Part: pants / legs ───────────────────────────────────────────────────────────
-static func _draw_pants(img: Image, style: int, trim: Color, skin: Color, lf: Vector2i, lb: Vector2i, b: int) -> void:
-	var tl := trim.lightened(0.22)
-	var td := trim.darkened(0.28)
-	var skin_d := skin.darkened(0.22)
-	match style:
-		0:   # justa (slim, tucked)
-			_rect(img, 9 + lb.x, 23 + lb.y + b, 2, 6, td)
-			_rect(img, 13 + lf.x, 23 + lf.y + b, 3, 6, trim)
-			_rect(img, 13 + lf.x, 23 + lf.y + b, 1, 6, tl)
-		1:   # larga (baggy / flared)
-			_rect(img, 8 + lb.x, 23 + lb.y + b, 4, 6, td)
-			_rect(img, 13 + lf.x, 23 + lf.y + b, 5, 6, trim)
-			_rect(img, 13 + lf.x, 23 + lf.y + b, 1, 6, tl)
-			_rect(img, 8 + lb.x, 28 + lb.y + b, 4, 1, td)   # flared hem
-		2:   # bermuda (shorts + bare shins)
-			_rect(img, 9 + lb.x, 23 + lb.y + b, 2, 3, td)
-			_rect(img, 13 + lf.x, 23 + lf.y + b, 3, 3, trim)
-			_rect(img, 13 + lf.x, 23 + lf.y + b, 1, 3, tl)
-			_rect(img, 9 + lb.x, 26 + lb.y + b, 2, 3, skin_d)   # back shin
-			_rect(img, 14 + lf.x, 26 + lf.y + b, 2, 3, skin)    # front shin
-		3:   # saia (long robe/skirt panel)
-			_rect(img, 9 + lb.x, 26 + lb.y + b, 2, 3, skin_d)   # shins peek out
-			_rect(img, 14 + lf.x, 26 + lf.y + b, 2, 3, skin)
-			for r in range(6):                                   # widening skirt
-				var w := 5 + r
-				_rect(img, 12 - w / 2, 22 + r + b, w, 1, trim if r % 2 == 0 else td)
-			_rect(img, 9, 22 + b, 1, 6, tl)
-
-
-# ── Part: shoes ────────────────────────────────────────────────────────────────────
-static func _draw_shoes(img: Image, style: int, trim: Color, skin: Color, lf: Vector2i, lb: Vector2i, b: int) -> void:
-	var tl := trim.lightened(0.22)
-	var td := trim.darkened(0.28)
-	match style:
-		0:   # botas (flared boots, trim-coloured)
-			_rect(img, 8 + lb.x, 28 + lb.y + b, 4, 4, td)
-			_rect(img, 8 + lb.x, 28 + lb.y + b, 4, 1, td.lightened(0.22))
-			_rect(img, 8 + lb.x, 31 + lb.y + b, 4, 1, SOLE)
-			_rect(img, 13 + lf.x, 28 + lf.y + b, 5, 4, trim)
-			_rect(img, 13 + lf.x, 28 + lf.y + b, 5, 1, tl)
-			_rect(img, 13 + lf.x, 31 + lf.y + b, 5, 1, SOLE)
-		1:   # tenis (sneakers: coloured upper + white sole)
-			_rect(img, 8 + lb.x, 29 + lb.y + b, 4, 2, td)
-			_rect(img, 8 + lb.x, 31 + lb.y + b, 4, 1, WHITE)
-			_rect(img, 13 + lf.x, 29 + lf.y + b, 5, 2, trim)
-			_rect(img, 13 + lf.x, 31 + lf.y + b, 5, 1, WHITE)
-			_px(img, 14 + lf.x, 29 + lf.y + b, WHITE)       # lace
-		2:   # sapato (low dark dress shoe)
-			_rect(img, 8 + lb.x, 30 + lb.y + b, 4, 2, Color(0.12, 0.10, 0.09))
-			_rect(img, 13 + lf.x, 30 + lf.y + b, 5, 2, Color(0.16, 0.13, 0.11))
-			_rect(img, 13 + lf.x, 30 + lf.y + b, 5, 1, Color(0.30, 0.24, 0.18))
-		3:   # sandalia (bare foot + straps)
-			_rect(img, 8 + lb.x, 30 + lb.y + b, 4, 2, skin.darkened(0.18))
-			_rect(img, 13 + lf.x, 30 + lf.y + b, 5, 2, skin)
-			_px(img, 14 + lf.x, 30 + lf.y + b, Color(0.30, 0.20, 0.12))   # straps
-			_px(img, 16 + lf.x, 30 + lf.y + b, Color(0.30, 0.20, 0.12))
-			_rect(img, 13 + lf.x, 31 + lf.y + b, 5, 1, SOLE)
-
-
-# ── Dark contour + faint upper-left lit rim ───────────────────────────────────────
+# Keep a dark silhouette in daylight. At night the blue rim on the upper
+# edges picks the hero out of the terrain without a white halo.
 static func _outline(img: Image) -> void:
-	var dst := img.duplicate()
+	var source := img.duplicate() as Image
 	for y in range(H):
 		for x in range(W):
-			if img.get_pixel(x, y).a >= 0.5:
+			if source.get_pixel(x,y).a > 0.5:
 				continue
-			var touch := false
-			var lit := false
-			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-				var nx := x + d.x
-				var ny := y + d.y
-				if nx >= 0 and ny >= 0 and nx < W and ny < H and img.get_pixel(nx, ny).a >= 0.5:
-					touch = true
-					if d.x < 0 or d.y < 0:
-						lit = true
-			if touch:
-				dst.set_pixel(x, y, Color(0.40, 0.44, 0.52, 0.85) if lit else OUTLINE)
-	img.copy_from(dst)
+			if y+1 < H and source.get_pixel(x,y+1).a > 0.5:
+				img.set_pixel(x,y, Color("#343f57"))
+			elif (x+1 < W and source.get_pixel(x+1,y).a > 0.5) or (x > 0 and source.get_pixel(x-1,y).a > 0.5) or (y > 0 and source.get_pixel(x,y-1).a > 0.5):
+				img.set_pixel(x,y, OUTLINE)

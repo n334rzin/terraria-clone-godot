@@ -426,6 +426,8 @@ const TREE_REACH := 6
 ## a canopy from a tree rooted in a neighbouring column/chunk still draws the part that
 ## overlaps THIS chunk — fixing the bare-trunk "poles" left when a crown crossed a chunk
 ## boundary. Mirrors the deterministic lattice used by liquids/structures.
+var legacy_grove := false
+
 func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 	var base_bx := chunk_pos.x * CHUNK_SIZE
 	var base_by := chunk_pos.y * CHUNK_SIZE
@@ -503,6 +505,10 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 		if slot_rng.randf() >= slot_chance or bx != slot * slot_w + tree_offset:
 			continue
 
+		# The crash site is a clearing. Keep the exact lattice for worlds saved
+		# before this update: their block edits still refer to the original trees.
+		if not legacy_grove and absi(bx - (WORLD_WIDTH >> 1)) < 9:
+			continue
 		var trunk_h := rng.randi_range(trunk_min, trunk_max)
 		for dy in range(1, trunk_h + 1):
 			_tree_set(data, base_bx, base_by, bx, surf - dy, Blocks.TREE_TRUNK, true)
@@ -510,7 +516,7 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 		# Flared roots + a couple of leafy side branches give broadleaf trees a real
 		# silhouette instead of a bare pole (Terraria-style). Firs keep a clean narrow
 		# bole. All via _tree_set, so they're chunk-clip-safe and only land on air.
-		if not is_pine:
+		if not is_pine and legacy_grove:
 			if rng.randf() < 0.7:
 				_tree_set(data, base_bx, base_by, bx - 1, surf - 1, Blocks.TREE_TRUNK, false)
 			if rng.randf() < 0.7:
@@ -541,12 +547,12 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 			# non-identical silhouette. All draws use the per-column rng (deterministic, so
 			# every chunk that stamps this tree produces the exact same leaves).
 			var style := rng.randi() % 4
-			var sx := 1.0
-			var sy := 1.0
+			var sx := 1.0 if legacy_grove else 1.23
+			var sy := 1.0 if legacy_grove else 1.15
 			var thr := 1.15
 			match style:
-				1: sy = 0.72; thr = 1.06               # tall, narrow crown
-				2: sx = 0.72                           # broad, spreading crown
+				1: sy = 0.72 if legacy_grove else 0.96; thr = 1.06               # tall, narrow crown
+				2: sx = 0.72 if legacy_grove else 1.06                           # broad, spreading crown
 				3: rad = maxi(rad - 1, 1); thr = 1.28  # small, dense bush
 			for ldy in range(-rad - 1, rad + 1):
 				for ldx in range(-rad - 1, rad + 2):
@@ -555,7 +561,7 @@ func place_trees(chunk_pos: Vector2i, data: PackedByteArray) -> void:
 					var d2 := nx * nx + ny * ny
 					if d2 > thr:
 						continue                       # round the crown's corners off
-					if d2 > 0.72 and rng.randf() < 0.22:
+					if d2 > 0.72 and rng.randf() < 0.22 and legacy_grove:
 						continue                       # nibble the edge → organic, varied outline
 					_tree_set(data, base_bx, base_by, bx + ldx, canopy_cy + ldy, leaf_block, false)
 

@@ -15,6 +15,10 @@ var level : int = 0
 var tier : int = 0
 var _t : float = 0.0
 var _face : float = 1.0
+var _travel := 0.0
+var _last_x := 0.0
+const CART_LIFT := 10.5
+const GOLEM_LIFT := 19.0
 var _player
 # Which half this instance draws. "back" sits BEHIND the player (z=-1: tub interior,
 # wheels, far rim); "front" sits IN FRONT (z=+1: the cart's near wall) so the rider's
@@ -29,9 +33,32 @@ func setup(player, which: String = "back") -> void:
 	# Anchor at the player's foot-centre so the mount sits under/around the body, not at
 	# the player's top-left origin (which made the cart float off to the side).
 	position = Vector2(float(player.W) * 0.5, float(player.H))
+	_last_x = _player.global_position.x
+	if which == "back" and player.has_method("bind_mount_visual"):
+		player.bind_mount_visual(self)
+
+
+## Ground line is the bottom of the mount. The rider uses this same geometry
+## rather than burying the entire mount underneath opaque terrain.
+func rider_height() -> float:
+	match mount_type:
+		"log_cart":
+			return 12.0 + 0.6 * sin(_travel * 0.23)
+		"slime":
+			return _gel_height() * 1.58 - 4.0
+		"golem":
+			return GOLEM_LIFT - 6.0 + sin(_travel * 0.33)
+	return 0.0
+
+
+func _gel_height() -> float:
+	return (8.5 - sin(_t * 7.0) * 1.3) * (1.0 + 0.16 * float(tier))
 
 
 func _ready() -> void:
+	# Use the same ambient-only lighting as the rider. Additive illumination
+	# from the carry light would bleach the animated eyes and metal trim.
+	light_mask = 0
 	# back → behind the player's body; front → in front of it (rider sits inside).
 	z_index = 1 if layer == "front" else -1
 
@@ -39,6 +66,8 @@ func _ready() -> void:
 ## Set the active mount. `new_tier` (0,1,2,3) selects the evolution look; it is optional and
 ## defaults to 0 so existing two-arg callers render exactly as before.
 func set_mount(t: String, lvl: int, new_tier: int = 0) -> void:
+	if _player != null and mount_type != t:
+		_last_x = _player.global_position.x
 	mount_type = t
 	level = lvl
 	tier = new_tier
@@ -56,8 +85,15 @@ func _process(dt: float) -> void:
 	if mount_type == "":
 		return
 	_t += dt
-	if _player != null and absf(_player.velocity.x) > 6.0:
-		_face = signf(_player.velocity.x)
+	if _player != null:
+		# Wheels and legs stop at rest, reverse correctly and do not spin on a warp.
+		modulate = _player.ambient_gain
+		var dx: float = _player.global_position.x - _last_x
+		_last_x = _player.global_position.x
+		if absf(dx) < 64.0:
+			_travel += dx
+		if absf(_player.velocity.x) > 6.0:
+			_face = signf(_player.velocity.x)
 	queue_redraw()
 
 
@@ -93,8 +129,8 @@ const _CART_EMBER  := Color(1.7, 0.85, 0.35)   # HDR — blooms as a glowing rim
 func _draw_cart_back(tier: int = 0) -> void:
 	# Lift the whole cart so the wheels sit on the ground line (the player's feet, at 0)
 	# instead of sinking into the dirt below it. No rail — the cart rides on open ground.
-	draw_set_transform(Vector2(0, -5.0))
-	var roll := _t * 9.0
+	draw_set_transform(Vector2(0, -CART_LIFT))
+	var roll := _travel / 4.3
 	# Far rim of the tub — a sliver behind the rider for depth.
 	draw_rect(Rect2(-14, -12.0, 28, 2.2), _CART_WOOD_D)
 	# T1+: a heavier reinforced under-frame brace spanning the wheels.
@@ -154,7 +190,7 @@ func _cart_wheel(c: Vector2, roll: float, tier: int = 0) -> void:
 		draw_circle(c, 0.8, _CART_STEEL_L)        # hub shine
 
 func _draw_cart_front(tier: int = 0) -> void:
-	draw_set_transform(Vector2(0, -5.0))   # match the back layer's lift (wheels on the ground)
+	draw_set_transform(Vector2(0, -CART_LIFT))   # match the back layer's lift (wheels on the ground)
 	# Trapezoidal near wall (wider at the top), drawn in front of the rider's legs.
 	var tl := Vector2(-14, -11.0)
 	var tr := Vector2(14, -11.0)
@@ -207,8 +243,8 @@ func _draw_slime(tier: int = 0) -> void:
 	var gs: float = 1.0 + 0.16 * float(tier)
 	var sq := sin(_t * 7.0)                       # bounce (squash ↔ stretch)
 	var rx := (13.0 + sq * 1.6) * gs
-	var ry := (8.5 - sq * 1.3) * gs
-	var cy := 6.0
+	var ry := _gel_height()
+	var cy := -ry
 	# Tier 1+ deepens the gel saturation/opacity so it reads as denser, glossier goo.
 	var body: Color = Color(0.40, 0.88, 0.46, 0.82)
 	if tier >= 1:
@@ -290,11 +326,13 @@ func _draw_bat(tier: int = 0) -> void:
 ## A stout faceted stone golem the player rides on the shoulders of (body below the feet):
 ## blocky torso with lit/shadow facets, cracks, glowing runes, moss, heavy fists + eyes.
 func _draw_golem(tier: int = 0) -> void:
+	draw_set_transform(Vector2(0, -GOLEM_LIFT))
+	var gait := sin(_travel * 0.165)
 	var st   := Color("#73757e")
 	var st_d := Color("#43454c")
 	var st_l := Color("#9a9da7")
 	var moss := Color("#5a7a3a")
-	var rune := Color(0.4, 1.5, 1.4)
+	var rune := Color(0.4, 1.14, 1.08)
 	# T1+: bulkier mass — broad stone pauldrons behind the shoulders widen the silhouette.
 	# Drawn FIRST so the torso/arms layer over their inner edge. Tier 0 skips this entirely.
 	if tier >= 1:
@@ -305,8 +343,10 @@ func _draw_golem(tier: int = 0) -> void:
 			draw_colored_polygon(PackedVector2Array([
 				Vector2(sx * 9.0, 0.0), Vector2(sx * 16.5, 1.0), Vector2(sx * 15.5, 2.6)]), st_l)
 	for sx: float in [-1.0, 1.0]:                 # heavy arms + fists (behind the torso)
-		Art.limb(self, Vector2(sx * 11.5, 2.0), Vector2(sx * 14.5, 13.0), 4.0, st_d)
-		Art.ellipse(self, Vector2(sx * 15.0, 14.5), 3.8, 3.4, st)
+		var hand := Vector2(sx * 15.0 - gait * 1.5, 14.5 + sx * gait * 1.6)
+		Art.limb(self, Vector2(sx * 11.5, 2.0), hand, 4.0, st_d)
+		Art.ellipse(self, hand, 3.8, 3.4, st)
+		Art.ellipse(self, hand - Vector2(0, 1.6), 2.3, 0.8, st_l)
 	draw_colored_polygon(PackedVector2Array([Vector2(-12, 1), Vector2(12, 1), Vector2(10, 16), Vector2(-10, 16)]), st)       # torso
 	draw_colored_polygon(PackedVector2Array([Vector2(-12, 1), Vector2(12, 1), Vector2(11, 4), Vector2(-11, 4)]), st_l)       # lit shoulder slab
 	draw_colored_polygon(PackedVector2Array([Vector2(3, 2), Vector2(10, 1.5), Vector2(9, 16), Vector2(3, 16)]), st_d)        # shadow facet
@@ -332,7 +372,7 @@ func _draw_golem(tier: int = 0) -> void:
 	if tier >= 1:
 		var glow: Color = rune
 		if tier >= 2:
-			glow = Color(0.5, 1.9, 1.8) * (1.0 + 0.15 * sin(_t * 3.5))
+			glow = Color(0.48, 1.12, 1.02) * (1.0 + 0.10 * sin(_t * 3.5))
 		draw_line(Vector2(-6, 7), Vector2(-4, 12), glow, 1.0)
 		draw_line(Vector2(6, 6), Vector2(4, 11), glow, 1.0)
 		Art.ellipse(self, Vector2(-5, 9.5), 0.9, 0.9, glow)
@@ -340,7 +380,10 @@ func _draw_golem(tier: int = 0) -> void:
 		if tier >= 2:                              # core glow bloom in the chest
 			Art.ellipse(self, Vector2(0, 9), 3.4, 3.4, Color(0.4, 1.5, 1.4, 0.22))
 			Art.ellipse(self, Vector2(0, 9), 1.3, 1.3, Color(0.7, 1.9, 1.8, 0.9))
-	draw_colored_polygon(PackedVector2Array([Vector2(-9, 15), Vector2(-3, 15), Vector2(-3, 19), Vector2(-10, 19)]), st_d)    # legs
-	draw_colored_polygon(PackedVector2Array([Vector2(3, 15), Vector2(9, 15), Vector2(10, 19), Vector2(3, 19)]), st_d)
+	for side: float in [-1.0, 1.0]:
+		var lift := maxf(0.0, side * gait * 2.5)
+		var foot := Vector2(6.5 * side + cos(_travel * 0.165) * side * 2.0, 19.0 - lift)
+		draw_rect(Rect2(foot.x - 3.5, foot.y - 4.0, 7.0, 4.0), st_d)
+		draw_rect(Rect2(foot.x - 3.5, foot.y - 2.0, 7.0, 1.0), st)
 	Art.ellipse(self, Vector2(-4, 0.5), 1.4, 1.4, rune)      # glowing eyes peering up
 	Art.ellipse(self, Vector2(4, 0.5), 1.4, 1.4, rune)
